@@ -342,3 +342,84 @@ test('SMART-REST audit: ADR detour fails closed (UNAVAILABLE) instead of ignorin
   assert.equal(res.gatewayStatus, 'UNAVAILABLE');
   assert.equal(res.detours[facs[0].facilityId].reason, 'ADR_RESTRICTIONS_UNVERIFIED_IN_GATEWAY');
 });
+
+test('ROUTE-ECONOMICS-01 audit: exhausted continuous allowance never reopens via modulo & traffic/wait included in time ranking', async () => {
+  // Driver starts with 100m driven; mandatory break occurs at 170m (270m total). A 4m detour MUST be EXCEEDS_DRIVING_LIMIT!
+  const reachPlan = await planSmartRestStops(
+    smartRestPlanRequestSchema.parse({
+      departureAtUtc: '2026-12-31T08:00:00Z',
+      legs: [
+        {
+          legId: 'prior-100',
+          countryCode: 'TR',
+          distanceKm: 350,
+          drivingMinutes: 250,
+          geometry: IST_TO_ANKARA_GEOM,
+        },
+      ],
+      driverState: {
+        regime: 'TR_KTY_M98',
+        regimeSelected: true,
+        historyKnown: true,
+        multiManning: false,
+        multiManningKnown: true,
+        fortnightlyDrivingKnown: true,
+        fortnightlyDrivingUsedMinutes: 100,
+        drivingSinceLastBreakMinutes: 100,
+        dailyDrivingUsedMinutes: 100,
+        weeklyDrivingUsedMinutes: 100,
+      },
+      measureRoadDetours: true,
+    }),
+    {
+      measureDetours: async ({ candidates }) => ({
+        gatewayStatus: 'USED',
+        detours: Object.fromEntries(
+          candidates.map(c => [c.facilityId, { detourKm: 2, detourMinutes: 4, source: 'VALHALLA_ROAD' as const }]),
+        ),
+      }),
+    },
+  );
+  assert.equal(reachPlan.scheduledStops[0].reachabilityStatus, 'EXCEEDS_DRIVING_LIMIT');
+  assert.equal(reachPlan.planStatus, 'COMPLIANT_WITH_WARNINGS');
+
+  // 200m driving + 120m traffic/wait = 320m MUST rank behind 250m zero-wait route under TIME!
+  const timeCmp = compareRouteEconomics(
+    routeEconomicsCompareRequestSchema.parse({
+      rankingMode: 'TIME',
+      alternatives: [
+        {
+          alternativeId: 'short-drive-high-wait',
+          label: 'Beklemeli Rota',
+          isTollFree: true,
+          actualDistanceKm: 200,
+          drivingMinutes: 200,
+          trafficDelayMinutes: 80,
+          waitMinutes: 40,
+          fuelCostTry: '3000.00',
+          tollCostTry: '0.00',
+          ferryCostTry: '0.00',
+          driverCostTry: '1500.00',
+          vehicleOperatingCostTry: '1000.00',
+        },
+        {
+          alternativeId: 'clean-250',
+          label: 'Açık Rota',
+          isTollFree: true,
+          actualDistanceKm: 230,
+          drivingMinutes: 250,
+          trafficDelayMinutes: 0,
+          waitMinutes: 0,
+          fuelCostTry: '3200.00',
+          tollCostTry: '0.00',
+          ferryCostTry: '0.00',
+          driverCostTry: '1250.00',
+          vehicleOperatingCostTry: '1100.00',
+        },
+      ],
+    }),
+  );
+  assert.equal(timeCmp.rows[0].alternativeId, 'clean-250');
+  assert.equal(timeCmp.rows[0].totalJourneyMinutes, 250);
+  assert.equal(timeCmp.rows[1].totalJourneyMinutes, 320);
+});

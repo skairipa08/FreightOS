@@ -460,6 +460,7 @@ export async function planSmartRestStops(
     let iterVerifiedDetourCount = 0;
     let iterMissingDetourCount = 0;
     let elapsedBeforeEventRestMin = 0;
+    let prevStopDriveElapsedMin = 0;
     let usedDriveCycle = usedSinceBreak;
     let usedDailyCycle = usedDaily;
 
@@ -556,9 +557,10 @@ export async function planSmartRestStops(
         }
       }
 
-      // Track remaining allowance at this exact stop anchor before resetting after the stop.
-      const remainingBeforeBreakHere = Math.max(0, rules.continuousDriveLimitMin - Math.min(rules.continuousDriveLimitMin, usedDriveCycle + driveElapsedAtStart));
-      const driveBeforeHereDaily = Math.min(rules.dailyDriveRegularMin, usedDailyCycle + driveElapsedAtStart);
+      // Exact cycle-based remaining allowance preserving prior history & previous breaks (NO modulo fallback).
+      const driveDeltaThisCycle = Math.max(0, driveElapsedAtStart - prevStopDriveElapsedMin);
+      const remainingBeforeBreakHere = Math.max(0, rules.continuousDriveLimitMin - (usedDriveCycle + driveDeltaThisCycle));
+      const driveBeforeHereDaily = usedDailyCycle + driveDeltaThisCycle;
 
       const builtCandidates: SmartRestStopCandidate[] = [];
       const reachabilityById = new Map<string, SmartRestScheduledStop['reachabilityStatus']>();
@@ -587,7 +589,7 @@ export async function planSmartRestStops(
           continuousLimitMin: rules.continuousDriveLimitMin,
           dailyLimitMin: rules.dailyDriveRegularMin,
           effectiveDriveBeforeStopMin: driveBeforeHereDaily,
-          remainingAtAnchorBeforeBreakMin: Math.max(remainingBeforeBreakHere, Math.max(0, rules.continuousDriveLimitMin - Math.min(rules.continuousDriveLimitMin, driveElapsedAtStart % rules.continuousDriveLimitMin))),
+          remainingAtAnchorBeforeBreakMin: remainingBeforeBreakHere,
         });
         // If user delayed stop start beyond limit, inbound detour cannot restore legality.
         const effectiveReach = startOffsetMin > 0 ? 'EXCEEDS_DRIVING_LIMIT' : reach;
@@ -705,8 +707,13 @@ export async function planSmartRestStops(
         facilitySelectionStatus: selectionStatus,
       });
 
+      prevStopDriveElapsedMin = driveElapsedAtStart;
       usedDriveCycle = 0;
-      if (isLongRest) usedDailyCycle = 0;
+      if (isLongRest) {
+        usedDailyCycle = 0;
+      } else {
+        usedDailyCycle = driveBeforeHereDaily;
+      }
     }
 
     scheduledStops = currentStops;

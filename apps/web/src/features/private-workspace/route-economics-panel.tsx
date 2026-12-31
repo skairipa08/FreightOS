@@ -19,20 +19,45 @@ const RANKING_LABELS: Record<RouteEconomicsRankingMode, { tr: string; en: string
   TIME: { tr: 'Süre', en: 'Fastest', de: 'Zeit' },
 };
 
-function findLineSum(alt: RouteAlternative, codes: readonly string[]): string | null {
+const EXCLUDED_FROM_VEHICLE_OP = [
+  'FUEL',
+  'TOLL',
+  'VIGNETTE',
+  'FERRY',
+  'DRIVER',
+  'WAGES',
+  'SÜRÜCÜ',
+  'WEATHER',
+  'WAIT',
+  'BORDER',
+  'TRAFFIC',
+] as const;
+
+function sumStrictLines(
+  alt: RouteAlternative,
+  predicate: (categoryUpper: string) => boolean,
+): { sum: string | null; hasMissing: boolean } {
   const lines = alt.economicSummary?.lines ?? [];
   let found = false;
+  let hasMissing = false;
   let sum = 0;
   for (const line of lines) {
-    if (codes.some(c => line.category.toUpperCase().includes(c))) {
-      const n = Number(line.amount);
-      if (Number.isFinite(n)) {
-        sum += n;
-        found = true;
-      }
+    const cat = line.category.toUpperCase();
+    if (!predicate(cat)) continue;
+    if (line.status === 'NOT_APPLICABLE') continue;
+    if (line.status === 'MISSING' || line.amount === null || line.amount.trim() === '') {
+      hasMissing = true;
+      continue;
     }
+    const n = Number(line.amount);
+    if (!Number.isFinite(n)) {
+      hasMissing = true;
+      continue;
+    }
+    sum += n;
+    found = true;
   }
-  return found ? sum.toFixed(2) : null;
+  return { sum: found && !hasMissing ? sum.toFixed(2) : null, hasMissing };
 }
 
 export function RouteEconomicsPanel({
@@ -74,13 +99,32 @@ export function RouteEconomicsPanel({
         const hasFerry = Boolean(alt.legs.some(l => l.segments.some(s => s.roadClass === 'FERRY')));
         const curr = alt.economicSummary?.currency;
         const isTry = curr === 'TRY' || !curr;
-        const fuelCostTry = isTry ? (alt.economicSummary?.fuelCost ?? null) : null;
+        const baseIsFull =
+          alt.economicSummary?.economicScope === 'FULL'
+          && (alt.economicSummary?.missingCategories?.length ?? 0) === 0;
+        const fuelCostTry = isTry && alt.economicSummary?.fuelCost !== undefined ? alt.economicSummary.fuelCost : null;
         const tollCostTry = isTry ? (alt.tollSummary?.completeTotalAmount ?? alt.economicSummary?.tollCost ?? null) : null;
-        const driverCostTry = isTry ? findLineSum(alt, ['DRIVER', 'SÜRÜCÜ', 'WAGES']) : null;
-        const vehicleOpTry = isTry
-          ? findLineSum(alt, ['MAINT', 'TIRE', 'DEPREC', 'FIXED', 'BAKIM', 'LASTİK', 'AMORT'])
-          : null;
-        const ferryCostTry = hasFerry && isTry ? findLineSum(alt, ['FERRY', 'FERİBOT']) : '0.00';
+        const driverRes = isTry
+          ? sumStrictLines(alt, cat => cat.includes('DRIVER') || cat.includes('SÜRÜCÜ') || cat.includes('WAGES'))
+          : { sum: null, hasMissing: true };
+        // Sum ALL canonical non-fuel/toll/ferry/driver/delay CPIE lines (covers TYRE, TRACTOR_LEASE, TRAILER_LEASE, INSURANCE, CASCO, TAX, MAINT, etc.).
+        const vehicleOpRes = isTry
+          ? sumStrictLines(alt, cat => !EXCLUDED_FROM_VEHICLE_OP.some(ex => cat.includes(ex)))
+          : { sum: null, hasMissing: true };
+        const ferryRes = hasFerry && isTry
+          ? sumStrictLines(alt, cat => cat.includes('FERRY') || cat.includes('FERİBOT'))
+          : { sum: '0.00', hasMissing: false };
+        const driverCostTry = driverRes.sum;
+        const vehicleOpTry = baseIsFull && !vehicleOpRes.hasMissing ? vehicleOpRes.sum : null;
+        const ferryCostTry = hasFerry ? ferryRes.sum : '0.00';
+
+        // Include traffic delays & operational waits so time comparison & cost-per-hour-saved match total calendar time.
+        const trafficDelayMinutes = alt.durationBreakdown?.trafficDelayMinutes
+          ?? alt.trafficSummary?.totalDelayMinutes
+          ?? 0;
+        const waitMinutes = alt.durationBreakdown?.waitMinutes
+          ?? alt.driverCompliance?.totalWaitMinutes
+          ?? 0;
 
         return {
           alternativeId: alt.alternativeId,
@@ -92,6 +136,8 @@ export function RouteEconomicsPanel({
           emptyKm: Math.round(emptyKm * 10) / 10,
           loadedKm: Math.round(loadedKm * 10) / 10,
           drivingMinutes: alt.totalDrivingMinutes,
+          trafficDelayMinutes,
+          waitMinutes,
           restAndBreakMinutes,
           detourMinutes: 0,
           fuelCostTry,

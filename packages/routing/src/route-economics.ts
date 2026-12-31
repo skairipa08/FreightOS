@@ -42,6 +42,8 @@ export function compareRouteEconomics(
   const evaluated = input.alternatives.map(alt => {
     const totalJourneyMinutes = Math.round(
       Math.max(0, alt.drivingMinutes)
+      + Math.max(0, alt.trafficDelayMinutes)
+      + Math.max(0, alt.waitMinutes)
       + Math.max(0, alt.restAndBreakMinutes)
       + Math.max(0, alt.detourMinutes),
     );
@@ -259,6 +261,8 @@ export function compareRouteEconomics(
       emptyKm: e.alt.emptyKm,
       loadedKm: e.alt.loadedKm,
       drivingMinutes: e.alt.drivingMinutes,
+      trafficDelayMinutes: e.alt.trafficDelayMinutes,
+      waitMinutes: e.alt.waitMinutes,
       restAndBreakMinutes: e.alt.restAndBreakMinutes,
       detourMinutes: e.alt.detourMinutes,
       totalJourneyMinutes: e.totalJourneyMinutes,
