@@ -151,7 +151,7 @@ function Calendar({ context, timeZone }: { context: OperationContext; timeZone: 
     {trip && <TripDialog key={trip} context={context} id={trip} timeZone={timeZone} close={() => setTrip(null)} saved={() => {}} />}
     <div className="private-panel" style={{ marginTop: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
       <span style={{ fontSize: '0.84rem' }}>
-        <strong>Akıllı Mola &amp; Dinlenme Planlama (TR KTY Md. 98):</strong> Gerçek karayolu rotası ve statik OSM park alanlarıyla (canlı doluluk: UNAVAILABLE) mola önerisi oluşturun.
+        <strong>Akıllı Mola &amp; Yakıt Planlama (TR):</strong> Gerçek karayolu rotası, statik OSM park alanları (canlı doluluk: UNAVAILABLE) ve OSM akaryakıt istasyonlarıyla (pompa fiyatı: UNAVAILABLE) plan oluşturun.
       </span>
       <Link
         href={context.demo ? '/app/routes' : `/private-workspace?view=routes&organization=${encodeURIComponent(context.organization.id)}`}

@@ -50,6 +50,7 @@ export function SmartRestPanel({
   avoidTolls = false,
   avoidFerry = false,
   onRestStopsChange,
+  onPlanChange,
   onRegimeChange,
   onHistoryKnownChange,
   onDailyUsedChange,
@@ -70,6 +71,7 @@ export function SmartRestPanel({
   avoidTolls?: boolean;
   avoidFerry?: boolean;
   onRestStopsChange?: (waypoints: FreightOSMapWaypoint[]) => void;
+  onPlanChange?: (plan: SmartRestPlanResponse | null) => void;
   onRegimeChange?: (regime: DriverRuleRegime) => void;
   onHistoryKnownChange?: (known: boolean) => void;
   onDailyUsedChange?: (minutes: number) => void;
@@ -237,6 +239,10 @@ export function SmartRestPanel({
       abortRef.current?.abort();
     };
   }, [runPlan]);
+
+  useEffect(() => {
+    if (onPlanChange) onPlanChange(plan);
+  }, [plan, onPlanChange]);
 
   useEffect(() => {
     if (!onRestStopsChange) return;

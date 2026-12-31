@@ -50,7 +50,19 @@ import {
   routeEconomicsCompareResponseSchema,
   turkishAuthorizedTariffSourceSchema,
   turkishTariffValidityStatusSchema,
+  fuelStationQuerySchema,
+  fuelTypeCodeSchema,
+  trFuelStationRecordSchema,
+  fuelPlanRequestSchema,
+  fuelPlanResponseSchema,
+  fuelReconcileRequestSchema,
+  fuelReconcileResponseSchema,
   type CostInput,
+  type FuelPlanRequest,
+  type FuelPlanResponse,
+  type FuelReconcileRequest,
+  type FuelReconcileResponse,
+  type FuelStationQuery,
   type RestFacilityQuery,
   type RouteEconomicsCompareRequest,
   type RouteEconomicsCompareResponse,
@@ -84,6 +96,9 @@ import {
   queryTrRestFacilities,
   compareRouteEconomics,
   evaluateTurkishTariffValidity,
+  planFuelStops,
+  queryTrFuelStations,
+  reconcileFuelExpenses,
   TURKISH_AUTHORIZED_TARIFF_SOURCES_2026,
   TURKISH_TARIFF_VERIFIED_UNTIL,
   TURKISH_TOLL_DEFAULT_VAT_RATE,
@@ -2000,6 +2015,81 @@ export class RoutingService {
     };
   }
 
+  listFuelStations(request: ApiRequest, query: FuelStationQuery) {
+    void request;
+    return queryTrFuelStations(query);
+  }
+
+  async calculateFuelPlan(request: ApiRequest, input: FuelPlanRequest): Promise<FuelPlanResponse> {
+    const isViewer = request.scope!.role === 'VIEWER';
+    const sanitizedInput: FuelPlanRequest = isViewer
+      ? {
+          ...input,
+          priceObservations: [],
+          baselinePriceTryPerLitre: null,
+          driverCostPerHourTry: null,
+          vehicleOperatingCostPerKmTry: null,
+          redactFinancials: true,
+        }
+      : input;
+
+    let measureDetours = undefined;
+    if (sanitizedInput.measureRoadDetours) {
+      const configuredBase = this.config.routing.customBaseUrl?.trim();
+      const gwUrl =
+        configuredBase
+        || (this.config.nodeEnv !== 'production' ? (process.env.VALHALLA_GATEWAY_URL?.trim() || 'http://127.0.0.1:8077') : '');
+      if (gwUrl) {
+        let datasetId: string | null = null;
+        let datasetVersion: string | null = null;
+        let artifactSha256: string | null = null;
+        try {
+          const healthRes = await fetch(`${gwUrl.replace(/\/+$/, '')}/health`, {
+            method: 'GET',
+            redirect: 'error',
+            signal: AbortSignal.timeout(1500),
+          });
+          if (healthRes.ok) {
+            const h = (await healthRes.json()) as Record<string, unknown>;
+            datasetId = typeof h.datasetId === 'string' ? h.datasetId : null;
+            datasetVersion = typeof h.datasetVersion === 'string' ? h.datasetVersion : null;
+            artifactSha256 = typeof h.artifactSha256 === 'string' ? h.artifactSha256.toLowerCase() : null;
+          }
+        } catch {
+          // Keep null provenance -> fail closed on mismatch checks
+        }
+        measureDetours = createValhallaDetourMeasurer({
+          gatewayBaseUrl: gwUrl,
+          apiKey: process.env.CUSTOM_ROUTING_API_KEY,
+          vehicle: sanitizedInput.vehicle,
+          objectives: sanitizedInput.routeObjectives,
+          avoidTolls: sanitizedInput.avoidTolls,
+          avoidFerry: sanitizedInput.avoidFerry,
+          departureAtIso: sanitizedInput.departureAtUtc,
+          datasetId,
+          datasetVersion,
+          artifactSha256,
+          maxCandidatesPerStop: 4,
+          timeoutMs: 3500,
+        });
+      }
+    }
+
+    try {
+      return await planFuelStops(sanitizedInput, { measureDetours });
+    } catch (err) {
+      if (err instanceof OutsideTurkeyCoverageError) {
+        throw new UnprocessableEntityException({ code: 'OUTSIDE_COVERAGE', message: err.message });
+      }
+      throw err;
+    }
+  }
+
+  reconcileFuel(request: ApiRequest, input: FuelReconcileRequest): FuelReconcileResponse {
+    void request;
+    return reconcileFuelExpenses(input);
+  }
+
   private async recordProviderLog(
     organizationId: string,
     providerId: RoutingProviderId,
@@ -2179,6 +2269,37 @@ class RoutingController {
   })
   turkishTariffs(@Req() request: ApiRequest, @Query('date') date?: string) {
     return this.service.getTurkishTariffs(request, date);
+  }
+
+  @Get('fuel-stations')
+  @OrganizationAccess('read')
+  @Contract({
+    query: fuelStationQuerySchema,
+    result: z.object({
+      items: z.array(trFuelStationRecordSchema.extend({ unknownFuelTypes: z.array(fuelTypeCodeSchema) })),
+      totalMatched: z.number().int().nonnegative(),
+      meta: z.record(z.string(), z.unknown()),
+    }),
+    errors: [400, 401, 403],
+  })
+  fuelStations(@Req() request: ApiRequest, @Query(new SchemaPipe(fuelStationQuerySchema)) query: FuelStationQuery) {
+    return this.service.listFuelStations(request, query);
+  }
+
+  @Post('fuel-plan')
+  @HttpCode(200)
+  @OrganizationAccess('read')
+  @Contract({ body: fuelPlanRequestSchema, result: fuelPlanResponseSchema, errors: [400, 401, 403, 422] })
+  fuelPlan(@Req() request: ApiRequest, @Body(new SchemaPipe(fuelPlanRequestSchema)) body: FuelPlanRequest) {
+    return this.service.calculateFuelPlan(request, body);
+  }
+
+  @Post('fuel-reconcile')
+  @HttpCode(200)
+  @OrganizationAccess('finance-read')
+  @Contract({ body: fuelReconcileRequestSchema, result: fuelReconcileResponseSchema, errors: [400, 401, 403] })
+  fuelReconcile(@Req() request: ApiRequest, @Body(new SchemaPipe(fuelReconcileRequestSchema)) body: FuelReconcileRequest) {
+    return this.service.reconcileFuel(request, body);
   }
 
   @Get('snapshots')

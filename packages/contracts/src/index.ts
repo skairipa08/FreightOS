@@ -109,6 +109,7 @@ export * from './matching';
 export * from './routing';
 export * from './smart-rest';
 export * from './route-economics';
+export * from './fuel-intelligence';
 export * from './documents';
 export * from './pilot';
 export * from './billing';

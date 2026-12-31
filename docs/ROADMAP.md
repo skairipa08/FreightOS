@@ -1,5 +1,9 @@
 # Yol haritası
 
+## [FUEL-INTELLIGENCE-01](CHANGELOG.md) · 2026-12-31
+
+6 doğrulanmış denetim bulgusu kapatıldı (bilinmeyen park/dinlenme/geçiş maliyeti engeli, pozitif `VERIFIED_ZERO_TOLL` kanıtı, gerçek Valhalla yaklaşma sapması ve tüm sürüş limitleri, `departureAtIso` + canlı smart-rest beslemesi, sentetik rota izolasyonu). Türkiye genelinde `1.200` gerçek OSM akaryakıt istasyonu (`81` il, `ODbL-1.0`), tüketim/depo/rezerv/sıralı ikmal planlaması, mola+yakıt birleştirme, `Decimal` güvenli yakıt mutabakatı, API ve UI entegrasyonu tamamlandı. Canlı pompa fiyatı beslemesi ve OSM `hgv` erişim etiketleri açık dış bağımlılık olarak korunur; üretim **NO-GO**, kapsam **TR-ONLY-01**, marka **ZARVEKT**.
+
 ## [ROUTE-ECONOMICS-01](CHANGELOG.md) · 2026-12-31
 
 SMART-REST denetim bulgularının tamamı kapatıldı (erişilebilirlik + iteratif yeniden planlama, paylaşılan kota/provenance/veri seti kapsamlı önbellek, tam geometri `TR-ONLY-01`, `TR_KTY_M98` kayan 24 saat limiti, çift sayım ve kısmi CPIE koruması) ve yetkili 2026 KGM/YİD tarifeleriyle `FASTEST`/`SHORTEST`/`NO_TOLL`/`LOWEST_ECONOMIC_COST`/`HIGHEST_PROFIT`/`BALANCED` rota ekonomisi karşılaştırması ve `RouteEconomicsPanel` eklendi. Üretim **NO-GO**, kapsam **TR-ONLY-01**, marka **ZARVEKT**.

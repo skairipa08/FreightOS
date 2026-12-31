@@ -37,6 +37,7 @@ export const routeEconomicsAlternativeInputSchema = z.strictObject({
   alternativeId: z.string().trim().min(1).max(120),
   label: z.string().trim().min(1).max(160),
   isTollFree: z.boolean(),
+  tollFreeEvidence: z.enum(['VERIFIED_ZERO_TOLL', 'HAS_TOLL_EVENTS', 'UNVERIFIED_MISSING_DATA']).default('UNVERIFIED_MISSING_DATA'),
   hasFerry: z.boolean().default(false),
   objectivesMatched: z.array(z.string()).default([]),
   actualDistanceKm: z.number().finite().nonnegative(),
@@ -73,6 +74,7 @@ export const routeEconomicsComparisonRowSchema = z.object({
   tags: z.array(z.enum(['FASTEST', 'SHORTEST', 'NO_TOLL', 'LOWEST_ECONOMIC_COST', 'HIGHEST_PROFIT', 'BALANCED_TOP'])),
   rank: z.number().int().positive(),
   isTollFree: z.boolean(),
+  tollFreeEvidence: z.enum(['VERIFIED_ZERO_TOLL', 'HAS_TOLL_EVENTS', 'UNVERIFIED_MISSING_DATA']).default('UNVERIFIED_MISSING_DATA'),
   hasFerry: z.boolean(),
   tollAvoidanceIsCheaper: z.boolean().nullable(),
   actualDistanceKm: z.number(),
@@ -148,6 +150,7 @@ export const routeEconomicsCompareResponseSchema = z.object({
   financialsRedacted: z.boolean(),
   tollFreeMatchesCheapest: z.boolean().nullable(),
   rows: z.array(routeEconomicsComparisonRowSchema),
+  excludedUnverifiedCount: z.number().int().nonnegative().default(0),
   warnings: z.array(z.string()),
 });
 export type RouteEconomicsCompareResponse = z.infer<typeof routeEconomicsCompareResponseSchema>;

@@ -248,7 +248,7 @@ function VehicleDialog({ context, id, close, saved }: { context: OperationContex
             window.location.assign(href);
           }}
         >
-          Araç Kısıtlarıyla Mola Planla
+          Araç Kısıtlarıyla Mola &amp; Yakıt Planla
         </Button>
       </div>}
       {!context.demo && <details className="operations-history">
