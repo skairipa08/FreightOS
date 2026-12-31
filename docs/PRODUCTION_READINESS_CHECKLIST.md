@@ -9,4 +9,4 @@ Working release gates derived from the local FreightOS_Production_Readiness_Chec
 - [ ] Legal and commercial owners approve privacy terms, dataset licenses, provider budgets, payment scope and regulated signatures. Keep real collection and live data gates closed.
 - [ ] Infrastructure owner demonstrates immutable deployment, role separation, alert delivery, rollback, off-host encrypted restore, RPO/RTO and recovery of documents and ledger. Local cluster copies prove only limited recovery.
 - [ ] Release manager verifies reproducible installation and runs build, typecheck, lint, test, migration, integration, both E2E suites, security and restore on the integrated revision.
-- [ ] Independent reviewers approve protected PR after CI and [Skydive](qa/SKYDIVE_ACCEPTANCE_PLAN.md). Record owner GO separately before deployment.
+- [ ] Protected PR passes required `quality` and `security` CI (`required_approving_review_count: 0` per 2026-12-31 founder decision; all other branch protections active). Record owner production GO separately before deployment.

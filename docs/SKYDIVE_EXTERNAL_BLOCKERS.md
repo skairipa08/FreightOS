@@ -12,7 +12,7 @@
 
 ## Merge and release
 
-- GitHub requires one independent approving review and protected checks. Auto-merge is disabled. User authorization to merge does not satisfy the reviewer rule. No bypass or main push.
+- Per founder authorization (2026-12-31), mandatory human approval is permanently removed (`required_approving_review_count: 0` on `main` ruleset `30139330`). Required `pull_request`, `non_fast_forward`, `deletion`, and green `quality`/`security` status checks remain enforced. Auto-merge is disabled. No bypass or direct `main` push. Production remains **NO-GO**.
 - The seven original Semgrep matches were cleared in the pinned targeted rescan at 4bf0b0f and 9eb3946. Retain the full release scan gate. The historical Caddy scan reported 22 High matches across 13 CVEs. A clean pinned image or a reviewed replacement with equivalent TLS, header, proxy and isolation controls is still required. See the [edge proxy assessment](MASTER_COMPLETION_TRACKER.md#review-update--2026-12-29).
 - Licensed truck, toll, traffic and weather inputs, field validation and physical device checks remain open. The nearby-load search is a local pilot. It uses a fresh device fix rounded to three decimals and only routes with matching truck approach evidence. It cannot guarantee that all nearby loads were evaluated.
 - Production import requires an authorized clean scanner verdict. The Excel test used an isolated scanner fixture. Regulated signing, external payment collection and production integrations remain gated.
