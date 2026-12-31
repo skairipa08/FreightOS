@@ -6,15 +6,15 @@
 |---|---|
 | Aktif ajan | Antigravity |
 | Model | Gemini Helium (High) |
-| Aktif sprint | SMART-REST-01 (Türkiye ulusal akıllı mola ve dinlenme planlama) |
-| Aktif Git dalı | `feat/smart-rest-01` |
-| Başlangıç commit'i | `0fdb3d0` (`origin/main`) |
-| Son checkpoint commit'i | `feat/smart-rest-01` PR ucu |
-| Görev başlangıç zamanı | 2026-12-31T11:14:50+03:00 |
-| Son güncelleme zamanı | 2026-12-31T11:27:00+03:00 |
+| Aktif sprint | ROUTE-ECONOMICS-01 (Rota ekonomisi ve SMART-REST denetim kapanışı) |
+| Aktif Git dalı | `feat/route-economics-01` |
+| Başlangıç commit'i | `303ef5a` (`origin/main`) |
+| Son checkpoint commit'i | `feat/route-economics-01` PR ucu |
+| Görev başlangıç zamanı | 2026-12-31T12:34:52+03:00 |
+| Son güncelleme zamanı | 2026-12-31T12:43:00+03:00 |
 | Görev durumu | `AVAILABLE` |
-| Aktif çalışma alanı | `D:/FreightOS-Worktrees/smart-rest-01` |
-| Sonraki görev | PR `quality`/`security` CI yeşil geçince `main` dalına birleştir, `main` CI sonucunu ve canlı önizlemenin güncel `main` üzerinden çalıştığını doğrula. Üretim **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`). Kapsam **yalnızca Türkiye (`TR-ONLY-01`)**, marka **ZARVEKT**. |
+| Aktif çalışma alanı | `D:/FreightOS-Worktrees/route-economics-01` |
+| Sonraki görev | PR `quality`/`security` CI yeşil geçince `main` dalına birleştir, final `main` CI sonucunu ve canlı önizlemeyi güncel `main` üzerinden doğrula. Üretim **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`). Kapsam **yalnızca Türkiye (`TR-ONLY-01`)**, marka **ZARVEKT**. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -1467,3 +1467,32 @@ Local migrations 59–61 applied to the isolated test and pilot databases. Targe
 - i18n (`node scripts/check-i18n.mjs`): PASS.
 - Güvenlik (`semgrep`): Yeni 5 dosyada `0` bulgu.
 - Canlı Valhalla 3.9.3 smoke testi (Tuzla → Adana): `891.268 km`, `539 dk`, `45 dk` zorunlu mola + `4 dk` gerçek yol sapması (`COMPLETE`, `245 TRY`).
+
+### Görev kaydı
+
+- Tarih ve saat: 2026-12-31T12:43:00+03:00
+- Ajan: Antigravity
+- Model: Gemini Helium (High)
+- Sprint: ROUTE-ECONOMICS-01 · Rota Ekonomisi ve SMART-REST Denetim Kapanışı
+- Görev: SMART-REST 5 denetim bulgusunun kapatılması, yetkili KGM/YİD 2026 tarife kaydı, `Decimal` güvenli rota ekonomisi motoru, API/UI entegrasyonu ve canlı doğrulama
+- Başlangıç commit'i: `303ef5ac83cd0d5ce67731aa4f5f85538f272623` (`origin/main`)
+- Bitiş commit'i: `feat/route-economics-01` PR ucu
+- Git dalı: `feat/route-economics-01`
+- Görev durumu: `AVAILABLE`
+
+#### Yapılan çalışmalar
+
+- `packages/routing/src/smart-rest-planner.ts`: Örneklemesiz tam geometri `TR-ONLY-01` kontrolü, `reachabilityStatus` (limit dolmadan erişilebilirlik), 3 iterasyonlu sapma kaynaklı ek mola yeniden planlaması, `TR_KTY_M98` kural uygulanabilirlik uyarıları, çift dinlenme maliyeti ve kısmi CPIE yükseltme engeli.
+- `packages/routing/src/driver-hours.ts`: `TR_KTY_M98` için kayan 24 saat (`1440 dk`) `540 dk` sürüş tavanı.
+- `packages/routing/src/valhalla-detour.ts` & `apps/web/src/app/api/rest-plan/route.ts`: Seçilen rota `objectives`/`avoidTolls`/`avoidFerry` ve araç kısıtları (`axleLoadsKg`, `totalAxleCount`, ADR fail-closed), `AtomicDemoQuotaCoordinator`, veri seti kapsamlı önbellek ve provenance doğrulaması.
+- `packages/contracts/src/route-economics.ts`, `packages/routing/src/tr-toll-tariffs.ts`, `packages/routing/src/route-economics.ts`: `20` yetkili 2026 KGM/YİD PDF kaydı (`KDV_INCLUSIVE` brüt/net `Decimal` ayrımı, `checkedUntil: 2026-12-31`), `FASTEST`/`SHORTEST`/`NO_TOLL`/`LOWEST_ECONOMIC_COST`/`HIGHEST_PROFIT`/`BALANCED` sıralama, `Δ TRY / Δ km / Δ dk`, `TRY / kazanılan saat`, `tollFreeMatchesCheapest`, `VIEWER` redaksiyonu.
+- `apps/web/src/app/api/route-economics/route.ts`, `apps/api/src/routing.ts` (`POST /economics/compare`, `GET /tariffs/tr`), `docs/security/SEC03_MATRIX.tsv`, `RouteEconomicsPanel` ve `routing-workspace.tsx` entegrasyonu.
+
+#### Test sonuçları
+
+- Build (`pnpm build`): PASS (`7/7` paket).
+- Typecheck (`pnpm typecheck`): PASS.
+- Lint (`pnpm lint`): PASS.
+- `check-i18n.mjs` & `check-real-map-policy.mjs`: PASS (`0` ihlal).
+- `semgrep`: Yeni 7 dosyada `0` bulgu.
+- Unit test: `290/290` (`route-economics.unit.test.js` + `smart-rest.unit.test.js` güncel hedefli yeniden koşuda doğrulandı).

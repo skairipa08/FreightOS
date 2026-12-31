@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-31 · ROUTE-ECONOMICS-01 (Rota Ekonomisi ve SMART-REST Denetim Kapanışı)
+
+`SMART-REST-01` denetim bulguları kapatıldı (`reachabilityStatus`, iteratif yeniden planlama, hedef/araç kısıtı/ADR fail-closed korumalı Valhalla sapma ölçümü, veri seti kapsamlı önbellek + `AtomicDemoQuotaCoordinator` + provenance doğrulama, örneklemesiz tam geometri `TR-ONLY-01`, `TR_KTY_M98` kayan 24 saat sınırı, çift sayım ve kısmi CPIE yükseltme engeli). Yetkili 20 KGM/YİD 2026 tarife kaydı (`tr-toll-tariffs.ts`), `Decimal` güvenli `compareRouteEconomics()`, `/api/route-economics`, `/api/v1/routing/economics/compare`, `/api/v1/routing/tariffs/tr`, `SEC03_MATRIX.tsv` ve `RouteEconomicsPanel` eklendi.
+
 ## 2026-12-31 · SMART-REST-01 (Türkiye Nationwide Intelligent Rest Planning)
 
 Added nationwide Turkish OSM truck parking & rest catalog (`895` facilities, `71` provinces, `ODbL-1.0`), verified `TR_KTY_M98` driving/rest ruleset, deterministic `planSmartRestStops()` engine, bounded/cached SSRF-safe `createValhallaDetourMeasurer()`, `/api/rest-plan`, `GET /api/v1/routing/rest-facilities`, `POST /api/v1/routing/rest-plan`, MapLibre `rest_recommended`/`rest_alternative` markers, `SmartRestPanel`, and workflow integrations across routing, drivers, fleet, planning, trips, and `/driver/[token]`. Live occupancy and fees remain honestly `UNAVAILABLE` / `UNKNOWN`. Retained unexpired `minimumReleaseAgeExclude` pins in `pnpm-workspace.yaml` (`2027-01-01T21:53Z` / `2027-01-04T22:06Z`).

@@ -180,6 +180,7 @@ test('SMART-REST-01: recalculates stop ETA/count on driver history change and en
     fuelPriceTryPerLitre: 45,
     driverCostPerHourTry: 300,
     baseDrivingCpieTry: 12000,
+    baseCpieScope: 'FULL' as const,
     measureRoadDetours: true,
   };
 
@@ -355,7 +356,11 @@ test('SMART-REST-01: re-simulates driver hours with selected road detours when c
       }),
     },
   );
-  assert.equal(plan.economics.totalDrivingMinutes, 543);
+  // Iterative replanning adds the triggered daily rest AND measures its road detour too (539 + N*4 > 540).
+  assert.ok(plan.replanIterations >= 2, `Expected >=2 replan iterations, got ${plan.replanIterations}`);
+  assert.ok(plan.additionalStopsTriggeredByDetour >= 1);
+  assert.ok(plan.scheduledStops.some(s => s.triggeredByDetourReplan));
+  assert.ok(plan.economics.totalDrivingMinutes > 540);
   assert.ok(plan.economics.totalDailyRestMinutes >= 540);
   assert.ok(plan.warnings.includes('DETOUR_EXCEEDS_DRIVING_LIMIT_ADDITIONAL_REST_REQUIRED'));
   assert.equal(plan.planStatus, 'COMPLIANT_WITH_WARNINGS');

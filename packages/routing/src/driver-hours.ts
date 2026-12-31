@@ -188,6 +188,7 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
   }
   if (regime === 'TR_KTY_M98') {
     warnings.push('TR_KTY_M98_DOMESTIC_CEILING_9H_DAILY_NO_10H_EXTENSION');
+    warnings.push('TR_KTY_M98_ROLLING_24H_LIMIT_CHECKED');
   }
   if (!weeklyRestCompensationKnown) {
     warnings.push('DRIVER_WEEKLY_REST_COMPENSATION_UNKNOWN');
@@ -207,6 +208,23 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
   let totalWait = 0;
   const allEvents: ScheduledRestEvent[] = [];
   const perSegment: SegmentRestAllocation[] = [];
+  // Track driving intervals for strict TR_KTY_M98 rolling 24-hour (1440 min) verification.
+  const drivingIntervals: Array<{ startMin: number; endMin: number }> = [];
+  const depMs = Date.parse(params.departureAtUtc);
+  if (regime === 'TR_KTY_M98' && dailyDrive > 0) {
+    // Seed prior same-day driving immediately preceding departure conservatively into rolling 24h window.
+    drivingIntervals.push({ startMin: -dailyDrive, endMin: 0 });
+  }
+  const rolling24hDrivingAt = (nowMin: number): number => {
+    const winStart = nowMin - 1440;
+    let sum = 0;
+    for (const iv of drivingIntervals) {
+      const s = Math.max(iv.startMin, winStart);
+      const e = Math.min(iv.endMin, nowMin);
+      if (e > s) sum += e - s;
+    }
+    return sum;
+  };
 
   for (const seg of params.segments) {
     const segEvents: ScheduledRestEvent[] = [];
@@ -288,7 +306,10 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
         continue;
       }
 
-      // Check daily limit
+      // Check daily limit AND rolling 24-hour window ceiling for TR_KTY_M98
+      const cursorMin = (Date.parse(cursorIso) - depMs) / 60_000;
+      const rollingUsed = regime === 'TR_KTY_M98' ? rolling24hDrivingAt(cursorMin) : 0;
+      const rollingHit = regime === 'TR_KTY_M98' && rollingUsed >= rules.dailyDriveRegularMin;
       const dailyCap = multiManning
         ? rules.multiManningCycleMaxDriveMin
         : dailyDrive >= rules.dailyDriveRegularMin && extendedUsedThisWeek < rules.maxExtendedDaysPerWeek
@@ -301,7 +322,7 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
           ? rules.dailyDriveExtendedMin
           : dailyCap;
 
-      if (dailyDrive >= effectiveDailyCap) {
+      if (dailyDrive >= effectiveDailyCap || rollingHit) {
         const useReduced = !multiManning && reducedRestsUsed < rules.maxReducedDailyRestsPerPeriod;
         const restDur = multiManning
           ? rules.multiManningCycleRestMin
@@ -437,7 +458,15 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
       const toWeekly = rules.weeklyDriveLimitMin - weeklyDrive;
       const toFortnight = rules.fortnightlyDriveLimitMin - fortnightlyDrive;
 
-      const chunk = Math.min(remainingSegDrive, toBreak, toDaily, toWeekly, toFortnight);
+      const toRolling24h =
+        regime === 'TR_KTY_M98'
+          ? Math.max(0, rules.dailyDriveRegularMin - rolling24hDrivingAt((Date.parse(cursorIso) - depMs) / 60_000))
+          : Number.POSITIVE_INFINITY;
+      const chunk = Math.min(remainingSegDrive, toBreak, toDaily, toRolling24h, toWeekly, toFortnight);
+      const chunkStartMin = (Date.parse(cursorIso) - depMs) / 60_000;
+      if (regime === 'TR_KTY_M98' && chunk > 0) {
+        drivingIntervals.push({ startMin: chunkStartMin, endMin: chunkStartMin + chunk });
+      }
       remainingSegDrive = atMillisecondPrecision(remainingSegDrive - chunk);
       sinceBreak = atMillisecondPrecision(sinceBreak + chunk);
       dailyDrive = atMillisecondPrecision(dailyDrive + chunk);

@@ -1,5 +1,21 @@
 # Özellik durumu
 
+## [ROUTE-ECONOMICS-01](CHANGELOG.md) · 2026-12-31 (Rota Ekonomisi ve SMART-REST Denetim Kapanışı)
+
+NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). Kapsam **yalnızca Türkiye (`TR-ONLY-01`)**, müşteri markası **ZARVEKT**. Taban: `main` `303ef5a` (PR #97).
+
+- **SMART-REST denetim kapanışı:**
+  - **Erişilebilirlik & iteratif yeniden planlama:** Her tesis için sürüş limiti dolmadan erişilebilirlik (`reachabilityStatus`: `REACHABLE_BEFORE_LIMIT` / `EXCEEDS_DRIVING_LIMIT` / `UNVERIFIED_DETOUR_UNKNOWN`) kontrol edilir; sapma nedeniyle tetiklenen ek zorunlu duraklar sınırlı iterasyonla (`MAX_REPLAN_ITERATIONS = 3`) yeniden planlanır (`triggeredByDetourReplan`, `additionalStopsTriggeredByDetour`).
+  - **Seçilen rota & kısıt koruması:** `createValhallaDetourMeasurer()` seçilen rotanın `objectives`, `avoidTolls`, `avoidFerry` ve gerçek araç kısıtlarını (`axleLoadsKg`, `totalAxleCount`, `adrTunnelCode`, `adrClass` fail-closed `UNAVAILABLE`) korur.
+  - **Paylaşılan kota, provenance ve veri seti kapsamlı önbellek:** `/api/rest-plan` `AtomicDemoQuotaCoordinator` (`demoQuota.consume`), `datasetId` + `datasetVersion` + `artifactSha256` önbellek anahtarı ve yanıt provenance doğrulaması kullanır.
+  - **Tam geometri & kayan 24 saat limiti:** `assertLegsInsideTurkey` artık örnekleme yapmadan **tüm** koordinat noktalarını `TURKEY_PROVINCES_81` poligonuna karşı denetler. `TR_KTY_M98` simülasyonu kayan 24 saatlik (`1440 dk`) `540 dk` sürüş tavanını ve kural uygulanabilirlik uyarılarını (`REGIME_EU_561_NOT_APPLICABLE_TO_DOMESTIC_TR_USE_KTY_M98`, `TR_KTY_M98_UNDER_3_5T_EXEMPTION_CHECK_REQUIRED`) uygular.
+  - **Çift sayım & kısmi toplam engeli:** `baseCpieIncludesRestTime` / `baseCpieIncludesDriverCost` ile çift dinlenme ücreti önlenir; `baseCpieScope !== 'FULL'` veya eksik sapma maliyetlerinde `adjustedCpieTotalTry` kesinlikle `null` kalır (`PARTIAL_CPIE_NOT_PROMOTED_TO_COMPLETE_TOTAL`).
+- **Rota ekonomisi (`@freightos/routing`):**
+  - **Yetkili 2026 KGM/YİD tarife kaydı:** `tr-toll-tariffs.ts` (`20` resmî `kgm.gov.tr` PDF, SHA-256, `KGM_2026_01`, `BOT_2026_07`, `BOT_2026_10`, `checkedUntil: 2026-12-31`, `KDV_INCLUSIVE` brüt → net KDV hariç `Decimal` ayrıştırma).
+  - **Yan yana karşılaştırma ve 4 sıralama:** `compareRouteEconomics()` (`FASTEST`, `SHORTEST`, `NO_TOLL`, `LOWEST_ECONOMIC_COST`, `HIGHEST_PROFIT`, `BALANCED`), `Δ TRY / Δ km / Δ dk`, `TRY / kazanılan saat`, `tollFreeMatchesCheapest` uyarısı (ücretsiz yol asla en ucuz sayılmaz), `VIEWER` redaksiyonu.
+  - **API & UI:** `GET/POST /api/route-economics`, `POST /api/v1/routing/economics/compare`, `GET /api/v1/routing/tariffs/tr` ([SEC03_MATRIX.tsv](security/SEC03_MATRIX.tsv) güncel), `RouteEconomicsPanel` ve CPIE/Finans/Dispatch/Eşleştirme bağlantıları.
+- **Dış engeller (`BLOCKED_EXTERNAL` / `UNAVAILABLE`):** Canlı tır parkı doluluğu, feribot tarifeleri ve `2027-01-01+` için henüz yayımlanmamış KGM/YİD tarife PDF'leri (`EXPIRED_AFTER_CHECKED_UNTIL`).
+
 ## [SMART-REST-01](CHANGELOG.md) · 2026-12-31 (Türkiye Ulusal Akıllı Mola ve Dinlenme Planlama)
 
 NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). Kapsam **yalnızca Türkiye (`TR-ONLY-01`)**, müşteri markası **ZARVEKT**. Taban: `main` `0fdb3d0` (PR #96).

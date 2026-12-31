@@ -36,6 +36,7 @@ import type { DriverRuleRegime } from '@freightos/contracts';
 import type { FreightOSMapWaypoint } from '@/components/map/FreightOSMap';
 import { TomtomComparison } from './tomtom-comparison';
 import { SmartRestPanel } from './smart-rest-panel';
+import { RouteEconomicsPanel } from './route-economics-panel';
 import { RouteMap } from './route-map';
 import { useRoutingCopy } from './routing-copy';
 import { useWorkspaceRequest } from './workspace-request';
@@ -222,7 +223,7 @@ export function RoutingWorkspace({
       revenue: !isViewer && revenue.trim() ? revenue.trim() : undefined,
       revenueCurrency: currency,
       currency,
-      objectives: ['FASTEST', 'SHORTEST', 'LOWEST_ECONOMIC_COST'],
+      objectives: ['FASTEST', 'SHORTEST', 'AVOID_TOLLS', 'LOWEST_ECONOMIC_COST'],
       avoidTolls,
       avoidFerry,
       avoidCountries,
@@ -1218,6 +1219,18 @@ export function RoutingWorkspace({
             </section>
           </div>
 
+          {routeResult.alternatives.length > 0 && (
+            <RouteEconomicsPanel
+              alternatives={routeResult.alternatives}
+              selectedAlternativeId={selectedAlt?.alternativeId ?? null}
+              onSelectAlternative={id => setSelectedAltId(id)}
+              revenueTry={!isViewer && revenue.trim() ? revenue.trim() : null}
+              isViewer={isViewer}
+              demo={demo}
+              organizationId={orgId}
+            />
+          )}
+
           {/* Detail Tabs */}
           {selectedAlt && (
             <section className="private-panel route-details-panel">
@@ -1520,6 +1533,8 @@ export function RoutingWorkspace({
                     demo={demo}
                     isViewer={isViewer}
                     organizationId={orgId}
+                    avoidTolls={avoidTolls}
+                    avoidFerry={avoidFerry}
                     onRestStopsChange={setRestWaypoints}
                     onRegimeChange={setDriverRegime}
                     onHistoryKnownChange={setDriverHistoryKnown}

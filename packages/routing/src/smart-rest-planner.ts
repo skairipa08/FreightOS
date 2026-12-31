@@ -28,6 +28,10 @@ export class OutsideTurkeyCoverageError extends Error {
   }
 }
 
+/**
+ * Validates EVERY vertex of every leg against the 81-province Türkiye polygon (`TR-ONLY-01`).
+ * Zero sampling gaps — any single point outside Türkiye fails closed with `OUTSIDE_COVERAGE`.
+ */
 export function assertLegsInsideTurkey(legs: readonly SmartRestLegInput[]): void {
   for (const leg of legs) {
     if (leg.countryCode !== 'TR') {
@@ -36,26 +40,27 @@ export function assertLegsInsideTurkey(legs: readonly SmartRestLegInput[]): void
       );
     }
     const geom = leg.geometry;
-    // Check endpoints and evenly sampled interior points (bounded, includes exact first & last).
-    const step = Math.max(1, Math.floor(geom.length / 25));
-    for (let i = 0; i < geom.length; i += step) {
+    for (let i = 0; i < geom.length; i++) {
       const [lng, lat] = geom[i];
       if (!isCoordInsideTurkey(lng, lat)) {
         throw new OutsideTurkeyCoverageError(
-          `Leg ${leg.legId} coordinate [${lng}, ${lat}] is outside Türkiye coverage.`,
+          `Leg ${leg.legId} coordinate #${i} [${lng}, ${lat}] is outside Türkiye coverage.`,
         );
       }
-    }
-    const last = geom[geom.length - 1];
-    if (!isCoordInsideTurkey(last[0], last[1])) {
-      throw new OutsideTurkeyCoverageError(
-        `Leg ${leg.legId} end coordinate [${last[0]}, ${last[1]}] is outside Türkiye coverage.`,
-      );
     }
   }
 }
 
 export type DetourLookupResult = Record<string, SmartRestFacilityDetour>;
+
+export interface DetourProvenanceSummary {
+  datasetId: string | null;
+  datasetVersion: string | null;
+  artifactSha256: string | null;
+  cacheHits: number;
+  quotaBlocked: boolean;
+  verified: boolean;
+}
 
 export interface SmartRestRoadDetourMeasurer {
   (params: {
@@ -66,6 +71,7 @@ export interface SmartRestRoadDetourMeasurer {
   }): Promise<{
     detours: DetourLookupResult;
     gatewayStatus: 'USED' | 'UNAVAILABLE';
+    provenance?: DetourProvenanceSummary;
   }>;
 }
 
@@ -99,7 +105,6 @@ export function locatePointOnRoute(
         ? Math.max(0, Math.min(1, (targetDriveMinutesFromStart - cumulativeDrive) / legDrive))
         : 0;
 
-      // Build cumulative planar parameter along polyline edges so dense urban vertices do not skew stop position.
       const cumArc: number[] = new Array(geom.length).fill(0);
       for (let i = 1; i < geom.length; i++) {
         const dx = geom[i][0] - geom[i - 1][0];
@@ -152,10 +157,6 @@ export function locatePointOnRoute(
   };
 }
 
-/**
- * Internal spatial bounding-box pre-filter around a route stop anchor coordinate.
- * Strictly NOT a road distance calculation and NEVER exposed as km to users.
- */
 function prefilterNearbyCandidates(
   facilities: readonly TrRestFacilityRecord[],
   anchor: [number, number],
@@ -184,7 +185,6 @@ function prefilterNearbyCandidates(
 
     const dLng = fac.lng - anchorLng;
     const dLat = fac.lat - anchorLat;
-    // Internal sort key only (squared degree offset); NEVER surfaced as distance/km.
     const rawDegSq = dLng * dLng + dLat * dLat;
 
     let rankScore = 0;
@@ -230,36 +230,18 @@ function buildStopCandidate(params: {
   const { fac, detour, isLongRest, vehicle } = params;
   const warnings: string[] = ['LIVE_AVAILABILITY_UNAVAILABLE_STATIC_OSM'];
 
-  if (!fac.hgvSuitable) {
-    warnings.push('HGV_SUITABILITY_UNVERIFIED_IN_OSM');
-  }
-  if (fac.totalSpaces === null) {
-    warnings.push('CAPACITY_UNKNOWN');
-  }
-  if (fac.fee === 'UNKNOWN') {
-    warnings.push('PARKING_FEE_UNKNOWN');
-  }
-  if (fac.amenities.length === 0) {
-    warnings.push('AMENITIES_UNVERIFIED_IN_OSM');
-  }
-  if (fac.accessType === 'CUSTOMERS') {
-    warnings.push('ACCESS_CUSTOMERS_ONLY');
-  }
+  if (!fac.hgvSuitable) warnings.push('HGV_SUITABILITY_UNVERIFIED_IN_OSM');
+  if (fac.totalSpaces === null) warnings.push('CAPACITY_UNKNOWN');
+  if (fac.fee === 'UNKNOWN') warnings.push('PARKING_FEE_UNKNOWN');
+  if (fac.amenities.length === 0) warnings.push('AMENITIES_UNVERIFIED_IN_OSM');
+  if (fac.accessType === 'CUSTOMERS') warnings.push('ACCESS_CUSTOMERS_ONLY');
   if (isLongRest && !fac.amenities.includes('LIGHTING') && !fac.amenities.includes('CCTV')) {
     warnings.push('SECURITY_LIGHTING_UNVERIFIED_FOR_LONG_REST');
   }
-  if (vehicle?.adrClass) {
-    warnings.push('ADR_PARKING_RESTRICTION_UNVERIFIED');
-  }
-  if (vehicle?.lengthMm && vehicle.lengthMm > 16500) {
-    warnings.push('OVERSIZE_VEHICLE_ACCESS_UNVERIFIED');
-  }
-  if (vehicle?.heightMm && vehicle.heightMm > 4000) {
-    warnings.push('OVERHEIGHT_VEHICLE_CLEARANCE_UNVERIFIED');
-  }
-  if (detour.source === 'UNAVAILABLE') {
-    warnings.push('ROAD_DETOUR_DISTANCE_UNAVAILABLE');
-  }
+  if (vehicle?.adrClass) warnings.push('ADR_PARKING_RESTRICTION_UNVERIFIED');
+  if (vehicle?.lengthMm && vehicle.lengthMm > 16500) warnings.push('OVERSIZE_VEHICLE_ACCESS_UNVERIFIED');
+  if (vehicle?.heightMm && vehicle.heightMm > 4000) warnings.push('OVERHEIGHT_VEHICLE_CLEARANCE_UNVERIFIED');
+  if (detour.source === 'UNAVAILABLE') warnings.push('ROAD_DETOUR_DISTANCE_UNAVAILABLE');
 
   let score = 40;
   if (fac.hgvSuitable) score += 30;
@@ -310,11 +292,6 @@ function roundMoney(v: number): number {
   return Math.round(v * 100) / 100;
 }
 
-/**
- * Computes exact cumulative waits (traffic + operational wait) strictly elapsed BEFORE
- * each scheduled event by matching `simulateDriverHours` segment ordering:
- * each leg applies `trafficDelayMinutes + waitMinutes` before driving that leg.
- */
 function buildCumulativeWaitBeforeSegment(legs: readonly SmartRestLegInput[]): Map<string, number> {
   const map = new Map<string, number>();
   let running = 0;
@@ -326,15 +303,48 @@ function buildCumulativeWaitBeforeSegment(legs: readonly SmartRestLegInput[]): M
 }
 
 /**
- * Compute nationwide intelligent rest plan for Türkiye using verified TR KTY Md. 98 / AETR / EU 561
- * rules and real OSM truck parking & rest facilities.
- *
- * Strictly truthful guarantees:
- * - Fails closed with `OutsideTurkeyCoverageError` for any non-TR leg or coordinate (`TR-ONLY-01`).
- * - Never fabricates locations, capacity, availability, amenities, driver history, or legal compliance.
- * - Never computes or surfaces Haversine / straight-line distances as road detour km.
- * - Re-simulates driver hours WITH selected road detour minutes so detours never bypass legal limits.
- * - Includes break, daily rest, weekly rest, and verified detour time in total journey duration & ETA.
+ * Determine whether a stop's inbound approach detour fits inside the remaining driving allowance
+ * before the scheduled break/daily/weekly limit expires.
+ * Conservatively assumes up to half of round-trip detour occurs prior to parking.
+ */
+function checkReachabilityBeforeLimit(params: {
+  kind: SmartRestScheduledStop['event']['kind'];
+  detour: SmartRestFacilityDetour;
+  continuousLimitMin: number;
+  dailyLimitMin: number;
+  effectiveDriveBeforeStopMin: number;
+  remainingAtAnchorBeforeBreakMin: number;
+}): 'REACHABLE_BEFORE_LIMIT' | 'EXCEEDS_DRIVING_LIMIT' | 'UNVERIFIED_DETOUR_UNKNOWN' {
+  if (params.detour.source !== 'VALHALLA_ROAD' || params.detour.detourMinutes === null) {
+    return 'UNVERIFIED_DETOUR_UNKNOWN';
+  }
+  const inboundDetourMin = params.detour.detourMinutes * 0.5;
+  if (
+    params.kind === 'MANDATORY_BREAK_45M'
+    || params.kind === 'SPLIT_BREAK_15M'
+    || params.kind === 'SPLIT_BREAK_30M'
+  ) {
+    return inboundDetourMin <= params.remainingAtAnchorBeforeBreakMin + 0.001
+      ? 'REACHABLE_BEFORE_LIMIT'
+      : 'EXCEEDS_DRIVING_LIMIT';
+  }
+  if (params.kind === 'DAILY_REST_11H' || params.kind === 'DAILY_REST_REDUCED_9H') {
+    return inboundDetourMin <= Math.max(0, params.dailyLimitMin - params.effectiveDriveBeforeStopMin) + 0.001
+      ? 'REACHABLE_BEFORE_LIMIT'
+      : 'EXCEEDS_DRIVING_LIMIT';
+  }
+  return inboundDetourMin <= params.continuousLimitMin ? 'REACHABLE_BEFORE_LIMIT' : 'EXCEEDS_DRIVING_LIMIT';
+}
+
+const MAX_REPLAN_ITERATIONS = 3;
+
+/**
+ * Nationwide Türkiye intelligent rest planner (`SMART-REST-01` + `ROUTE-ECONOMICS-01` hardening):
+ * - Full-geometry `TR-ONLY-01` validation (every vertex checked, zero sampling).
+ * - Applicable Turkish KTY Md. 98 ruleset check including rolling 24h ceiling.
+ * - Reachability verification before driving limits expire.
+ * - Bounded iterative replanning of additional mandatory stops triggered by road detours.
+ * - Strict anti-double-counting & never promotes partial CPIE costs to complete totals.
  */
 export async function planSmartRestStops(
   request: SmartRestPlanRequest,
@@ -368,19 +378,6 @@ export async function planSmartRestStops(
     allowSplitBreak15Plus30: request.driverState?.allowSplitBreak15Plus30 ?? false,
   };
 
-  const sim = simulateDriverHours({
-    departureAtUtc: request.departureAtUtc,
-    promisedDeliveryAtUtc: request.promisedDeliveryAtUtc ?? undefined,
-    driverState: normalizedDriverState,
-    segments: request.legs.map(leg => ({
-      segmentId: leg.legId,
-      countryCode: leg.countryCode,
-      drivingMinutes: leg.drivingMinutes,
-      trafficDelayMinutes: leg.trafficDelayMinutes,
-      waitMinutes: leg.waitMinutes,
-    })),
-  });
-
   const rules = getDriverRuleset(regime, request.driverState?.regimeEffectiveDate ?? request.departureAtUtc.slice(0, 10));
   const usedSinceBreak = normalizedDriverState.drivingSinceLastBreakMinutes ?? 0;
   const usedDaily = normalizedDriverState.dailyDrivingUsedMinutes ?? 0;
@@ -394,241 +391,381 @@ export async function planSmartRestStops(
     fortnightlyMinutes: Math.max(0, Math.round(rules.fortnightlyDriveLimitMin - usedFortnight)),
   };
 
-  const warnings = new Set<string>(sim.summary.warnings);
+  const warnings = new Set<string>();
   warnings.add('PARKING_LIVE_AVAILABILITY_UNAVAILABLE_TURKEY');
   warnings.add('REST_PLAN_RECOMMENDATION_NOT_LEGAL_ADVICE');
+  if (regime === 'EU_561_2006') {
+    warnings.add('REGIME_EU_561_NOT_APPLICABLE_TO_DOMESTIC_TR_USE_KTY_M98');
+  }
+  if (regime === 'TR_KTY_M98' && request.vehicle?.grossKg !== undefined && request.vehicle.grossKg !== null && request.vehicle.grossKg <= 3500) {
+    warnings.add('TR_KTY_M98_UNDER_3_5T_EXEMPTION_CHECK_REQUIRED');
+  }
 
   const overrideByEventId = new Map(request.manualOverrides.map(o => [o.eventId, o]));
   const catalogById = new Map(catalog.map(f => [f.facilityId, f]));
   const waitBeforeSeg = buildCumulativeWaitBeforeSegment(request.legs);
+  const depMs = Date.parse(request.departureAtUtc);
 
-  const scheduledStops: SmartRestScheduledStop[] = [];
+  let baseSim = simulateDriverHours({
+    departureAtUtc: request.departureAtUtc,
+    promisedDeliveryAtUtc: request.promisedDeliveryAtUtc ?? undefined,
+    driverState: normalizedDriverState,
+    segments: request.legs.map(leg => ({
+      segmentId: leg.legId,
+      countryCode: leg.countryCode,
+      drivingMinutes: leg.drivingMinutes,
+      trafficDelayMinutes: leg.trafficDelayMinutes,
+      waitMinutes: leg.waitMinutes,
+    })),
+  });
+  const baseEventCount = baseSim.summary.scheduledEvents.length;
+  for (const w of baseSim.summary.warnings) warnings.add(w);
+
+  const extraDriveByLegId = new Map<string, number>();
+  let scheduledStops: SmartRestScheduledStop[] = [];
   let gatewayStatus: 'USED' | 'UNAVAILABLE' | 'SKIPPED' = 'SKIPPED';
+  let aggProvenance: DetourProvenanceSummary = {
+    datasetId: null,
+    datasetVersion: null,
+    artifactSha256: null,
+    cacheHits: 0,
+    quotaBlocked: false,
+    verified: false,
+  };
+  let replanIterations = 0;
   let hasManualViolation = false;
   let hasAnyUnverifiedFacility = false;
+  let hasAnyUnreachableFacility = false;
   let totalVerifiedDetourKm = 0;
   let totalVerifiedDetourMinutes = 0;
   let verifiedDetourStopsCount = 0;
   let missingDetourStopsCount = 0;
-  const extraDriveByLegId = new Map<string, number>();
+  let effectiveSim = baseSim;
 
-  let elapsedBeforeEventRestMin = 0;
-  const depMs = Date.parse(request.departureAtUtc);
+  for (let iter = 1; iter <= MAX_REPLAN_ITERATIONS; iter++) {
+    replanIterations = iter;
+    const prevExtraSnapshot = Array.from(extraDriveByLegId.entries())
+      .map(([k, v]) => `${k}:${v.toFixed(2)}`)
+      .sort()
+      .join('|');
+    const prevEventCount = effectiveSim.summary.scheduledEvents.length;
 
-  for (const ev of sim.summary.scheduledEvents) {
-    const manual = overrideByEventId.get(ev.eventId);
-    const startOffsetMin = manual?.overrideStartOffsetMin ?? 0;
-    const effectiveStartUtc = startOffsetMin !== 0 ? addMinutesToIso(ev.startAtUtc, startOffsetMin) : ev.startAtUtc;
-    const effectiveDurationMin = manual?.overrideDurationMin ?? ev.durationMinutes;
-    const effectiveEndUtc = addMinutesToIso(effectiveStartUtc, effectiveDurationMin);
+    const currentStops: SmartRestScheduledStop[] = [];
+    const nextExtraByLegId = new Map<string, number>();
+    let iterManualViolation = false;
+    let iterUnverifiedFacility = false;
+    let iterUnreachableFacility = false;
+    let iterDetourKm = 0;
+    let iterDetourMin = 0;
+    let iterVerifiedDetourCount = 0;
+    let iterMissingDetourCount = 0;
+    let elapsedBeforeEventRestMin = 0;
+    let prevStopDriveElapsedMin = 0;
+    let usedDriveCycle = usedSinceBreak;
+    let usedDailyCycle = usedDaily;
 
-    const stopComplianceWarnings: string[] = [];
-    if (manual) {
-      if (startOffsetMin > 0) {
-        stopComplianceWarnings.push(`MANUAL_OVERRIDE_DELAYED_START_+${startOffsetMin}M`);
-        if (ev.kind === 'MANDATORY_BREAK_45M' || ev.kind === 'SPLIT_BREAK_15M' || ev.kind === 'SPLIT_BREAK_30M') {
-          stopComplianceWarnings.push('MANUAL_OVERRIDE_EXCEEDS_4H30_CONTINUOUS');
-          hasManualViolation = true;
-        } else if (ev.kind === 'DAILY_REST_11H' || ev.kind === 'DAILY_REST_REDUCED_9H') {
-          stopComplianceWarnings.push('MANUAL_OVERRIDE_EXCEEDS_DAILY_DRIVING_LIMIT');
-          hasManualViolation = true;
-        } else {
-          stopComplianceWarnings.push('MANUAL_OVERRIDE_EXCEEDS_WEEKLY_CYCLE_LIMIT');
-          hasManualViolation = true;
+    for (let evIdx = 0; evIdx < effectiveSim.summary.scheduledEvents.length; evIdx++) {
+      const ev = effectiveSim.summary.scheduledEvents[evIdx];
+      const triggeredByDetour = evIdx >= baseEventCount;
+      const manual = overrideByEventId.get(ev.eventId);
+      const startOffsetMin = manual?.overrideStartOffsetMin ?? 0;
+      const effectiveStartUtc = startOffsetMin !== 0 ? addMinutesToIso(ev.startAtUtc, startOffsetMin) : ev.startAtUtc;
+      const effectiveDurationMin = manual?.overrideDurationMin ?? ev.durationMinutes;
+      const effectiveEndUtc = addMinutesToIso(effectiveStartUtc, effectiveDurationMin);
+
+      const stopComplianceWarnings: string[] = [];
+      if (triggeredByDetour) {
+        stopComplianceWarnings.push('STOP_TRIGGERED_BY_DETOUR_REPLAN');
+      }
+      if (manual) {
+        if (startOffsetMin > 0) {
+          stopComplianceWarnings.push(`MANUAL_OVERRIDE_DELAYED_START_+${startOffsetMin}M`);
+          if (ev.kind === 'MANDATORY_BREAK_45M' || ev.kind === 'SPLIT_BREAK_15M' || ev.kind === 'SPLIT_BREAK_30M') {
+            stopComplianceWarnings.push('MANUAL_OVERRIDE_EXCEEDS_4H30_CONTINUOUS');
+            iterManualViolation = true;
+          } else if (ev.kind === 'DAILY_REST_11H' || ev.kind === 'DAILY_REST_REDUCED_9H') {
+            stopComplianceWarnings.push('MANUAL_OVERRIDE_EXCEEDS_DAILY_DRIVING_LIMIT');
+            iterManualViolation = true;
+          } else {
+            stopComplianceWarnings.push('MANUAL_OVERRIDE_EXCEEDS_WEEKLY_CYCLE_LIMIT');
+            iterManualViolation = true;
+          }
+        }
+        if (manual.overrideDurationMin !== undefined && manual.overrideDurationMin < ev.durationMinutes) {
+          stopComplianceWarnings.push(
+            `MANUAL_OVERRIDE_DURATION_TOO_SHORT_${manual.overrideDurationMin}M_LT_${ev.durationMinutes}M`,
+          );
+          iterManualViolation = true;
         }
       }
-      if (manual.overrideDurationMin !== undefined && manual.overrideDurationMin < ev.durationMinutes) {
-        stopComplianceWarnings.push(
-          `MANUAL_OVERRIDE_DURATION_TOO_SHORT_${manual.overrideDurationMin}M_LT_${ev.durationMinutes}M`,
-        );
-        hasManualViolation = true;
-      }
-    }
 
-    // Exact driving elapsed at event start: calendar elapsed minus prior breaks/rests AND ONLY waits
-    // from legs already started up to `ev.atSegmentId` (matching `simulateDriverHours` ordering).
-    const calendarElapsedToStart = Math.max(0, (Date.parse(effectiveStartUtc) - depMs) / 60_000);
-    const elapsedWaitAtEvent = ev.atSegmentId ? (waitBeforeSeg.get(ev.atSegmentId) ?? 0) : 0;
-    const driveElapsedAtStart = Math.max(0, calendarElapsedToStart - elapsedBeforeEventRestMin - elapsedWaitAtEvent);
-    elapsedBeforeEventRestMin += effectiveDurationMin;
+      const calendarElapsedToStart = Math.max(0, (Date.parse(effectiveStartUtc) - depMs) / 60_000);
+      const elapsedWaitAtEvent = ev.atSegmentId ? (waitBeforeSeg.get(ev.atSegmentId) ?? 0) : 0;
+      const driveElapsedAtStart = Math.max(0, calendarElapsedToStart - elapsedBeforeEventRestMin - elapsedWaitAtEvent);
+      elapsedBeforeEventRestMin += effectiveDurationMin;
 
-    const anchor = locatePointOnRoute(request.legs, driveElapsedAtStart);
-    const isLongRest =
-      ev.kind === 'DAILY_REST_11H'
-      || ev.kind === 'DAILY_REST_REDUCED_9H'
-      || ev.kind === 'WEEKLY_REST_45H'
-      || ev.kind === 'WEEKLY_REST_REDUCED_24H'
-      || ev.kind === 'MULTI_MANNING_REST_9H';
+      const anchor = locatePointOnRoute(request.legs, driveElapsedAtStart);
+      const isLongRest =
+        ev.kind === 'DAILY_REST_11H'
+        || ev.kind === 'DAILY_REST_REDUCED_9H'
+        || ev.kind === 'WEEKLY_REST_45H'
+        || ev.kind === 'WEEKLY_REST_REDUCED_24H'
+        || ev.kind === 'MULTI_MANNING_REST_9H';
 
-    const rawCandidates = prefilterNearbyCandidates(
-      catalog,
-      anchor.anchorCoord,
-      request.maxCorridorSearchDeg,
-      request.onlyVerifiedHgv,
-      request.requiredAmenities,
-      isLongRest,
-    );
+      const rawCandidates = prefilterNearbyCandidates(
+        catalog,
+        anchor.anchorCoord,
+        request.maxCorridorSearchDeg,
+        request.onlyVerifiedHgv,
+        request.requiredAmenities,
+        isLongRest,
+      );
 
-    const pool = rawCandidates.slice(0, Math.max(request.facilityLimitPerStop + 2, 6));
-    let detourMap: DetourLookupResult = {};
+      const pool = rawCandidates.slice(0, Math.max(request.facilityLimitPerStop + 2, 6));
+      let detourMap: DetourLookupResult = {};
 
-    if (request.measureRoadDetours && options?.measureDetours && pool.length > 0) {
-      try {
-        const res = await options.measureDetours({
-          anchorCoord: anchor.anchorCoord,
-          legStartCoord: anchor.legStartCoord,
-          legEndCoord: anchor.legEndCoord,
-          candidates: pool,
-        });
-        detourMap = res.detours;
-        if (res.gatewayStatus === 'USED') {
-          gatewayStatus = 'USED';
-        } else if (gatewayStatus !== 'USED') {
-          gatewayStatus = 'UNAVAILABLE';
+      if (request.measureRoadDetours && options?.measureDetours && pool.length > 0) {
+        try {
+          const res = await options.measureDetours({
+            anchorCoord: anchor.anchorCoord,
+            legStartCoord: anchor.legStartCoord,
+            legEndCoord: anchor.legEndCoord,
+            candidates: pool,
+          });
+          detourMap = res.detours;
+          if (res.provenance) {
+            aggProvenance = {
+              datasetId: res.provenance.datasetId ?? aggProvenance.datasetId,
+              datasetVersion: res.provenance.datasetVersion ?? aggProvenance.datasetVersion,
+              artifactSha256: res.provenance.artifactSha256 ?? aggProvenance.artifactSha256,
+              cacheHits: aggProvenance.cacheHits + res.provenance.cacheHits,
+              quotaBlocked: aggProvenance.quotaBlocked || res.provenance.quotaBlocked,
+              verified: res.provenance.verified || aggProvenance.verified,
+            };
+            if (res.provenance.quotaBlocked) {
+              warnings.add('DETOUR_QUOTA_EXCEEDED_SOME_STOPS_UNAVAILABLE');
+            }
+          }
+          if (res.gatewayStatus === 'USED') {
+            gatewayStatus = 'USED';
+          } else if (gatewayStatus !== 'USED') {
+            gatewayStatus = 'UNAVAILABLE';
+          }
+        } catch {
+          if (gatewayStatus !== 'USED') gatewayStatus = 'UNAVAILABLE';
+          warnings.add('DETOUR_GATEWAY_ERROR_FALLBACK_UNAVAILABLE');
         }
-      } catch {
-        if (gatewayStatus !== 'USED') gatewayStatus = 'UNAVAILABLE';
-        warnings.add('DETOUR_GATEWAY_ERROR_FALLBACK_UNAVAILABLE');
       }
-    }
 
-    const builtCandidates: SmartRestStopCandidate[] = [];
-    for (const fac of pool) {
-      const detour = detourMap[fac.facilityId] ?? {
-        detourKm: null,
-        detourMinutes: null,
-        source: 'UNAVAILABLE' as const,
-        reason: options?.measureDetours && request.measureRoadDetours ? 'NOT_MEASURED' : 'DETOUR_MEASUREMENT_SKIPPED',
-      };
-      if (detour.source === 'VALHALLA_ROAD' && detour.detourKm !== null && detour.detourKm > request.maxDetourKm) {
-        continue;
-      }
-      builtCandidates.push(
-        buildStopCandidate({
+      // Exact cycle-based remaining allowance preserving prior history & previous breaks (NO modulo fallback).
+      const driveDeltaThisCycle = Math.max(0, driveElapsedAtStart - prevStopDriveElapsedMin);
+      const remainingBeforeBreakHere = Math.max(0, rules.continuousDriveLimitMin - (usedDriveCycle + driveDeltaThisCycle));
+      const driveBeforeHereDaily = usedDailyCycle + driveDeltaThisCycle;
+
+      const builtCandidates: SmartRestStopCandidate[] = [];
+      const reachabilityById = new Map<string, SmartRestScheduledStop['reachabilityStatus']>();
+
+      for (const fac of pool) {
+        const detour = detourMap[fac.facilityId] ?? {
+          detourKm: null,
+          detourMinutes: null,
+          source: 'UNAVAILABLE' as const,
+          reason: options?.measureDetours && request.measureRoadDetours ? 'NOT_MEASURED' : 'DETOUR_MEASUREMENT_SKIPPED',
+        };
+        if (detour.source === 'VALHALLA_ROAD' && detour.detourKm !== null && detour.detourKm > request.maxDetourKm) {
+          continue;
+        }
+        const cand = buildStopCandidate({
           fac,
           routeLegId: anchor.legId,
           routeKmAtStop: anchor.routeKmAtStop,
           detour,
           isLongRest,
           vehicle: request.vehicle,
-        }),
-      );
-    }
+        });
+        const reach = checkReachabilityBeforeLimit({
+          kind: ev.kind,
+          detour,
+          continuousLimitMin: rules.continuousDriveLimitMin,
+          dailyLimitMin: rules.dailyDriveRegularMin,
+          effectiveDriveBeforeStopMin: driveBeforeHereDaily,
+          remainingAtAnchorBeforeBreakMin: remainingBeforeBreakHere,
+        });
+        // If user delayed stop start beyond limit, inbound detour cannot restore legality.
+        const effectiveReach = startOffsetMin > 0 ? 'EXCEEDS_DRIVING_LIMIT' : reach;
+        reachabilityById.set(fac.facilityId, effectiveReach);
+        if (effectiveReach === 'EXCEEDS_DRIVING_LIMIT') {
+          cand.warnings.push('FACILITY_UNREACHABLE_BEFORE_DRIVING_LIMIT');
+        }
+        builtCandidates.push(cand);
+      }
 
-    builtCandidates.sort((a, b) => {
-      if (a.hgvSuitable !== b.hgvSuitable) return a.hgvSuitable ? -1 : 1;
-      const aDet = a.detour.source === 'VALHALLA_ROAD' ? (a.detour.detourKm ?? 9999) : 9999;
-      const bDet = b.detour.source === 'VALHALLA_ROAD' ? (b.detour.detourKm ?? 9999) : 9999;
-      if (aDet !== bDet) return aDet - bDet;
-      return b.suitabilityScore - a.suitabilityScore;
-    });
+      builtCandidates.sort((a, b) => {
+        const rRank = (id: string) => {
+          const r = reachabilityById.get(id);
+          return r === 'REACHABLE_BEFORE_LIMIT' ? 0 : r === 'UNVERIFIED_DETOUR_UNKNOWN' ? 1 : 2;
+        };
+        const rd = rRank(a.facilityId) - rRank(b.facilityId);
+        if (rd !== 0) return rd;
+        if (a.hgvSuitable !== b.hgvSuitable) return a.hgvSuitable ? -1 : 1;
+        const aDet = a.detour.source === 'VALHALLA_ROAD' ? (a.detour.detourKm ?? 9999) : 9999;
+        const bDet = b.detour.source === 'VALHALLA_ROAD' ? (b.detour.detourKm ?? 9999) : 9999;
+        if (aDet !== bDet) return aDet - bDet;
+        return b.suitabilityScore - a.suitabilityScore;
+      });
 
-    let recommendedStop: SmartRestStopCandidate | null = builtCandidates[0] ?? null;
-    let selectionStatus: SmartRestScheduledStop['facilitySelectionStatus'] = recommendedStop
-      ? (recommendedStop.hgvSuitable ? 'VERIFIED_HGV_SUGGESTED' : 'UNVERIFIED_FACILITY_SUGGESTED')
-      : 'NO_SUITABLE_FACILITY_FOUND';
+      let recommendedStop: SmartRestStopCandidate | null = builtCandidates[0] ?? null;
+      let reachabilityStatus: SmartRestScheduledStop['reachabilityStatus'] = recommendedStop
+        ? (reachabilityById.get(recommendedStop.facilityId) ?? 'UNVERIFIED_DETOUR_UNKNOWN')
+        : 'UNVERIFIED_DETOUR_UNKNOWN';
+      let selectionStatus: SmartRestScheduledStop['facilitySelectionStatus'] = recommendedStop
+        ? (recommendedStop.hgvSuitable ? 'VERIFIED_HGV_SUGGESTED' : 'UNVERIFIED_FACILITY_SUGGESTED')
+        : 'NO_SUITABLE_FACILITY_FOUND';
 
-    if (manual?.facilityId) {
-      const forcedInPool = builtCandidates.find(c => c.facilityId === manual.facilityId);
-      const forcedInCatalog = catalogById.get(manual.facilityId);
-      if (forcedInPool) {
-        recommendedStop = forcedInPool;
-        selectionStatus = 'MANUAL_OVERRIDE_SELECTED';
-      } else if (forcedInCatalog) {
-        recommendedStop = buildStopCandidate({
-          fac: forcedInCatalog,
-          routeLegId: anchor.legId,
-          routeKmAtStop: anchor.routeKmAtStop,
-          detour: detourMap[forcedInCatalog.facilityId] ?? {
+      if (manual?.facilityId) {
+        const forcedInPool = builtCandidates.find(c => c.facilityId === manual.facilityId);
+        const forcedInCatalog = catalogById.get(manual.facilityId);
+        if (forcedInPool) {
+          recommendedStop = forcedInPool;
+          reachabilityStatus = reachabilityById.get(forcedInPool.facilityId) ?? 'UNVERIFIED_DETOUR_UNKNOWN';
+          selectionStatus = 'MANUAL_OVERRIDE_SELECTED';
+        } else if (forcedInCatalog) {
+          const detour = detourMap[forcedInCatalog.facilityId] ?? {
             detourKm: null,
             detourMinutes: null,
-            source: 'UNAVAILABLE',
+            source: 'UNAVAILABLE' as const,
             reason: 'MANUAL_OVERRIDE_NOT_IN_CORRIDOR_POOL',
-          },
-          isLongRest,
-          vehicle: request.vehicle,
-        });
-        selectionStatus = 'MANUAL_OVERRIDE_SELECTED';
-        stopComplianceWarnings.push('MANUAL_OVERRIDE_OUTSIDE_CORRIDOR_FILTER');
-      } else {
-        stopComplianceWarnings.push('MANUAL_OVERRIDE_FACILITY_NOT_FOUND');
+          };
+          recommendedStop = buildStopCandidate({
+            fac: forcedInCatalog,
+            routeLegId: anchor.legId,
+            routeKmAtStop: anchor.routeKmAtStop,
+            detour,
+            isLongRest,
+            vehicle: request.vehicle,
+          });
+          reachabilityStatus = 'UNVERIFIED_DETOUR_UNKNOWN';
+          selectionStatus = 'MANUAL_OVERRIDE_SELECTED';
+          stopComplianceWarnings.push('MANUAL_OVERRIDE_OUTSIDE_CORRIDOR_FILTER');
+        } else {
+          stopComplianceWarnings.push('MANUAL_OVERRIDE_FACILITY_NOT_FOUND');
+        }
+        if (recommendedStop && !recommendedStop.hgvSuitable) {
+          stopComplianceWarnings.push('MANUAL_OVERRIDE_UNVERIFIED_HGV_FACILITY');
+        }
+        if (recommendedStop) {
+          stopComplianceWarnings.push('MANUAL_OVERRIDE_NO_LIVE_AVAILABILITY');
+        }
       }
-      if (recommendedStop && !recommendedStop.hgvSuitable) {
-        stopComplianceWarnings.push('MANUAL_OVERRIDE_UNVERIFIED_HGV_FACILITY');
+
+      if (reachabilityStatus === 'EXCEEDS_DRIVING_LIMIT') {
+        iterUnreachableFacility = true;
+        stopComplianceWarnings.push('FACILITY_UNREACHABLE_BEFORE_LIMIT');
       }
+
       if (recommendedStop) {
-        stopComplianceWarnings.push('MANUAL_OVERRIDE_NO_LIVE_AVAILABILITY');
-      }
-    }
-
-    if (recommendedStop) {
-      if (!recommendedStop.hgvSuitable) hasAnyUnverifiedFacility = true;
-      if (recommendedStop.detour.source === 'VALHALLA_ROAD' && recommendedStop.detour.detourKm !== null && recommendedStop.detour.detourMinutes !== null) {
-        totalVerifiedDetourKm += recommendedStop.detour.detourKm;
-        totalVerifiedDetourMinutes += recommendedStop.detour.detourMinutes;
-        verifiedDetourStopsCount += 1;
-        const targetLeg = anchor.legId ?? request.legs[0].legId;
-        extraDriveByLegId.set(targetLeg, (extraDriveByLegId.get(targetLeg) ?? 0) + recommendedStop.detour.detourMinutes);
+        if (!recommendedStop.hgvSuitable) iterUnverifiedFacility = true;
+        if (
+          recommendedStop.detour.source === 'VALHALLA_ROAD'
+          && recommendedStop.detour.detourKm !== null
+          && recommendedStop.detour.detourMinutes !== null
+        ) {
+          iterDetourKm += recommendedStop.detour.detourKm;
+          iterDetourMin += recommendedStop.detour.detourMinutes;
+          iterVerifiedDetourCount += 1;
+          const targetLeg = anchor.legId ?? request.legs[0].legId;
+          nextExtraByLegId.set(targetLeg, (nextExtraByLegId.get(targetLeg) ?? 0) + recommendedStop.detour.detourMinutes);
+        } else {
+          iterMissingDetourCount += 1;
+        }
       } else {
-        missingDetourStopsCount += 1;
+        stopComplianceWarnings.push('NO_MATCHING_OSM_FACILITY_IN_CORRIDOR');
+        iterMissingDetourCount += 1;
       }
-    } else {
-      stopComplianceWarnings.push('NO_MATCHING_OSM_FACILITY_IN_CORRIDOR');
-      missingDetourStopsCount += 1;
+
+      const alternatives = builtCandidates
+        .filter(c => c.facilityId !== recommendedStop?.facilityId)
+        .slice(0, request.facilityLimitPerStop);
+
+      currentStops.push({
+        event: {
+          ...ev,
+          startAtUtc: effectiveStartUtc,
+          endAtUtc: effectiveEndUtc,
+          durationMinutes: effectiveDurationMin,
+        },
+        routeLegId: anchor.legId,
+        routeKmAtStop: anchor.routeKmAtStop,
+        anchorCoord: anchor.anchorCoord,
+        recommendedStop,
+        alternativeStops: alternatives,
+        manualOverrideApplied: Boolean(manual),
+        manualOverrideNote: manual?.note ?? null,
+        reachabilityStatus,
+        triggeredByDetourReplan: triggeredByDetour,
+        complianceWarnings: stopComplianceWarnings,
+        facilitySelectionStatus: selectionStatus,
+      });
+
+      prevStopDriveElapsedMin = driveElapsedAtStart;
+      usedDriveCycle = 0;
+      if (isLongRest) {
+        usedDailyCycle = 0;
+      } else {
+        usedDailyCycle = driveBeforeHereDaily;
+      }
     }
 
-    const alternatives = builtCandidates
-      .filter(c => c.facilityId !== recommendedStop?.facilityId)
-      .slice(0, request.facilityLimitPerStop);
+    scheduledStops = currentStops;
+    hasManualViolation = iterManualViolation;
+    hasAnyUnverifiedFacility = iterUnverifiedFacility;
+    hasAnyUnreachableFacility = iterUnreachableFacility;
+    totalVerifiedDetourKm = iterDetourKm;
+    totalVerifiedDetourMinutes = iterDetourMin;
+    verifiedDetourStopsCount = iterVerifiedDetourCount;
+    missingDetourStopsCount = iterMissingDetourCount;
 
-    scheduledStops.push({
-      event: {
-        ...ev,
-        startAtUtc: effectiveStartUtc,
-        endAtUtc: effectiveEndUtc,
-        durationMinutes: effectiveDurationMin,
-      },
-      routeLegId: anchor.legId,
-      routeKmAtStop: anchor.routeKmAtStop,
-      anchorCoord: anchor.anchorCoord,
-      recommendedStop,
-      alternativeStops: alternatives,
-      manualOverrideApplied: Boolean(manual),
-      manualOverrideNote: manual?.note ?? null,
-      complianceWarnings: stopComplianceWarnings,
-      facilitySelectionStatus: selectionStatus,
+    const nextExtraSnapshot = Array.from(nextExtraByLegId.entries())
+      .map(([k, v]) => `${k}:${v.toFixed(2)}`)
+      .sort()
+      .join('|');
+
+    if (iterDetourMin <= 0 || nextExtraSnapshot === prevExtraSnapshot) {
+      break;
+    }
+
+    extraDriveByLegId.clear();
+    for (const [k, v] of nextExtraByLegId.entries()) extraDriveByLegId.set(k, v);
+
+    effectiveSim = simulateDriverHours({
+      departureAtUtc: request.departureAtUtc,
+      promisedDeliveryAtUtc: request.promisedDeliveryAtUtc ?? undefined,
+      driverState: normalizedDriverState,
+      segments: request.legs.map(leg => ({
+        segmentId: leg.legId,
+        countryCode: leg.countryCode,
+        drivingMinutes: leg.drivingMinutes + (extraDriveByLegId.get(leg.legId) ?? 0),
+        trafficDelayMinutes: leg.trafficDelayMinutes,
+        waitMinutes: leg.waitMinutes,
+      })),
     });
+
+    if (effectiveSim.summary.scheduledEvents.length === prevEventCount) {
+      break;
+    }
   }
 
-  // Re-simulate driver hours WITH the selected road detour driving time so detours
-  // consume continuous, daily, weekly, and fortnightly allowances honestly.
-  const effectiveSim = totalVerifiedDetourMinutes > 0
-    ? simulateDriverHours({
-        departureAtUtc: request.departureAtUtc,
-        promisedDeliveryAtUtc: request.promisedDeliveryAtUtc ?? undefined,
-        driverState: normalizedDriverState,
-        segments: request.legs.map(leg => ({
-          segmentId: leg.legId,
-          countryCode: leg.countryCode,
-          drivingMinutes: leg.drivingMinutes + (extraDriveByLegId.get(leg.legId) ?? 0),
-          trafficDelayMinutes: leg.trafficDelayMinutes,
-          waitMinutes: leg.waitMinutes,
-        })),
-      })
-    : sim;
-
-  const detourTriggeredAdditionalRest =
-    effectiveSim.summary.scheduledEvents.length > sim.summary.scheduledEvents.length;
-  if (detourTriggeredAdditionalRest) {
+  const additionalStopsTriggeredByDetour = Math.max(0, effectiveSim.summary.scheduledEvents.length - baseEventCount);
+  if (additionalStopsTriggeredByDetour > 0) {
     warnings.add('DETOUR_EXCEEDS_DRIVING_LIMIT_ADDITIONAL_REST_REQUIRED');
   }
 
-  const baseRestTotalMin = sim.summary.totalBreakMinutes + sim.summary.totalDailyRestMinutes + sim.summary.totalWeeklyRestMinutes;
+  const baseRestTotalMin = baseSim.summary.totalBreakMinutes + baseSim.summary.totalDailyRestMinutes + baseSim.summary.totalWeeklyRestMinutes;
   const effectiveScheduledRestMin = scheduledStops.reduce((s, st) => s + st.event.durationMinutes, 0);
   const manualDeltaMin = effectiveScheduledRestMin - baseRestTotalMin;
   const totalJourneyMinutes = Math.max(
     0,
-    Math.round(effectiveSim.summary.totalCalendarMinutes + manualDeltaMin),
+    Math.round(effectiveSim.summary.totalCalendarMinutes + Math.max(0, manualDeltaMin - (effectiveSim.summary.totalBreakMinutes + effectiveSim.summary.totalDailyRestMinutes + effectiveSim.summary.totalWeeklyRestMinutes - baseRestTotalMin))),
   );
   const estimatedArrivalUtc = addMinutesToIso(request.departureAtUtc, totalJourneyMinutes);
 
@@ -667,22 +804,24 @@ export async function planSmartRestStops(
   const fuelLPer100 = request.vehicle?.fuelLPer100Km ?? null;
   const fuelPrice = request.fuelPriceTryPerLitre ?? null;
   const driverRate = request.driverCostPerHourTry ?? null;
-  const effectiveRestTotalForCost =
-    effectiveSim.summary.totalBreakMinutes
-    + effectiveSim.summary.totalDailyRestMinutes
-    + effectiveSim.summary.totalWeeklyRestMinutes
-    + manualDeltaMin;
+  const duplicateRestTimePrevented = Boolean(request.baseCpieIncludesRestTime || request.baseCpieIncludesDriverCost);
 
   const incrementalDetourFuelTry =
     hasVerifiedDetourTotals && fuelLPer100 !== null && fuelPrice !== null
-      ? roundMoney((totalVerifiedDetourKm * fuelLPer100) / 100 * fuelPrice)
+      ? roundMoney(((totalVerifiedDetourKm * fuelLPer100) / 100) * fuelPrice)
       : null;
   if (incrementalDetourFuelTry === null && scheduledStops.length > 0) {
     econWarnings.push('DETOUR_FUEL_COST_UNAVAILABLE_MISSING_RATE_OR_DETOUR');
   }
 
-  const incrementalBreakRestTimeCostTry =
-    driverRate !== null ? roundMoney((effectiveRestTotalForCost / 60) * driverRate) : null;
+  let incrementalBreakRestTimeCostTry: number | null = null;
+  if (duplicateRestTimePrevented) {
+    incrementalBreakRestTimeCostTry = 0;
+    econWarnings.push('BASE_CPIE_ALREADY_INCLUDES_REST_TIME');
+  } else if (driverRate !== null) {
+    incrementalBreakRestTimeCostTry = roundMoney((effectiveScheduledRestMin / 60) * driverRate);
+  }
+
   const incrementalDetourTimeCostTry =
     hasVerifiedDetourTotals && driverRate !== null
       ? roundMoney((totalVerifiedDetourMinutes / 60) * driverRate)
@@ -695,10 +834,36 @@ export async function planSmartRestStops(
   ].filter((x): x is number => x !== null);
   const totalKnownIncrementalTry = knownParts.length > 0 ? roundMoney(knownParts.reduce((a, b) => a + b, 0)) : null;
 
-  const adjustedCpieTotalTry =
-    request.baseDrivingCpieTry !== null && request.baseDrivingCpieTry !== undefined && totalKnownIncrementalTry !== null
-      ? roundMoney(request.baseDrivingCpieTry + totalKnownIncrementalTry)
-      : null;
+  // NEVER promote partial CPIE or partial/unavailable detours into a complete total!
+  const hasBaseFull =
+    request.baseCpieScope === 'FULL'
+    && request.baseDrivingCpieTry !== null
+    && request.baseDrivingCpieTry !== undefined;
+  const detourCostsComplete =
+    detourMeasurementStatus === 'NOT_APPLICABLE'
+    || (detourMeasurementStatus === 'COMPLETE'
+      && incrementalDetourFuelTry !== null
+      && incrementalBreakRestTimeCostTry !== null
+      && incrementalDetourTimeCostTry !== null);
+
+  let adjustedCpieScope: SmartRestEconomics['adjustedCpieScope'] = 'UNAVAILABLE';
+  let adjustedCpieTotalTry: number | null = null;
+  let knownSubtotalTry: number | null = null;
+
+  if (request.baseDrivingCpieTry !== null && request.baseDrivingCpieTry !== undefined) {
+    knownSubtotalTry = roundMoney(request.baseDrivingCpieTry + (totalKnownIncrementalTry ?? 0));
+  } else if (totalKnownIncrementalTry !== null) {
+    knownSubtotalTry = totalKnownIncrementalTry;
+  }
+
+  if (hasBaseFull && detourCostsComplete) {
+    adjustedCpieScope = 'FULL';
+    adjustedCpieTotalTry = roundMoney(request.baseDrivingCpieTry! + (totalKnownIncrementalTry ?? 0));
+  } else if (knownSubtotalTry !== null) {
+    adjustedCpieScope = 'PARTIAL';
+    adjustedCpieTotalTry = null;
+    econWarnings.push('PARTIAL_CPIE_NOT_PROMOTED_TO_COMPLETE_TOTAL');
+  }
 
   let planStatus: SmartRestPlanResponse['planStatus'];
   if (hasManualViolation) {
@@ -709,7 +874,12 @@ export async function planSmartRestStops(
     planStatus = 'NON_COMPLIANT_WINDOW';
   } else if (scheduledStops.length === 0) {
     planStatus = 'NO_REST_REQUIRED';
-  } else if (hasAnyUnverifiedFacility || detourMeasurementStatus !== 'COMPLETE' || detourTriggeredAdditionalRest) {
+  } else if (
+    hasAnyUnverifiedFacility
+    || hasAnyUnreachableFacility
+    || detourMeasurementStatus !== 'COMPLETE'
+    || additionalStopsTriggeredByDetour > 0
+  ) {
     planStatus = 'COMPLIANT_WITH_WARNINGS';
   } else {
     planStatus = 'COMPLIANT_PLAN_NO_PARKING_GUARANTEE';
@@ -744,6 +914,8 @@ export async function planSmartRestStops(
     },
     remainingDriving,
     scheduledStops,
+    replanIterations,
+    additionalStopsTriggeredByDetour,
     economics: {
       currency: 'TRY',
       totalDrivingMinutes: effectiveSim.summary.totalDrivingMinutes,
@@ -760,12 +932,16 @@ export async function planSmartRestStops(
       incrementalBreakRestTimeCostTry,
       incrementalDetourTimeCostTry,
       parkingFeeStatus: 'UNKNOWN_NOT_ASSUMED_ZERO',
+      knownSubtotalTry,
       totalKnownIncrementalTry,
+      adjustedCpieScope,
       adjustedCpieTotalTry,
+      duplicateRestTimePrevented,
       doubleCountPrevented: true,
       warnings: econWarnings,
     },
     warnings: Array.from(warnings),
     detourGatewayStatus: gatewayStatus,
+    detourProvenance: request.measureRoadDetours ? aggProvenance : undefined,
   };
 }

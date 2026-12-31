@@ -29,26 +29,42 @@ function pointInRing(lng: number, lat: number, ring: ReadonlyArray<ReadonlyArray
   return inside;
 }
 
+let lastProvinceIdx = -1;
+
+function isInsideProvince(lng: number, lat: number, provIdx: number): boolean {
+  const prov = TURKEY_PROVINCES_81[provIdx];
+  const [minLng, minLat, maxLng, maxLat] = prov.bbox;
+  if (lng < minLng || lng > maxLng || lat < minLat || lat > maxLat) return false;
+  for (const poly of prov.polys) {
+    if (poly.length === 0 || !pointInRing(lng, lat, poly[0])) continue;
+    let inHole = false;
+    for (let h = 1; h < poly.length; h++) {
+      if (pointInRing(lng, lat, poly[h])) {
+        inHole = true;
+        break;
+      }
+    }
+    if (!inHole) return true;
+  }
+  return false;
+}
+
 /**
  * Authoritative TR-ONLY-01 polygon check against the 81 Turkish provinces (ODbL-1.0).
- * Used to fail closed with `422 OUTSIDE_COVERAGE` before rest planning.
+ * Caches the last matching province index so full-geometry checks over 8,000+ road
+ * vertices complete in milliseconds without sampling gaps.
  */
 export function isCoordInsideTurkey(lng: number, lat: number): boolean {
   if (!Number.isFinite(lng) || !Number.isFinite(lat)) return false;
   if (lng < 25.5 || lng > 45.0 || lat < 35.5 || lat > 42.5) return false;
-  for (const prov of TURKEY_PROVINCES_81) {
-    const [minLng, minLat, maxLng, maxLat] = prov.bbox;
-    if (lng < minLng || lng > maxLng || lat < minLat || lat > maxLat) continue;
-    for (const poly of prov.polys) {
-      if (poly.length === 0 || !pointInRing(lng, lat, poly[0])) continue;
-      let inHole = false;
-      for (let h = 1; h < poly.length; h++) {
-        if (pointInRing(lng, lat, poly[h])) {
-          inHole = true;
-          break;
-        }
-      }
-      if (!inHole) return true;
+  if (lastProvinceIdx >= 0 && lastProvinceIdx < TURKEY_PROVINCES_81.length) {
+    if (isInsideProvince(lng, lat, lastProvinceIdx)) return true;
+  }
+  for (let i = 0; i < TURKEY_PROVINCES_81.length; i++) {
+    if (i === lastProvinceIdx) continue;
+    if (isInsideProvince(lng, lat, i)) {
+      lastProvinceIdx = i;
+      return true;
     }
   }
   return false;

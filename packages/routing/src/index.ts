@@ -29,3 +29,5 @@ export * from './re04-fuel-eea';
 export * from './tr-rest-facilities';
 export * from './smart-rest-planner';
 export * from './valhalla-detour';
+export * from './tr-toll-tariffs';
+export * from './route-economics';

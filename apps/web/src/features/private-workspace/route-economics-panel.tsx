@@ -1,0 +1,368 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import Link from 'next/link';
+import {
+  type RouteAlternative,
+  type RouteEconomicsAlternativeInput,
+  type RouteEconomicsRankingMode,
+} from '@freightos/contracts';
+import { compareRouteEconomics } from '@freightos/routing';
+import { AlertTriangle, BarChart3, CheckCircle2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { useRoutingCopy } from './routing-copy';
+
+const RANKING_LABELS: Record<RouteEconomicsRankingMode, { tr: string; en: string; de: string }> = {
+  BALANCED: { tr: 'Dengeli', en: 'Balanced', de: 'Ausgewogen' },
+  COST: { tr: 'Toplam Maliyet', en: 'Lowest Cost', de: 'Kosten' },
+  PROFIT: { tr: 'Net Kâr', en: 'Highest Profit', de: 'Gewinn' },
+  TIME: { tr: 'Süre', en: 'Fastest', de: 'Zeit' },
+};
+
+const EXCLUDED_FROM_VEHICLE_OP = [
+  'FUEL',
+  'TOLL',
+  'VIGNETTE',
+  'FERRY',
+  'DRIVER',
+  'WAGES',
+  'SÜRÜCÜ',
+  'WEATHER',
+  'WAIT',
+  'BORDER',
+  'TRAFFIC',
+] as const;
+
+function sumStrictLines(
+  alt: RouteAlternative,
+  predicate: (categoryUpper: string) => boolean,
+): { sum: string | null; hasMissing: boolean } {
+  const lines = alt.economicSummary?.lines ?? [];
+  let found = false;
+  let hasMissing = false;
+  let sum = 0;
+  for (const line of lines) {
+    const cat = line.category.toUpperCase();
+    if (!predicate(cat)) continue;
+    if (line.status === 'NOT_APPLICABLE') continue;
+    if (line.status === 'MISSING' || line.amount === null || line.amount.trim() === '') {
+      hasMissing = true;
+      continue;
+    }
+    const n = Number(line.amount);
+    if (!Number.isFinite(n)) {
+      hasMissing = true;
+      continue;
+    }
+    sum += n;
+    found = true;
+  }
+  return { sum: found && !hasMissing ? sum.toFixed(2) : null, hasMissing };
+}
+
+export function RouteEconomicsPanel({
+  alternatives,
+  selectedAlternativeId,
+  onSelectAlternative,
+  revenueTry,
+  isViewer,
+  demo,
+  organizationId,
+}: {
+  alternatives: readonly RouteAlternative[];
+  selectedAlternativeId: string | null;
+  onSelectAlternative: (id: string) => void;
+  revenueTry?: string | null;
+  isViewer?: boolean;
+  demo?: boolean;
+  organizationId?: string;
+}) {
+  const { tr } = useRoutingCopy();
+  const [rankingMode, setRankingMode] = useState<RouteEconomicsRankingMode>('BALANCED');
+
+  const inputs = useMemo<RouteEconomicsAlternativeInput[]>(
+    () =>
+      alternatives.map(alt => {
+        const emptyKm = alt.legs.filter(l => !l.isLoaded).reduce((s, l) => s + l.distanceKm, 0);
+        const loadedKm = alt.legs.filter(l => l.isLoaded).reduce((s, l) => s + l.distanceKm, 0);
+        const restAndBreakMinutes = alt.driverCompliance
+          ? alt.driverCompliance.totalBreakMinutes
+            + alt.driverCompliance.totalDailyRestMinutes
+            + alt.driverCompliance.totalWeeklyRestMinutes
+          : 0;
+        const tollEvents = alt.tollSummary?.events ?? [];
+        const isTollFree =
+          tollEvents.length === 0
+          && alt.tollSummary?.coverageStatus !== 'UNAVAILABLE'
+          && alt.tollSummary?.coverageStatus !== 'PARTIAL'
+          && Number(alt.tollSummary?.completeTotalAmount ?? alt.tollSummary?.knownTotalAmount ?? 0) === 0;
+        const hasFerry = Boolean(alt.legs.some(l => l.segments.some(s => s.roadClass === 'FERRY')));
+        const curr = alt.economicSummary?.currency;
+        const isTry = curr === 'TRY' || !curr;
+        const baseIsFull =
+          alt.economicSummary?.economicScope === 'FULL'
+          && (alt.economicSummary?.missingCategories?.length ?? 0) === 0;
+        const fuelCostTry = isTry && alt.economicSummary?.fuelCost !== undefined ? alt.economicSummary.fuelCost : null;
+        const tollCostTry = isTry ? (alt.tollSummary?.completeTotalAmount ?? alt.economicSummary?.tollCost ?? null) : null;
+        const driverRes = isTry
+          ? sumStrictLines(alt, cat => cat.includes('DRIVER') || cat.includes('SÜRÜCÜ') || cat.includes('WAGES'))
+          : { sum: null, hasMissing: true };
+        // Sum ALL canonical non-fuel/toll/ferry/driver/delay CPIE lines (covers TYRE, TRACTOR_LEASE, TRAILER_LEASE, INSURANCE, CASCO, TAX, MAINT, etc.).
+        const vehicleOpRes = isTry
+          ? sumStrictLines(alt, cat => !EXCLUDED_FROM_VEHICLE_OP.some(ex => cat.includes(ex)))
+          : { sum: null, hasMissing: true };
+        const ferryRes = hasFerry && isTry
+          ? sumStrictLines(alt, cat => cat.includes('FERRY') || cat.includes('FERİBOT'))
+          : { sum: '0.00', hasMissing: false };
+        const driverCostTry = driverRes.sum;
+        const vehicleOpTry = baseIsFull && !vehicleOpRes.hasMissing ? vehicleOpRes.sum : null;
+        const ferryCostTry = hasFerry ? ferryRes.sum : '0.00';
+
+        // Include traffic delays & operational waits so time comparison & cost-per-hour-saved match total calendar time.
+        const trafficDelayMinutes = alt.durationBreakdown?.trafficDelayMinutes
+          ?? alt.trafficSummary?.totalDelayMinutes
+          ?? 0;
+        const waitMinutes = alt.durationBreakdown?.waitMinutes
+          ?? alt.driverCompliance?.totalWaitMinutes
+          ?? 0;
+
+        return {
+          alternativeId: alt.alternativeId,
+          label: alt.label,
+          isTollFree,
+          hasFerry,
+          objectivesMatched: [...alt.objectivesMatched],
+          actualDistanceKm: alt.totalDistanceKm,
+          emptyKm: Math.round(emptyKm * 10) / 10,
+          loadedKm: Math.round(loadedKm * 10) / 10,
+          drivingMinutes: alt.totalDrivingMinutes,
+          trafficDelayMinutes,
+          waitMinutes,
+          restAndBreakMinutes,
+          detourMinutes: 0,
+          fuelCostTry,
+          tollCostTry,
+          tollTariffValidity: 'UNKNOWN',
+          tollTaxBasis: 'KDV_INCLUSIVE',
+          tollOsmGapCount:
+            alt.tollSummary?.coverageStatus === 'PARTIAL'
+              ? 1
+              : alt.tollSummary && alt.tollSummary.unknownTollKm > 0
+                ? 1
+                : 0,
+          ferryCostTry,
+          driverCostTry,
+          vehicleOperatingCostTry: vehicleOpTry,
+          restIncrementalCostTry: null,
+          baseIncludesRestTime: Boolean(driverCostTry !== null && restAndBreakMinutes > 0),
+          parkingFeeStatus: restAndBreakMinutes > 0 ? 'UNKNOWN_NOT_ASSUMED_ZERO' : 'KNOWN',
+          revenueTry: revenueTry && revenueTry.trim() ? revenueTry.trim() : null,
+          legCount: Math.max(1, alt.legs.length),
+          multiStop: alt.legs.length > 1,
+          dataSourceKind: alt.dataSourceKind === 'LIVE_PROVIDER' ? 'LIVE_PROVIDER' : 'FIXTURE_SYNTHETIC',
+          tariffVersion: null,
+          vatRate: '0.20',
+        };
+      }),
+    [alternatives, revenueTry],
+  );
+
+  const comparison = useMemo(() => {
+    if (inputs.length === 0) return null;
+    return compareRouteEconomics({
+      rankingMode,
+      baselineAlternativeId: selectedAlternativeId ?? undefined,
+      alternatives: inputs,
+      effectiveDateIso: new Date().toISOString().slice(0, 10),
+      redactFinancials: Boolean(isViewer),
+    });
+  }, [inputs, rankingMode, selectedAlternativeId, isViewer]);
+
+  if (!comparison) return null;
+
+  return (
+    <section
+      className="private-panel"
+      data-testid="route-economics-panel"
+      style={{ marginTop: '16px' }}
+    >
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '10px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <BarChart3 size={18} aria-hidden="true" />
+          <h3 style={{ margin: 0, fontSize: '1rem' }}>
+            {tr(
+              'Rota Ekonomisi ve Yan Yana Karşılaştırma (ROUTE-ECONOMICS-01)',
+              'Route Economics & Side-by-Side Comparison',
+              'Routenökonomie & Vergleich',
+            )}
+          </h3>
+        </div>
+        <div className="private-actions" role="group" aria-label={tr('Sıralama ölçütü', 'Ranking mode', 'Sortiermodus')}>
+          {(['BALANCED', 'COST', 'PROFIT', 'TIME'] as const).map(mode => (
+            <Button
+              key={mode}
+              type="button"
+              className={rankingMode === mode ? '' : 'secondary'}
+              aria-pressed={rankingMode === mode}
+              onClick={() => setRankingMode(mode)}
+            >
+              {tr(RANKING_LABELS[mode].tr, RANKING_LABELS[mode].en, RANKING_LABELS[mode].de)}
+            </Button>
+          ))}
+        </div>
+      </div>
+
+      <p style={{ margin: '0 0 10px', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+        {tr(
+          `Resmî KGM/YİD 2026 tarifeleri (${comparison.tariffSourcesVerifiedUntil} tarihine kadar doğrulandı, KDV dâhil kaynaklardan KDV hariç net tutar ayrıştırılır). Eksik maliyetler asla sıfır sayılmaz veya tam toplam olarak sunulmaz.`,
+          `Authorized 2026 KGM/BOT tariffs (verified until ${comparison.tariffSourcesVerifiedUntil}; net ex-VAT split from VAT-inclusive sources). Partial costs are never promoted to complete totals.`,
+          `Autorisierte KGM/BOT-Tarife 2026 (geprüft bis ${comparison.tariffSourcesVerifiedUntil}). Teilkosten werden niemals als Gesamtkosten ausgegeben.`,
+        )}
+      </p>
+
+      {comparison.tollFreeMatchesCheapest === false && (
+        <div
+          role="status"
+          style={{
+            padding: '8px 12px',
+            marginBottom: '10px',
+            borderRadius: '6px',
+            border: '1px solid #d97706',
+            fontSize: '0.82rem',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
+          }}
+        >
+          <AlertTriangle size={14} color="#d97706" aria-hidden="true" />
+          {tr(
+            'Ücretsiz yol rotası (NO_TOLL) doğrulanmış en düşük toplam maliyetli rota DEĞİLDİR; yakıt ve süre artışı geçiş tasarrufunu aşabilir.',
+            'The toll-avoiding route (NO_TOLL) is NOT the lowest verified total-cost route.',
+            'Die mautfreie Route ist NICHT die günstigste verifizierte Gesamtroute.',
+          )}
+        </div>
+      )}
+
+      <div className="route-table-scroll">
+        <table className="route-data-table" data-testid="route-economics-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>{tr('Rota / Etiket', 'Route / Tags', 'Route / Tags')}</th>
+              <th>{tr('Mesafe (Boş/Dolu)', 'Distance (E/L)', 'Distanz (L/B)')}</th>
+              <th>{tr('Sürüş + Mola', 'Drive + Rest', 'Fahrt + Ruhe')}</th>
+              <th>{tr('Yakıt', 'Fuel', 'Kraftstoff')}</th>
+              <th>{tr('Geçiş (Brüt / Net)', 'Toll (Gross / Net)', 'Maut (Brutto / Netto)')}</th>
+              <th>{tr('Sürücü / Araç', 'Driver / Vehicle', 'Fahrer / Fzg.')}</th>
+              <th>{tr('Toplam Maliyet', 'Verified Total', 'Gesamtkosten')}</th>
+              <th>{tr('Net Kâr', 'Net Profit', 'Nettogewinn')}</th>
+              <th>{tr('Δ (TRY / km / dk)', 'Δ (TRY / km / min)', 'Δ (TRY / km / Min)')}</th>
+              <th>{tr('TRY / Kazanılan Saat', 'Cost / Hr Saved', 'Kosten / Std.')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {comparison.rows.map(row => (
+              <tr
+                key={row.alternativeId}
+                onClick={() => onSelectAlternative(row.alternativeId)}
+                style={{
+                  cursor: 'pointer',
+                  background: row.alternativeId === selectedAlternativeId ? 'var(--surface-muted, rgba(109,40,217,0.06))' : undefined,
+                }}
+              >
+                <td>{row.rank}</td>
+                <td>
+                  <strong>{row.label}</strong>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+                    {row.tags.join(' · ') || '—'}
+                    {row.multiStop ? ` · ${row.legCount} bacak` : ''}
+                  </div>
+                </td>
+                <td>
+                  {row.actualDistanceKm} km
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+                    {row.emptyKm} / {row.loadedKm} km
+                  </div>
+                </td>
+                <td>
+                  {row.totalJourneyMinutes} dk
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+                    {row.drivingMinutes} + {row.restAndBreakMinutes} dk
+                  </div>
+                </td>
+                <td>{isViewer ? '—' : (row.costs.fuelCostTry ? `${row.costs.fuelCostTry} TRY` : 'Bilinmiyor')}</td>
+                <td>
+                  {isViewer ? '—' : row.isTollFree
+                    ? '0,00 TRY (NO_TOLL)'
+                    : row.costs.tollCostGrossTry
+                      ? `${row.costs.tollCostGrossTry} / ${row.costs.tollCostNetExVatTry ?? '—'} TRY`
+                      : 'Bilinmiyor'}
+                </td>
+                <td>
+                  {isViewer ? '—' : `${row.costs.driverCostTry ?? '—'} / ${row.costs.vehicleOperatingCostTry ?? '—'}`}
+                </td>
+                <td>
+                  {isViewer ? (
+                    tr('Gizli', 'Restricted', 'Gesperrt')
+                  ) : row.costs.economicScope === 'FULL' && row.costs.verifiedTotalCostTry ? (
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontWeight: 600 }}>
+                      <CheckCircle2 size={12} color="#0b7a58" aria-hidden="true" />
+                      {row.costs.verifiedTotalCostTry} TRY
+                    </span>
+                  ) : (
+                    <span>
+                      <strong>{row.costs.economicScope}</strong>
+                      {row.costs.knownSubtotalTry && (
+                        <small style={{ display: 'block', color: 'var(--text-secondary)' }}>
+                          alt top.: {row.costs.knownSubtotalTry} TRY
+                        </small>
+                      )}
+                    </span>
+                  )}
+                </td>
+                <td>
+                  {isViewer ? '—' : row.costs.netProfitTry !== null
+                    ? `${row.costs.netProfitTry} TRY (${row.costs.marginPct ?? '—'}%)`
+                    : 'UNAVAILABLE'}
+                </td>
+                <td style={{ fontSize: '0.78rem' }}>
+                  {row.deltasVsBaseline.costPerHourSavedReason === 'IS_BASELINE'
+                    ? tr('Referans', 'Baseline', 'Basis')
+                    : `${row.deltasVsBaseline.deltaTry ?? '—'} TRY / ${row.deltasVsBaseline.deltaKm} km / ${row.deltasVsBaseline.deltaMinutes} dk`}
+                </td>
+                <td style={{ fontSize: '0.78rem' }}>
+                  {isViewer ? '—' : row.deltasVsBaseline.costPerHourSavedTry !== null
+                    ? `${row.deltasVsBaseline.costPerHourSavedTry} TRY/s`
+                    : row.deltasVsBaseline.costPerHourSavedReason}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {!isViewer && (
+        <div className="private-actions" style={{ marginTop: '10px', flexWrap: 'wrap' }}>
+          <Link
+            href={demo ? '/app/cpie' : `/private-workspace?view=finance&organization=${encodeURIComponent(organizationId ?? '')}`}
+            className="secondary button"
+          >
+            {tr('CPIE ve Finans Mutabakatı', 'CPIE & Finance Reconciliation', 'CPIE & Finanzen')}
+          </Link>
+          <Link
+            href={demo ? '/app/trips' : `/private-workspace?view=trips&organization=${encodeURIComponent(organizationId ?? '')}`}
+            className="secondary button"
+          >
+            {tr('Sefer / Dispatch', 'Trips / Dispatch', 'Fahrten / Disposition')}
+          </Link>
+          <Link
+            href={demo ? '/app/marketplace' : `/private-workspace?view=market&organization=${encodeURIComponent(organizationId ?? '')}`}
+            className="secondary button"
+          >
+            {tr('Akıllı Eşleştirme / Dönüş Yükü', 'Matching / Return Loads', 'Matching / Rückladung')}
+          </Link>
+        </div>
+      )}
+    </section>
+  );
+}

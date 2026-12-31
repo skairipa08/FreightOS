@@ -46,8 +46,14 @@ import {
   smartRestPlanResponseSchema,
   trRestFacilityRecordSchema,
   restAmenityCodeSchema,
+  routeEconomicsCompareRequestSchema,
+  routeEconomicsCompareResponseSchema,
+  turkishAuthorizedTariffSourceSchema,
+  turkishTariffValidityStatusSchema,
   type CostInput,
   type RestFacilityQuery,
+  type RouteEconomicsCompareRequest,
+  type RouteEconomicsCompareResponse,
   type SmartRestPlanRequest,
   type SmartRestPlanResponse,
   type Curve,
@@ -76,6 +82,11 @@ import {
   createValhallaDetourMeasurer,
   planSmartRestStops,
   queryTrRestFacilities,
+  compareRouteEconomics,
+  evaluateTurkishTariffValidity,
+  TURKISH_AUTHORIZED_TARIFF_SOURCES_2026,
+  TURKISH_TARIFF_VERIFIED_UNTIL,
+  TURKISH_TOLL_DEFAULT_VAT_RATE,
   PtvRoutingAdapter,
   QuotaTracker,
   TruckRoutingEngine,
@@ -1920,11 +1931,35 @@ export class RoutingService {
         configuredBase
         || (this.config.nodeEnv !== 'production' ? (process.env.VALHALLA_GATEWAY_URL?.trim() || 'http://127.0.0.1:8077') : '');
       if (gwUrl) {
+        let datasetId: string | null = null;
+        let datasetVersion: string | null = null;
+        let artifactSha256: string | null = null;
+        try {
+          const healthRes = await fetch(`${gwUrl.replace(/\/+$/, '')}/health`, {
+            method: 'GET',
+            redirect: 'error',
+            signal: AbortSignal.timeout(1500),
+          });
+          if (healthRes.ok) {
+            const h = (await healthRes.json()) as Record<string, unknown>;
+            datasetId = typeof h.datasetId === 'string' ? h.datasetId : null;
+            datasetVersion = typeof h.datasetVersion === 'string' ? h.datasetVersion : null;
+            artifactSha256 = typeof h.artifactSha256 === 'string' ? h.artifactSha256.toLowerCase() : null;
+          }
+        } catch {
+          // Keep null provenance -> fail closed on mismatch checks
+        }
         measureDetours = createValhallaDetourMeasurer({
           gatewayBaseUrl: gwUrl,
           apiKey: process.env.CUSTOM_ROUTING_API_KEY,
           vehicle: sanitizedInput.vehicle,
+          objectives: sanitizedInput.routeObjectives,
+          avoidTolls: sanitizedInput.avoidTolls,
+          avoidFerry: sanitizedInput.avoidFerry,
           departureAtIso: sanitizedInput.departureAtUtc,
+          datasetId,
+          datasetVersion,
+          artifactSha256,
           maxCandidatesPerStop: 4,
           timeoutMs: 3500,
         });
@@ -1939,6 +1974,30 @@ export class RoutingService {
       }
       throw err;
     }
+  }
+
+  compareEconomics(request: ApiRequest, input: RouteEconomicsCompareRequest): RouteEconomicsCompareResponse {
+    const isViewer = request.scope!.role === 'VIEWER';
+    return compareRouteEconomics({
+      ...input,
+      redactFinancials: isViewer || input.redactFinancials,
+    });
+  }
+
+  getTurkishTariffs(request: ApiRequest, dateIso?: string) {
+    void request;
+    const effectiveDateIso = dateIso && /^\d{4}-\d{2}-\d{2}$/.test(dateIso)
+      ? dateIso
+      : new Date().toISOString().slice(0, 10);
+    return {
+      countryScope: 'TR' as const,
+      verifiedUntil: TURKISH_TARIFF_VERIFIED_UNTIL,
+      defaultVatRate: TURKISH_TOLL_DEFAULT_VAT_RATE,
+      taxBasis: 'KDV_INCLUSIVE' as const,
+      effectiveDateIso,
+      validityOnDate: evaluateTurkishTariffValidity(effectiveDateIso),
+      sources: TURKISH_AUTHORIZED_TARIFF_SOURCES_2026,
+    };
   }
 
   private async recordProviderLog(
@@ -2093,6 +2152,33 @@ class RoutingController {
   @Contract({ body: smartRestPlanRequestSchema, result: smartRestPlanResponseSchema, errors: [400, 401, 403] })
   restPlan(@Req() request: ApiRequest, @Body(new SchemaPipe(smartRestPlanRequestSchema)) body: SmartRestPlanRequest) {
     return this.service.calculateRestPlan(request, body);
+  }
+
+  @Post('economics/compare')
+  @HttpCode(200)
+  @OrganizationAccess('read')
+  @Contract({ body: routeEconomicsCompareRequestSchema, result: routeEconomicsCompareResponseSchema, errors: [400, 401, 403] })
+  compareEconomics(@Req() request: ApiRequest, @Body(new SchemaPipe(routeEconomicsCompareRequestSchema)) body: RouteEconomicsCompareRequest) {
+    return this.service.compareEconomics(request, body);
+  }
+
+  @Get('tariffs/tr')
+  @OrganizationAccess('read')
+  @Contract({
+    query: z.strictObject({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }),
+    result: z.object({
+      countryScope: z.literal('TR'),
+      verifiedUntil: z.string(),
+      defaultVatRate: z.string(),
+      taxBasis: z.literal('KDV_INCLUSIVE'),
+      effectiveDateIso: z.string(),
+      validityOnDate: turkishTariffValidityStatusSchema,
+      sources: z.array(turkishAuthorizedTariffSourceSchema),
+    }),
+    errors: [400, 401, 403],
+  })
+  turkishTariffs(@Req() request: ApiRequest, @Query('date') date?: string) {
+    return this.service.getTurkishTariffs(request, date);
   }
 
   @Get('snapshots')
