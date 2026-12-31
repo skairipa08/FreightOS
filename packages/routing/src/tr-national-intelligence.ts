@@ -270,7 +270,7 @@ export function evaluateTurkishKgmTariffEvents(params: {
       normalizedCurrency: targetCurrency,
       taxBasis: row.taxBasis === 'INCLUSIVE' ? 'GROSS' : row.taxBasis === 'EXCLUSIVE' ? 'NET' : 'UNKNOWN',
       tariffVersion: row.tariffVersion,
-      source: `KGM_2026_PDF:${row.sourceDocument}#${row.sourceSha256.slice(0, 12)}`,
+      source: `${row.tariffVersion}_PDF:${row.sourceDocument}#${row.sourceSha256.slice(0, 12)}`,
       calculatedAt: calculatedAtIso,
       coverageStatus: normalizedAmount !== null ? 'VERIFIED_PRICED' : 'UNAVAILABLE',
       vignetteOwnership: 'NOT_APPLICABLE',

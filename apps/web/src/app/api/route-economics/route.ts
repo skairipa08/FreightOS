@@ -3,7 +3,12 @@ import { routeEconomicsCompareRequestSchema } from '@freightos/contracts';
 import {
   compareRouteEconomics,
   evaluateTurkishTariffValidity,
+  resolveTurkishTariffDateIstanbul,
+  RouteEconomicsValidationError,
   TURKISH_AUTHORIZED_TARIFF_SOURCES_2026,
+  TURKISH_AUTHORIZED_TARIFF_SOURCES_2027,
+  TURKISH_TARIFF_2027_CHECKED_UNTIL,
+  TURKISH_TARIFF_2027_VERIFIED_EFFECTIVE_FROM,
   TURKISH_TARIFF_VERIFIED_UNTIL,
   TURKISH_TOLL_DEFAULT_VAT_RATE,
 } from '@freightos/routing';
@@ -22,16 +27,30 @@ export async function GET(req: NextRequest) {
       { status: 429, headers: { 'Retry-After': String(rl.retryAfterSec) } },
     );
   }
-  const dateIso = req.nextUrl.searchParams.get('date') || new Date().toISOString().slice(0, 10);
+  const rawDate = req.nextUrl.searchParams.get('date');
+  const effectiveDateIso = rawDate
+    ? resolveTurkishTariffDateIstanbul(rawDate)
+    : resolveTurkishTariffDateIstanbul(new Date().toISOString());
+  if (!effectiveDateIso) {
+    return Response.json(
+      { code: 'INVALID_DATE', message: 'Geçersiz tarih parametresi (YYYY-MM-DD veya açık saat dilimli ISO zamanı bekleniyor).' },
+      { status: 400 },
+    );
+  }
   return Response.json(
     {
       countryScope: 'TR',
       verifiedUntil: TURKISH_TARIFF_VERIFIED_UNTIL,
+      tariff2027VerifiedEffectiveFrom: TURKISH_TARIFF_2027_VERIFIED_EFFECTIVE_FROM,
+      tariff2027CheckedUntil: TURKISH_TARIFF_2027_CHECKED_UNTIL,
+      published2027Status: 'SOURCES_VERIFIED_MATRIX_PENDING',
       defaultVatRate: TURKISH_TOLL_DEFAULT_VAT_RATE,
       taxBasis: 'KDV_INCLUSIVE',
-      validityOnDate: evaluateTurkishTariffValidity(dateIso),
-      effectiveDateIso: dateIso,
+      validityOnDate: evaluateTurkishTariffValidity(effectiveDateIso),
+      validity2027OnDate: evaluateTurkishTariffValidity(effectiveDateIso, 'KGM_2027_01'),
+      effectiveDateIso,
       sources: TURKISH_AUTHORIZED_TARIFF_SOURCES_2026,
+      sources2027: TURKISH_AUTHORIZED_TARIFF_SOURCES_2027,
     },
     { headers: { 'Cache-Control': 'private, max-age=300' } },
   );
@@ -59,6 +78,19 @@ export async function POST(req: NextRequest) {
       { status: 400 },
     );
   }
-  const result = compareRouteEconomics(parsed.data);
-  return Response.json(result, { headers: { 'Cache-Control': 'no-store' } });
+  try {
+    // Public route NEVER trusts client provenance assertions or conflicting tariff validity claims.
+    const result = compareRouteEconomics(parsed.data, {
+      rejectConflictingTariffClaims: true,
+    });
+    return Response.json(result, { headers: { 'Cache-Control': 'no-store' } });
+  } catch (err) {
+    if (err instanceof RouteEconomicsValidationError) {
+      return Response.json(
+        { code: err.code, message: err.message, details: err.details },
+        { status: 400 },
+      );
+    }
+    throw err;
+  }
 }

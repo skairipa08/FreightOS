@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
+  type DataSourceKind,
   type RouteAlternative,
   type RouteEconomicsAlternativeInput,
   type RouteEconomicsRankingMode,
@@ -71,6 +72,8 @@ export function RouteEconomicsPanel({
   isViewer,
   demo,
   organizationId,
+  parentDataSourceKind,
+  provenanceVerified,
 }: {
   alternatives: readonly RouteAlternative[];
   selectedAlternativeId: string | null;
@@ -81,6 +84,8 @@ export function RouteEconomicsPanel({
   isViewer?: boolean;
   demo?: boolean;
   organizationId?: string;
+  parentDataSourceKind?: DataSourceKind;
+  provenanceVerified?: boolean;
 }) {
   const { tr } = useRoutingCopy();
   const [rankingMode, setRankingMode] = useState<RouteEconomicsRankingMode>('BALANCED');
@@ -157,6 +162,13 @@ export function RouteEconomicsPanel({
           ?? alt.driverCompliance?.totalWaitMinutes
           ?? 0;
 
+        const tollCrossingTimesIso = tollEvents
+          .map(e => e.crossingAt)
+          .filter((t): t is string => typeof t === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/.test(t));
+        const eventVersions = Array.from(
+          new Set(tollEvents.map(e => e.tariffVersion).filter((v): v is string => typeof v === 'string' && v.trim().length > 0)),
+        );
+
         return {
           alternativeId: alt.alternativeId,
           label: alt.label,
@@ -175,6 +187,7 @@ export function RouteEconomicsPanel({
           fuelCostTry,
           tollCostTry,
           tollTariffValidity: 'UNKNOWN',
+          tollCrossingTimesIso: tollCrossingTimesIso.length > 0 ? tollCrossingTimesIso : undefined,
           tollTaxBasis: 'KDV_INCLUSIVE',
           tollOsmGapCount:
             alt.tollSummary?.coverageStatus === 'PARTIAL'
@@ -187,16 +200,24 @@ export function RouteEconomicsPanel({
           vehicleOperatingCostTry: vehicleOpTry,
           restIncrementalCostTry,
           baseIncludesRestTime,
+          fuelDetourMinutes: 0,
+          fuelDetourCostTry: null,
+          baseIncludesFuelDetour: false,
           parkingFeeStatus,
           revenueTry: revenueTry && revenueTry.trim() ? revenueTry.trim() : null,
           legCount: Math.max(1, alt.legs.length),
           multiStop: alt.legs.length > 1,
-          dataSourceKind: alt.dataSourceKind === 'LIVE_PROVIDER' ? 'LIVE_PROVIDER' : 'FIXTURE_SYNTHETIC',
-          tariffVersion: null,
+          dataSourceKind:
+            !demo && parentDataSourceKind === 'LIVE_PROVIDER' && provenanceVerified === true && alt.dataSourceKind === 'LIVE_PROVIDER'
+              ? 'LIVE_PROVIDER'
+              : alt.dataSourceKind === 'FIXTURE_SYNTHETIC'
+                ? 'FIXTURE_SYNTHETIC'
+                : 'UNAVAILABLE',
+          tariffVersion: eventVersions.length === 1 ? eventVersions[0] : null,
           vatRate: '0.20',
         };
       }),
-    [alternatives, revenueTry, smartRestPlanByAlt],
+    [alternatives, revenueTry, smartRestPlanByAlt, demo, parentDataSourceKind, provenanceVerified],
   );
 
   const effectiveDateIso = useMemo(
@@ -204,16 +225,30 @@ export function RouteEconomicsPanel({
     [departureAtIso],
   );
 
+  const trustedProvenanceByAltId = useMemo(() => {
+    const trusted = new Set<string>();
+    if (!demo && parentDataSourceKind === 'LIVE_PROVIDER' && provenanceVerified === true) {
+      for (const alt of alternatives) {
+        if (alt.dataSourceKind === 'LIVE_PROVIDER') trusted.add(alt.alternativeId);
+      }
+    }
+    return trusted;
+  }, [alternatives, demo, parentDataSourceKind, provenanceVerified]);
+
   const comparison = useMemo(() => {
     if (inputs.length === 0) return null;
-    return compareRouteEconomics({
-      rankingMode,
-      baselineAlternativeId: selectedAlternativeId ?? undefined,
-      alternatives: inputs,
-      effectiveDateIso,
-      redactFinancials: Boolean(isViewer),
-    });
-  }, [inputs, rankingMode, selectedAlternativeId, effectiveDateIso, isViewer]);
+    return compareRouteEconomics(
+      {
+        rankingMode,
+        baselineAlternativeId: selectedAlternativeId ?? undefined,
+        alternatives: inputs,
+        effectiveDateIso,
+        departureAtIso,
+        redactFinancials: Boolean(isViewer),
+      },
+      { trustedProvenanceByAltId },
+    );
+  }, [inputs, rankingMode, selectedAlternativeId, effectiveDateIso, departureAtIso, isViewer, trustedProvenanceByAltId]);
 
   if (!comparison) return null;
 
@@ -251,9 +286,9 @@ export function RouteEconomicsPanel({
 
       <p style={{ margin: '0 0 10px', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
         {tr(
-          `Resmî KGM/YİD 2026 tarifeleri (${comparison.tariffSourcesVerifiedUntil} tarihine kadar doğrulandı, KDV dâhil kaynaklardan KDV hariç net tutar ayrıştırılır). Eksik maliyetler asla sıfır sayılmaz veya tam toplam olarak sunulmaz.`,
-          `Authorized 2026 KGM/BOT tariffs (verified until ${comparison.tariffSourcesVerifiedUntil}; net ex-VAT split from VAT-inclusive sources). Partial costs are never promoted to complete totals.`,
-          `Autorisierte KGM/BOT-Tarife 2026 (geprüft bis ${comparison.tariffSourcesVerifiedUntil}). Teilkosten werden niemals als Gesamtkosten ausgegeben.`,
+          `2026 KGM/YİD matrisi ${comparison.tariffSourcesVerifiedUntil} (Europe/Istanbul) tarihine kadar doğrulandı. 2027 resmî KGM/YİD PDF kaynakları (01.01.2027 00:00 TRT yürürlüklü) doğrulandı; tam gişe matrisi yeniden içe aktarılana kadar 2027 geçişleri fail-closed (kısmi) tutulur. Eksik maliyetler asla sıfır sayılmaz veya tam toplam olarak sunulmaz.`,
+          `2026 KGM/BOT matrix verified through ${comparison.tariffSourcesVerifiedUntil} (Europe/Istanbul). Official 2027 KGM/BOT PDFs (effective 2027-01-01 00:00 TRT) are source-verified; fares remain fail-closed (partial) until the full plaza matrix is re-ingested. Partial costs are never promoted to complete totals.`,
+          `KGM/BOT-Matrix 2026 geprüft bis ${comparison.tariffSourcesVerifiedUntil} (Europe/Istanbul). Offizielle KGM/BOT-PDFs 2027 (ab 01.01.2027 00:00 TRT) quellenverifiziert; bis zur Matrix-Übernahme fail-closed (teilweise).`,
         )}
       </p>
 

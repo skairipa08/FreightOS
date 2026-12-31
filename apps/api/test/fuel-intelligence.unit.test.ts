@@ -296,6 +296,7 @@ test('FUEL-INTELLIGENCE-01 audit closure: unverified toll-free, missing parking,
         },
       ],
     }),
+    { trustedProvenanceByAltId: new Set(['unverified-zero-toll', 'unknown-parking']) },
   );
 
   assert.equal(res.excludedUnverifiedCount, 1);

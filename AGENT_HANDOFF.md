@@ -1508,3 +1508,37 @@ Local migrations 59–61 applied to the isolated test and pilot databases. Targe
 - `check-i18n.mjs` & `check-real-map-policy.mjs`: PASS (`0` ihlal).
 - `semgrep`: Yeni 7 dosyada `0` bulgu.
 - Unit test: `290/290` (`route-economics.unit.test.js` + `smart-rest.unit.test.js` güncel hedefli yeniden koşuda doğrulandı).
+
+### Görev kaydı
+
+- Tarih ve saat: 2026-12-31T23:33:00+03:00
+- Ajan: Antigravity
+- Model: Gemini Helium (High)
+- Sprint: ROUTE-ECONOMICS-FIX-02
+- Görev: 2027 KGM/YİD resmî tarife kaynak doğrulaması, tarihsel 2026 hash korunumu, varsayılan `LIVE_PROVIDER` kaldırma, sunucu tarafı geçerlilik/provenance sertleştirmesi, `Europe/Istanbul` gece yarısı/yıl geçişi doğrulaması ve regresyon testleri
+- Başlangıç commit'i: `c7cde0e` (`origin/main`)
+- Git dalı: `feat/route-economics-fix-02`
+- Çalışma ağacı: `D:\FreightOS-Worktrees\route-economics-fix-02`
+- Görev durumu: `REVIEW_REQUIRED` (NO-GO: `LIVE_DATA_PRODUCTION_GATE=false`)
+
+#### Yapılan çalışmalar
+- `2026-12-31T20:03:06Z` tarihinde `kgm.gov.tr/Sayfalar/KGM/SiteTr/Otoyollar/UcretlerYeni.aspx` üzerindeki 20 resmî PDF indirildi ve hepsinin `01/01/2027 Saat 00:00'dan itibaren geçerlidir` / `KDV dahil` olarak **yerinde** (`2026Gecis_Ucret/`, `2027Gecis_Ucret/` `HTTP 404`) güncellendiği doğrulandı.
+- `packages/routing/src/tr-toll-tariffs.ts`: 20 tarihsel 2026 SHA-256 korundu (`matrixIngested: true`, `effectiveTo: '2026-12-31'`); 20 yeni 2027 kaynağı (`KGM_2027_01`, `BOT_2027_01`, `checkedUntil: '2027-01-01'`, `effectiveTo: null`, `matrixIngested: false`) ve 4 köprü tarifesi (`TURKISH_BRIDGE_TARIFFS_2027_VERIFIED`) eklendi.
+- `packages/contracts/src/route-economics.ts`: `dataSourceKind` varsayılanı `'UNAVAILABLE'`; `departureAtIso`, `snapshotId`, `tollCrossingTimesIso`, `fuelDetourMinutes`, `fuelDetourCostTry`, `baseIncludesFuelDetour` eklendi.
+- `packages/routing/src/route-economics.ts`: `trustedProvenanceByAltId` zorunluluğu, `rejectConflictingTariffClaims` (`RouteEconomicsValidationError`), `Europe/Istanbul` saat diliminde geçiş zamanı doğrulaması, `matrixIngested: false` fail-closed engeli ve çift sayım engelli yakıt/mola sapması entegrasyonu.
+- `apps/api/src/routing.ts` ve `apps/web/src/app/api/route-economics/route.ts`: sunucu tarafı geçerlilik/provenance zorlaması, tenant-kapsamlı `snapshotId` doğrulaması, `400 CONFLICTING_TARIFF_VALIDITY_CLAIM` ve `sources2027` yayını.
+- `apps/web/src/features/private-workspace/route-economics-panel.tsx` ve `routing-workspace.tsx`: `departureDate` → `+03:00` → UTC ISO düzeltmesi, `parentDataSourceKind`/`provenanceVerified` aktarımı, gerçek `tollCrossingTimesIso` aktarımı ve 2027 fail-closed uyarısı.
+- `packages/routing/src/tr-national-intelligence.ts`: sabit `KGM_2026_PDF:` öneki `${row.tariffVersion}_PDF:` olarak güncellendi.
+
+#### Doğrulama
+- Hedefli birim testleri (`route-economics`, `smart-rest`, `fuel-intelligence`, `ld-fix-01`, `ld-fix-02`): `39/39 PASS`.
+- `pnpm typecheck`: `12/12 PASS`.
+- `pnpm lint`: `0` hata (`3` mevcut uyarı), `[REAL_MAP_STANDARD] OK`.
+- `pnpm build`: `7/7 PASS`.
+- `pnpm test`: `303/303 PASS`.
+- `tests/e2e/routing.spec.ts`: `1 passed`, `1 skipped` (self-hosted canlı Valhalla testi).
+- Çalıştırılmayanlar: DB entegrasyon/migration paketleri (şema değişikliği yok), canlı Valhalla E2E ve büyük benchmark'lar (`DEFERRED_LOCAL_BENCHMARK`).
+
+#### Açık engeller
+- 20 resmî 2027 PDF'den tam gişe matrisinin (12k+ satır) yeniden içe aktarılması (`matrixIngested: false` → fail-closed `PARTIAL`).
+- Canlı sağlayıcı anahtarları (`HERE_API_KEY`, `PTV_API_KEY`, `CUSTOM_ROUTING_BASE_URL`), canlı yakıt fiyatı beslemesi ve üretim `NO-GO` kapıları (`LIVE_DATA_PRODUCTION_GATE=false`).

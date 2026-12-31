@@ -437,6 +437,9 @@ describe('WP2 · Financial & Algorithmic Integrity (Golden Cases & Properties)',
           vehicleOperatingCostTry: '1500.00',
           restIncrementalCostTry: '0.00',
           baseIncludesRestTime: true,
+          fuelDetourMinutes: 0,
+          fuelDetourCostTry: null,
+          baseIncludesFuelDetour: false,
           parkingFeeStatus: 'KNOWN',
           revenueTry: '12000.00',
           tariffVersion: 'KGM_2026_01',
@@ -445,7 +448,7 @@ describe('WP2 · Financial & Algorithmic Integrity (Golden Cases & Properties)',
           legCount: 1,
         },
       ],
-    });
+    }, { trustedProvenanceByAltId: new Set(['alt-unknown-tax']) });
     assert.equal(res.rows[0].costs.economicScope, 'PARTIAL');
     assert.equal(res.rows[0].costs.verifiedTotalCostTry, null);
     assert.ok(res.rows[0].costs.unknownComponents.includes('TOLL_TAX_BASIS_UNKNOWN'));

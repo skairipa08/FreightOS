@@ -7,10 +7,46 @@ import type {
 } from '@freightos/contracts';
 import {
   evaluateTurkishTariffValidity,
+  evaluateTurkishTariffValidityForDates,
+  isValidTurkishCalendarDay,
+  resolveTurkishTariffDateIstanbul,
   splitTurkishTollVat,
+  TURKISH_TARIFF_2027_VERIFIED_EFFECTIVE_FROM,
   TURKISH_TARIFF_VERIFIED_UNTIL,
 } from './tr-toll-tariffs';
-import { getLocalHourAndDayOfWeek } from './timeline';
+
+export type RouteEconomicsValidationErrorCode =
+  | 'CONFLICTING_TARIFF_VALIDITY_CLAIM'
+  | 'INVALID_EFFECTIVE_DATE'
+  | 'INVALID_CROSSING_TIME';
+
+export class RouteEconomicsValidationError extends Error {
+  readonly code: RouteEconomicsValidationErrorCode;
+  readonly details?: Record<string, unknown>;
+
+  constructor(code: RouteEconomicsValidationErrorCode, message: string, details?: Record<string, unknown>) {
+    super(message);
+    this.name = 'RouteEconomicsValidationError';
+    this.code = code;
+    this.details = details;
+  }
+}
+
+export interface CompareRouteEconomicsOptions {
+  /**
+   * Server-verified provenance allowlist for alternative IDs.
+   * Client assertions of `dataSourceKind: 'LIVE_PROVIDER'` are NEVER trusted unless
+   * explicitly attested here by server-side snapshot/engine provenance.
+   */
+  trustedProvenanceByAltId?: ReadonlySet<string> | ReadonlyMap<string, boolean> | ((alternativeId: string) => boolean);
+  /**
+   * When true (all HTTP server endpoints), throw `RouteEconomicsValidationError` if a client
+   * asserts a `tollTariffValidity` that conflicts with the server-derived status.
+   */
+  rejectConflictingTariffClaims?: boolean;
+  /** Optional deterministic UTC clock for tests; converted strictly to `Europe/Istanbul`. */
+  nowUtcIso?: string;
+}
 
 function parseDec(v: string | null | undefined): Decimal | null {
   if (v === null || v === undefined || v.trim() === '') return null;
@@ -22,49 +58,155 @@ function parseDec(v: string | null | undefined): Decimal | null {
   }
 }
 
+function isAltProvenanceTrusted(
+  alternativeId: string,
+  source: CompareRouteEconomicsOptions['trustedProvenanceByAltId'],
+): boolean {
+  if (!source) return false;
+  if (typeof source === 'function') return Boolean(source(alternativeId));
+  if (source instanceof Set) return source.has(alternativeId);
+  if (source instanceof Map) return source.get(alternativeId) === true;
+  if (typeof (source as ReadonlySet<string>).has === 'function') return (source as ReadonlySet<string>).has(alternativeId);
+  if (typeof (source as ReadonlyMap<string, boolean>).get === 'function') return (source as ReadonlyMap<string, boolean>).get(alternativeId) === true;
+  return false;
+}
+
 /**
  * Deterministic Decimal-safe Turkish route economics comparison & ranking engine.
  *
  * Strict invariants:
  * - Never equates toll avoidance (`isTollFree`) with cheapest (`LOWEST_ECONOMIC_COST`).
  * - Never promotes partial/incomplete costs to `verifiedTotalCostTry` or `netProfitTry`.
- * - Prevents duplicate rest-time charging when `baseIncludesRestTime` is true.
- * - Preserves explicit KDV tax basis (gross vs net ex-VAT) and tariff effective-date validity.
+ * - Prevents duplicate rest-time and fuel-detour charging when base already includes them.
+ * - Preserves explicit KDV tax basis (gross vs net ex-VAT) and server-derived tariff validity.
+ * - Evaluates tariffs strictly in `Europe/Istanbul` local dates at actual toll-crossing instants.
+ * - Rejects or overrides conflicting client `tollTariffValidity` claims.
+ * - Requires trusted server-side provenance for `LIVE_PROVIDER` verified recommendations.
+ * - Never promotes un-ingested 2027 tariff sources to `FULL` verified totals.
  * - Computes `costPerHourSavedTry` ONLY when both costs are FULL and the route actually saves time.
  * - Redacts all financial fields when `redactFinancials` is true (`VIEWER` role protection).
  */
 export function compareRouteEconomics(
   input: RouteEconomicsCompareRequest,
+  options?: CompareRouteEconomicsOptions,
 ): RouteEconomicsCompareResponse {
-  const effectiveDateIso = input.effectiveDateIso ?? getLocalHourAndDayOfWeek(new Date().toISOString(), 'Europe/Istanbul').localDate;
+  let effectiveDateIso: string;
+  let effectiveDateSource: 'DEPARTURE_INSTANT' | 'EXPLICIT_DATE' | 'SERVER_CLOCK_TR';
+
+  if (input.departureAtIso) {
+    const resolved = resolveTurkishTariffDateIstanbul(input.departureAtIso);
+    if (!resolved) {
+      throw new RouteEconomicsValidationError(
+        'INVALID_EFFECTIVE_DATE',
+        'Geçersiz departureAtIso zaman damgası (açık saat dilimi ofseti zorunludur).',
+        { departureAtIso: input.departureAtIso },
+      );
+    }
+    effectiveDateIso = resolved;
+    effectiveDateSource = 'DEPARTURE_INSTANT';
+  } else if (input.effectiveDateIso) {
+    if (!isValidTurkishCalendarDay(input.effectiveDateIso)) {
+      throw new RouteEconomicsValidationError(
+        'INVALID_EFFECTIVE_DATE',
+        'Geçersiz effectiveDateIso takvim tarihi.',
+        { effectiveDateIso: input.effectiveDateIso },
+      );
+    }
+    effectiveDateIso = input.effectiveDateIso;
+    effectiveDateSource = 'EXPLICIT_DATE';
+  } else {
+    const fallbackInstant = options?.nowUtcIso ?? new Date().toISOString();
+    const resolved = resolveTurkishTariffDateIstanbul(fallbackInstant);
+    if (!resolved) {
+      throw new RouteEconomicsValidationError(
+        'INVALID_EFFECTIVE_DATE',
+        'Sunucu zamanı Europe/Istanbul tarihine çevrilemedi.',
+      );
+    }
+    effectiveDateIso = resolved;
+    effectiveDateSource = 'SERVER_CLOCK_TR';
+  }
   const warnings = new Set<string>();
   const redact = input.redactFinancials;
 
   let excludedUnverifiedCount = 0;
 
   const evaluated = input.alternatives.map(alt => {
+    const fuelDetourMinutes = Math.max(0, alt.fuelDetourMinutes ?? 0);
     const totalJourneyMinutes = Math.round(
       Math.max(0, alt.drivingMinutes)
       + Math.max(0, alt.trafficDelayMinutes)
       + Math.max(0, alt.waitMinutes)
       + Math.max(0, alt.restAndBreakMinutes)
-      + Math.max(0, alt.detourMinutes),
+      + Math.max(0, alt.detourMinutes)
+      + fuelDetourMinutes,
     );
-    // Require POSITIVE evidence for toll-free classification; missing data is NEVER zero.
-    const verifiedTollFree = alt.isTollFree && alt.tollFreeEvidence === 'VERIFIED_ZERO_TOLL';
-    const serverTariffValidity = evaluateTurkishTariffValidity(effectiveDateIso, alt.tariffVersion);
-    const tariffValidity = verifiedTollFree
-      ? 'VALID'
-      : serverTariffValidity === 'EXPIRED_AFTER_CHECKED_UNTIL'
-        ? 'EXPIRED_AFTER_CHECKED_UNTIL'
-        : alt.tollTariffValidity !== 'UNKNOWN'
-          ? alt.tollTariffValidity
-          : serverTariffValidity;
 
     const rowWarnings: string[] = [];
     const unknownComponents: string[] = [];
-    const isVerifiedSource = alt.dataSourceKind === 'LIVE_PROVIDER';
 
+    // Validate actual toll-crossing timestamps (if provided) strictly in Europe/Istanbul.
+    const rawCrossingTimes = alt.tollCrossingTimesIso ?? [];
+    for (const ts of rawCrossingTimes) {
+      if (!resolveTurkishTariffDateIstanbul(ts)) {
+        throw new RouteEconomicsValidationError(
+          'INVALID_CROSSING_TIME',
+          'Geçersiz gişe geçiş zamanı (açık saat dilimi ofseti zorunludur).',
+          { alternativeId: alt.alternativeId, crossingTimeIso: ts },
+        );
+      }
+    }
+    const datesToCheck = rawCrossingTimes.length > 0 ? rawCrossingTimes : [effectiveDateIso];
+
+    // Require POSITIVE evidence for toll-free classification; missing data is NEVER zero.
+    const verifiedTollFree = alt.isTollFree && alt.tollFreeEvidence === 'VERIFIED_ZERO_TOLL';
+
+    // Derive tariff validity STRICTLY server-side (never blindly trust client tollTariffValidity).
+    const derivedTariff = verifiedTollFree
+      ? {
+          status: 'VALID' as const,
+          checkedDates: datesToCheck.map(d => resolveTurkishTariffDateIstanbul(d)!).filter((v, i, a) => a.indexOf(v) === i).sort(),
+          transitionDetected: false,
+          checkedUntil: null,
+          matrixIngested: true,
+        }
+      : evaluateTurkishTariffValidityForDates(datesToCheck, alt.tariffVersion);
+
+    const tariffValidity = derivedTariff.status;
+    const tariffMatrixPending = !verifiedTollFree && tariffValidity === 'VALID' && !derivedTariff.matrixIngested;
+
+    if (alt.tollTariffValidity !== 'UNKNOWN' && alt.tollTariffValidity !== tariffValidity) {
+      if (options?.rejectConflictingTariffClaims) {
+        throw new RouteEconomicsValidationError(
+          'CONFLICTING_TARIFF_VALIDITY_CLAIM',
+          `İstemcinin bildirdiği tarife geçerlilik durumu (${alt.tollTariffValidity}) sunucu türetimiyle (${tariffValidity}) çelişiyor.`,
+          {
+            alternativeId: alt.alternativeId,
+            claimed: alt.tollTariffValidity,
+            derived: tariffValidity,
+            tariffVersion: alt.tariffVersion,
+            checkedDates: derivedTariff.checkedDates,
+          },
+        );
+      }
+      rowWarnings.push('CLIENT_TARIFF_VALIDITY_CLAIM_REJECTED');
+      warnings.add('CLIENT_TARIFF_VALIDITY_CLAIM_REJECTED');
+    }
+
+    // Trusted server-side provenance check: client assertion alone NEVER yields LIVE_PROVIDER.
+    const trustedServerProvenance = isAltProvenanceTrusted(alt.alternativeId, options?.trustedProvenanceByAltId);
+    const claimedLive = alt.dataSourceKind === 'LIVE_PROVIDER';
+    const isVerifiedSource = claimedLive && trustedServerProvenance;
+    const effectiveDataSourceKind: 'LIVE_PROVIDER' | 'FIXTURE_SYNTHETIC' | 'UNAVAILABLE' = isVerifiedSource
+      ? 'LIVE_PROVIDER'
+      : alt.dataSourceKind === 'FIXTURE_SYNTHETIC'
+        ? 'FIXTURE_SYNTHETIC'
+        : 'UNAVAILABLE';
+
+    if (claimedLive && !trustedServerProvenance) {
+      rowWarnings.push('UNVERIFIED_CLIENT_PROVENANCE_REJECTED');
+      warnings.add('UNVERIFIED_CLIENT_PROVENANCE_REJECTED');
+    }
     if (!isVerifiedSource) {
       excludedUnverifiedCount += 1;
       rowWarnings.push('SYNTHETIC_OR_UNVERIFIED_EXCLUDED_FROM_VERIFIED_RECOMMENDATION');
@@ -72,9 +214,30 @@ export function compareRouteEconomics(
     if (alt.isTollFree && !verifiedTollFree) {
       rowWarnings.push('TOLL_FREE_UNVERIFIED_MISSING_DATA');
     }
+    if (!verifiedTollFree && derivedTariff.transitionDetected) {
+      rowWarnings.push('TOLL_CROSSING_DATE_TRANSITION');
+      warnings.add('TOLL_CROSSING_DATE_TRANSITION');
+    }
     if (!verifiedTollFree && tariffValidity === 'EXPIRED_AFTER_CHECKED_UNTIL') {
-      rowWarnings.push('TARIFF_EXPIRED_AFTER_2026_12_31');
+      if (derivedTariff.checkedUntil === '2026-12-31' || derivedTariff.checkedUntil === null) {
+        rowWarnings.push('TARIFF_EXPIRED_AFTER_2026_12_31');
+      } else {
+        rowWarnings.push(`TARIFF_EXPIRED_AFTER_${derivedTariff.checkedUntil.replace(/-/g, '_')}`);
+      }
       unknownComponents.push('TOLL_TARIFF_EXPIRED');
+    }
+    if (!verifiedTollFree && tariffValidity === 'NOT_YET_EFFECTIVE') {
+      rowWarnings.push('TARIFF_NOT_YET_EFFECTIVE');
+      unknownComponents.push('TOLL_TARIFF_NOT_YET_EFFECTIVE');
+    }
+    if (!verifiedTollFree && tariffValidity === 'UNKNOWN') {
+      rowWarnings.push('TARIFF_VERSION_OR_DATE_UNVERIFIED');
+      unknownComponents.push('TOLL_TARIFF_UNVERIFIED');
+    }
+    if (tariffMatrixPending) {
+      rowWarnings.push('TARIFF_MATRIX_NOT_INGESTED');
+      unknownComponents.push('TOLL_TARIFF_MATRIX_PENDING');
+      warnings.add('TARIFF_2027_SOURCE_VERIFIED_MATRIX_PENDING');
     }
     if (alt.tollOsmGapCount > 0) {
       rowWarnings.push(`TOLL_OSM_COVERAGE_GAP_${alt.tollOsmGapCount}`);
@@ -99,8 +262,19 @@ export function compareRouteEconomics(
       rowWarnings.push('DUPLICATE_REST_TIME_COST_PREVENTED');
     }
 
+    const rawFuelDetour = parseDec(alt.fuelDetourCostTry);
+    const duplicateFuelDetourPrevented = alt.baseIncludesFuelDetour && rawFuelDetour !== null && rawFuelDetour.gt(0);
+    const fuelDetour = alt.baseIncludesFuelDetour
+      ? new Decimal(0)
+      : rawFuelDetour;
+
+    if (duplicateFuelDetourPrevented) {
+      rowWarnings.push('DUPLICATE_FUEL_DETOUR_COST_PREVENTED');
+    }
+
     const missingParkingFee = alt.restAndBreakMinutes > 0 && alt.parkingFeeStatus === 'UNKNOWN_NOT_ASSUMED_ZERO';
     const missingRestCost = alt.restAndBreakMinutes > 0 && !alt.baseIncludesRestTime && restInc === null;
+    const missingFuelDetourCost = fuelDetourMinutes > 0 && !alt.baseIncludesFuelDetour && fuelDetour === null;
 
     if (fuel === null) unknownComponents.push('FUEL_COST_UNKNOWN');
     if (!verifiedTollFree && tollGross === null) unknownComponents.push('TOLL_COST_UNKNOWN');
@@ -115,6 +289,10 @@ export function compareRouteEconomics(
       rowWarnings.push('REST_COST_UNKNOWN');
       unknownComponents.push('REST_COST_UNKNOWN');
     }
+    if (missingFuelDetourCost) {
+      rowWarnings.push('FUEL_DETOUR_COST_UNKNOWN');
+      unknownComponents.push('FUEL_DETOUR_COST_UNKNOWN');
+    }
 
     const tollTaxBasisUnknown = !verifiedTollFree && tollGross !== null && alt.tollTaxBasis === 'UNKNOWN';
     if (tollTaxBasisUnknown) {
@@ -128,23 +306,24 @@ export function compareRouteEconomics(
         ? null
         : parseDec(tollSplit.netExVatTry);
 
-    const knownParts = [fuel, tollForEconomicTotal, ferry, driver, vehicleOp, restInc].filter(
+    const knownParts = [fuel, tollForEconomicTotal, ferry, driver, vehicleOp, restInc, fuelDetour].filter(
       (x): x is Decimal => x !== null,
     );
     const knownSubtotal = knownParts.length > 0
       ? knownParts.reduce((a, b) => a.plus(b), new Decimal(0)).toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
       : null;
 
-    // Unknown parking, rest, toll, ferry, fuel, driver, vehicle, OR non-verified source prevents FULL totals & profit!
+    // Unknown parking, rest, fuel detour, toll, un-ingested matrix, ferry, fuel, driver, vehicle, OR non-verified source prevents FULL totals & profit!
     const hasAllCore =
       isVerifiedSource
       && fuel !== null
-      && (verifiedTollFree || (tollGross !== null && !tollTaxBasisUnknown && tariffValidity === 'VALID' && alt.tollOsmGapCount === 0))
+      && (verifiedTollFree || (tollGross !== null && !tollTaxBasisUnknown && tariffValidity === 'VALID' && !tariffMatrixPending && alt.tollOsmGapCount === 0))
       && (!alt.hasFerry || ferry !== null)
       && driver !== null
       && vehicleOp !== null
       && !missingParkingFee
-      && !missingRestCost;
+      && !missingRestCost
+      && !missingFuelDetourCost;
 
     const economicScope: RouteEconomicsScope = redact
       ? 'UNAVAILABLE'
@@ -171,17 +350,23 @@ export function compareRouteEconomics(
 
     return {
       alt,
+      effectiveDataSourceKind,
       verifiedTollFree,
       isVerifiedSource,
       totalJourneyMinutes,
+      fuelDetourMinutes,
       tariffValidity,
+      checkedTariffDatesIso: derivedTariff.checkedDates,
+      tariffMatrixPending,
       fuel,
       tollSplit,
       ferry,
       driver,
       vehicleOp,
       restInc,
+      fuelDetour,
       duplicateRestTimePrevented,
+      duplicateFuelDetourPrevented,
       knownSubtotal,
       verifiedTotalCost,
       revenue,
@@ -258,7 +443,6 @@ export function compareRouteEconomics(
       const dCost = e.verifiedTotalCost.minus(baseline.verifiedTotalCost).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
       deltaTry = dCost.toFixed(2);
       if (deltaMinutes < 0) {
-        // Alternative saves time relative to baseline.
         const hoursSaved = new Decimal(Math.abs(deltaMinutes)).div(60);
         costPerHourSavedTry = dCost.div(hoursSaved).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2);
         costPerHourSavedReason = 'COMPUTED';
@@ -282,7 +466,7 @@ export function compareRouteEconomics(
     }
 
     const tollAvoidanceIsCheaper =
-      !e.alt.isTollFree || minFullCost === null || e.verifiedTotalCost === null
+      !e.verifiedTollFree || minFullCost === null || e.verifiedTotalCost === null
         ? null
         : e.verifiedTotalCost.eq(minFullCost);
 
@@ -303,6 +487,7 @@ export function compareRouteEconomics(
       waitMinutes: e.alt.waitMinutes,
       restAndBreakMinutes: e.alt.restAndBreakMinutes,
       detourMinutes: e.alt.detourMinutes,
+      fuelDetourMinutes: e.fuelDetourMinutes,
       totalJourneyMinutes: e.totalJourneyMinutes,
       costs: {
         currency: 'TRY' as const,
@@ -312,11 +497,15 @@ export function compareRouteEconomics(
         tollVatTry: redact ? null : e.tollSplit.vatTry,
         tollTaxBasis: e.alt.tollTaxBasis,
         tollTariffValidity: e.tariffValidity,
+        checkedTariffDatesIso: e.checkedTariffDatesIso,
+        tariffMatrixPending: e.tariffMatrixPending,
         ferryCostTry: redact || !e.alt.hasFerry || e.ferry === null ? (redact ? null : (e.alt.hasFerry ? null : '0.00')) : e.ferry.toFixed(2),
         driverCostTry: redact || e.driver === null ? null : e.driver.toFixed(2),
         vehicleOperatingCostTry: redact || e.vehicleOp === null ? null : e.vehicleOp.toFixed(2),
         restIncrementalCostTry: redact || e.restInc === null ? null : e.restInc.toFixed(2),
+        fuelDetourCostTry: redact || e.fuelDetour === null ? null : e.fuelDetour.toFixed(2),
         duplicateRestTimePrevented: e.duplicateRestTimePrevented,
+        duplicateFuelDetourPrevented: e.duplicateFuelDetourPrevented,
         knownSubtotalTry: redact || e.knownSubtotal === null ? null : e.knownSubtotal.toFixed(2),
         verifiedTotalCostTry: redact || e.verifiedTotalCost === null ? null : e.verifiedTotalCost.toFixed(2),
         revenueTry: redact || e.revenue === null ? null : e.revenue.toFixed(2),
@@ -336,7 +525,7 @@ export function compareRouteEconomics(
       warnings: e.rowWarnings,
       score,
       tariffVersion: e.alt.tariffVersion,
-      dataSourceKind: e.alt.dataSourceKind,
+      dataSourceKind: e.effectiveDataSourceKind,
       multiStop: e.alt.multiStop,
       legCount: e.alt.legCount,
     };
@@ -392,7 +581,10 @@ export function compareRouteEconomics(
     rankingMode: input.rankingMode,
     baselineAlternativeId: baseline.alt.alternativeId,
     effectiveDateIso,
+    effectiveDateSource,
     tariffSourcesVerifiedUntil: TURKISH_TARIFF_VERIFIED_UNTIL,
+    tariff2027VerifiedEffectiveFrom: TURKISH_TARIFF_2027_VERIFIED_EFFECTIVE_FROM,
+    published2027Status: 'SOURCES_VERIFIED_MATRIX_PENDING',
     financialsRedacted: redact,
     tollFreeMatchesCheapest,
     rows: preliminaryRows,

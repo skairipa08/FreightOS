@@ -4,6 +4,10 @@
 
 WP1–WP8 otonom derin sertleştirme kampanyası tamamlandı (`22` bulgu kapatıldı: `1` P0, `15` P1, `5` P2, `1` P3; `250` araçta `trips_overview` `p50` `199.08→22.50 ms`, `vehicles` `p50` `119.03→22.91 ms`, `finance_overview` boyut `−45.3%`). Sıradaki adımlar: bağımsız PR incelemesi, PR #103 (`feat/route-economics-fix-02`) ile koordinasyon, resmî `2027` KGM/YİD tarife PDF içe aktarımı, dış sağlayıcı/fiziksel cihaz doğrulaması ve `SEC05-07` registry digest imzalama. Üretim **NO-GO**, `LIVE_DATA_PRODUCTION_GATE=false`, `TR-ONLY-01`, `ZARVEKT`.
 
+## [ROUTE-ECONOMICS-FIX-02](CHANGELOG.md) · 2026-12-31
+
+2027 KGM/YİD resmî PDF kaynak doğrulaması (20 SHA-256 + 4 köprü tarifesi), tarihsel 2026 kayıtlarının korunması, varsayılan `LIVE_PROVIDER` kaldırma, sunucu tarafı tarife geçerliliği/provenance sertleştirmesi, `Europe/Istanbul` gece yarısı/yıl geçişi doğrulaması ve yakıt/mola sapması entegrasyonu tamamlandı. Sonraki adım: 20 resmî 2027 PDF'den tam gişe matrisinin (12k+ satır) yeniden içe aktarılması (`matrixIngested: true`), canlı sağlayıcı anahtarları ve üretim kapısı engellerinin kapatılması.
+
 ## [SEC-IMAGE-CLOSURE-01](security/SEC09_RELEASE_BLOCKERS.md) · 2026-12-31
 
 Caddy (22 HIGH), PostGIS/gosu (`CVE-2025-68121` + `sqlite-libs` 2 HIGH) ve ClamAV (3 HIGH) imaj bulguları kaynakta kapatıldı; `image-dispositions.json` sıfır aktif istisnaya (`matches: []`) indirildi (`expires_utc: 2027-01-15` uzatılmadı) ve CI'da `actions/attest-build-provenance` ile Valhalla SBOM/provenance manifest imzalama eklendi. Açık üretim engelleri: kurucu onaylı DNS/Cloudflare geçişi, kurumsal e-posta doğrulaması, barındırma seçimi, yetkili OCI registry manifest digest imzalama (`SEC05-07`) ve `LIVE_DATA_PRODUCTION_GATE=false` / `PILOT_OPERATIONAL_DOCUMENTS_ENABLED=false` kapıları.
