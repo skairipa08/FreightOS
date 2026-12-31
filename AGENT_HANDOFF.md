@@ -6,15 +6,15 @@
 |---|---|
 | Aktif ajan | Antigravity |
 | Model | Gemini Helium (High) |
-| Aktif sprint | ROUTE-ECONOMICS-01 (Rota ekonomisi ve SMART-REST denetim kapanışı) |
-| Aktif Git dalı | `feat/route-economics-01` |
-| Başlangıç commit'i | `303ef5a` (`origin/main`) |
-| Son checkpoint commit'i | `feat/route-economics-01` PR ucu |
-| Görev başlangıç zamanı | 2026-12-31T12:34:52+03:00 |
-| Son güncelleme zamanı | 2026-12-31T12:43:00+03:00 |
+| Aktif sprint | FUEL-INTELLIGENCE-01 (Türkiye yakıt zekâsı ve 6 denetim bulgusu kapanışı) |
+| Aktif Git dalı | `feat/fuel-intelligence-01` |
+| Başlangıç commit'i | `2573e82` (`origin/main`) |
+| Son checkpoint commit'i | `feat/fuel-intelligence-01` PR ucu |
+| Görev başlangıç zamanı | 2026-12-31T13:13:56+03:00 |
+| Son güncelleme zamanı | 2026-12-31T13:22:00+03:00 |
 | Görev durumu | `AVAILABLE` |
-| Aktif çalışma alanı | `D:/FreightOS-Worktrees/route-economics-01` |
-| Sonraki görev | PR `quality`/`security` CI yeşil geçince `main` dalına birleştir, final `main` CI sonucunu ve canlı önizlemeyi güncel `main` üzerinden doğrula. Üretim **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`). Kapsam **yalnızca Türkiye (`TR-ONLY-01`)**, marka **ZARVEKT**. |
+| Aktif çalışma alanı | `D:/FreightOS-Worktrees/fuel-intelligence-01` |
+| Sonraki görev | PR `quality`/`security` CI yeşil geçince `main` dalına birleştir, final `main` CI sonucunu ve canlı önizlemeyi (`D:/FreightOS-Worktrees/main-preview`) güncel `main` üzerinden doğrula. Üretim **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`). Kapsam **yalnızca Türkiye (`TR-ONLY-01`)**, marka **ZARVEKT**. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 

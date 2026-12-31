@@ -179,6 +179,7 @@ test('SMART-REST-01: recalculates stop ETA/count on driver history change and en
     },
     fuelPriceTryPerLitre: 45,
     driverCostPerHourTry: 300,
+    parkingFeeKnownTry: 120,
     baseDrivingCpieTry: 12000,
     baseCpieScope: 'FULL' as const,
     measureRoadDetours: true,
@@ -206,7 +207,7 @@ test('SMART-REST-01: recalculates stop ETA/count on driver history change and en
         detours: Object.fromEntries(
           candidates.map((c, idx) => [
             c.facilityId,
-            { detourKm: idx === 0 ? 2.5 : 8.0, detourMinutes: idx === 0 ? 4 : 11, source: 'VALHALLA_ROAD' as const },
+            { detourKm: idx === 0 ? 2.5 : 8.0, detourMinutes: idx === 0 ? 4 : 11, approachKm: idx === 0 ? 1.2 : 4.0, approachMinutes: idx === 0 ? 2 : 6, source: 'VALHALLA_ROAD' as const },
           ]),
         ),
       }),
@@ -219,7 +220,10 @@ test('SMART-REST-01: recalculates stop ETA/count on driver history change and en
   assert.equal(freshPlan.economics.incrementalDetourFuelTry, 36); // 2.5 * 32 / 100 * 45 = 36
   assert.equal(freshPlan.economics.incrementalBreakRestTimeCostTry, 225); // 45/60 * 300
   assert.equal(freshPlan.economics.incrementalDetourTimeCostTry, 20); // 4/60 * 300
-  assert.equal(freshPlan.economics.adjustedCpieTotalTry, 12281);
+  assert.equal(freshPlan.economics.parkingFeeStatus, 'KNOWN');
+  assert.equal(freshPlan.economics.parkingFeeKnownTry, 120);
+  assert.equal(freshPlan.economics.adjustedCpieScope, 'FULL');
+  assert.equal(freshPlan.economics.adjustedCpieTotalTry, 12401);
   assert.equal(freshPlan.economics.doubleCountPrevented, true);
 
   // Vehicle ADR / oversize warnings propagated
@@ -351,7 +355,7 @@ test('SMART-REST-01: re-simulates driver hours with selected road detours when c
       measureDetours: async ({ candidates }) => ({
         gatewayStatus: 'USED',
         detours: Object.fromEntries(
-          candidates.map(c => [c.facilityId, { detourKm: 3, detourMinutes: 4, source: 'VALHALLA_ROAD' as const }]),
+          candidates.map(c => [c.facilityId, { detourKm: 3, detourMinutes: 4, approachKm: 1.5, approachMinutes: 2, source: 'VALHALLA_ROAD' as const }]),
         ),
       }),
     },

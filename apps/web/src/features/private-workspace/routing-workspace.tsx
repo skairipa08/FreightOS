@@ -32,11 +32,12 @@ import { PageHeader } from '@/components/shell/app-shell';
 import type { QuotePrefill } from './finance-calculator';
 import { useOperationsApi } from './operations-api';
 import { OperationResult, type OperationContext } from './operations-ui';
-import type { DriverRuleRegime } from '@freightos/contracts';
+import type { DriverRuleRegime, SmartRestPlanResponse } from '@freightos/contracts';
 import type { FreightOSMapWaypoint } from '@/components/map/FreightOSMap';
 import { TomtomComparison } from './tomtom-comparison';
 import { SmartRestPanel } from './smart-rest-panel';
 import { RouteEconomicsPanel } from './route-economics-panel';
+import { FuelIntelligencePanel } from './fuel-intelligence-panel';
 import { RouteMap } from './route-map';
 import { useRoutingCopy } from './routing-copy';
 import { useWorkspaceRequest } from './workspace-request';
@@ -122,6 +123,8 @@ export function RoutingWorkspace({
   const [driverHistoryKnown, setDriverHistoryKnown] = useState(false);
   const [driverDailyUsedMin, setDriverDailyUsedMin] = useState('0');
   const [restWaypoints, setRestWaypoints] = useState<FreightOSMapWaypoint[]>([]);
+  const [fuelWaypoints, setFuelWaypoints] = useState<FreightOSMapWaypoint[]>([]);
+  const [smartRestPlanByAlt, setSmartRestPlanByAlt] = useState<Record<string, SmartRestPlanResponse | null>>({});
   const [userBorderWaitMin, setUserBorderWaitMin] = useState('');
   const [enableEnvSensitivity, setEnableEnvSensitivity] = useState(true);
 
@@ -941,7 +944,7 @@ export function RoutingWorkspace({
               dataSourceKind={routeResult.dataSourceKind}
               demo={demo}
               providerUnconfigured={routeResult.status === 'PROVIDER_UNCONFIGURED'}
-              extraWaypoints={restWaypoints}
+              extraWaypoints={[...restWaypoints, ...fuelWaypoints]}
             />
 
             <section className="route-alternatives-list" aria-label={tr('Alternatif kamyon rotaları', 'Alternative truck routes', 'Alternative Lkw-Routen')}>
@@ -1224,6 +1227,8 @@ export function RoutingWorkspace({
               alternatives={routeResult.alternatives}
               selectedAlternativeId={selectedAlt?.alternativeId ?? null}
               onSelectAlternative={id => setSelectedAltId(id)}
+              departureAtIso={departureDate ? (demo ? `${departureDate}:00Z` : new Date(departureDate).toISOString()) : undefined}
+              smartRestPlanByAlt={smartRestPlanByAlt}
               revenueTry={!isViewer && revenue.trim() ? revenue.trim() : null}
               isViewer={isViewer}
               demo={demo}
@@ -1536,10 +1541,38 @@ export function RoutingWorkspace({
                     avoidTolls={avoidTolls}
                     avoidFerry={avoidFerry}
                     onRestStopsChange={setRestWaypoints}
+                    onPlanChange={plan =>
+                      setSmartRestPlanByAlt(prev =>
+                        prev[selectedAlt.alternativeId] === plan
+                          ? prev
+                          : { ...prev, [selectedAlt.alternativeId]: plan },
+                      )
+                    }
                     onRegimeChange={setDriverRegime}
                     onHistoryKnownChange={setDriverHistoryKnown}
                     onDailyUsedChange={m => setDriverDailyUsedMin(String(m))}
                     onDepartureChange={iso => setDepartureDate(iso.slice(0, 16))}
+                  />
+                  <FuelIntelligencePanel
+                    alternative={selectedAlt}
+                    departureAtUtc={departureDate ? (demo ? `${departureDate}:00Z` : new Date(departureDate).toISOString()) : '2026-12-15T08:00:00Z'}
+                    smartRestPlan={smartRestPlanByAlt[selectedAlt.alternativeId] ?? null}
+                    vehicle={
+                      activeVehicle
+                        ? {
+                            vehicleType: activeVehicle.type,
+                            heightMm: activeVehicle.registeredTechnical?.heightMm ?? null,
+                            grossKg: activeVehicle.registeredTechnical?.maxCombinationKg ?? activeVehicle.registeredTechnical?.maxGrossKg ?? null,
+                          }
+                        : undefined
+                    }
+                    payloadKg={Number(payloadKg) > 0 ? Number(payloadKg) : 0}
+                    demo={demo}
+                    isViewer={isViewer}
+                    organizationId={orgId}
+                    avoidTolls={avoidTolls}
+                    avoidFerry={avoidFerry}
+                    onFuelStopsChange={setFuelWaypoints}
                   />
                 </div>
               )}

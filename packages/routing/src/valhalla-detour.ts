@@ -239,7 +239,7 @@ export function createValhallaDetourMeasurer(
     }
   }
 
-  return async ({ legStartCoord, legEndCoord, candidates }) => {
+  return async ({ anchorCoord, legStartCoord, legEndCoord, candidates }) => {
     const detours: DetourLookupResult = {};
     let cacheHits = 0;
     let quotaBlocked = false;
@@ -266,6 +266,8 @@ export function createValhallaDetourMeasurer(
         detours[c.facilityId] = {
           detourKm: null,
           detourMinutes: null,
+          approachKm: null,
+          approachMinutes: null,
           source: 'UNAVAILABLE',
           reason: 'ADR_RESTRICTIONS_UNVERIFIED_IN_GATEWAY',
         };
@@ -294,6 +296,8 @@ export function createValhallaDetourMeasurer(
         detours[c.facilityId] = {
           detourKm: null,
           detourMinutes: null,
+          approachKm: null,
+          approachMinutes: null,
           source: 'UNAVAILABLE',
           reason: baseRes.quotaBlocked
             ? 'QUOTA_EXCEEDED'
@@ -320,19 +324,23 @@ export function createValhallaDetourMeasurer(
     const bounded = candidates.slice(0, maxPerStop);
     for (const fac of bounded) {
       const facCoord: [number, number] = [fac.lng, fac.lat];
-      const [via1, via2] = await Promise.all([
+      const [via1, via2, approach] = await Promise.all([
         measureLeg(legStartCoord, facCoord, 'DETOUR_VIA'),
         measureLeg(facCoord, legEndCoord, 'DETOUR_VIA'),
+        measureLeg(anchorCoord, facCoord, 'DETOUR_VIA'),
       ]);
       if (via1.cacheHit) cacheHits += 1;
       if (via2.cacheHit) cacheHits += 1;
-      if (via1.quotaBlocked || via2.quotaBlocked) quotaBlocked = true;
-      if (via1.provenanceMismatch || via2.provenanceMismatch) provenanceMismatch = true;
+      if (approach.cacheHit) cacheHits += 1;
+      if (via1.quotaBlocked || via2.quotaBlocked || approach.quotaBlocked) quotaBlocked = true;
+      if (via1.provenanceMismatch || via2.provenanceMismatch || approach.provenanceMismatch) provenanceMismatch = true;
 
       if (!via1.metric || !via2.metric) {
         detours[fac.facilityId] = {
           detourKm: null,
           detourMinutes: null,
+          approachKm: null,
+          approachMinutes: null,
           source: 'UNAVAILABLE',
           reason: via1.quotaBlocked || via2.quotaBlocked
             ? 'QUOTA_EXCEEDED'
@@ -348,6 +356,8 @@ export function createValhallaDetourMeasurer(
       const entry: SmartRestFacilityDetour = {
         detourKm: deltaKm,
         detourMinutes: deltaMin,
+        approachKm: approach.metric ? Math.round(approach.metric.km * 10) / 10 : null,
+        approachMinutes: approach.metric ? Math.round(approach.metric.minutes * 10) / 10 : null,
         source: 'VALHALLA_ROAD',
       };
       detours[fac.facilityId] = entry;
@@ -357,6 +367,8 @@ export function createValhallaDetourMeasurer(
       detours[fac.facilityId] = {
         detourKm: null,
         detourMinutes: null,
+        approachKm: null,
+        approachMinutes: null,
         source: 'UNAVAILABLE',
         reason: 'DETOUR_BUDGET_CAPPED',
       };

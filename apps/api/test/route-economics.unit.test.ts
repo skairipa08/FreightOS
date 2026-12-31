@@ -55,6 +55,8 @@ test('ROUTE-ECONOMICS-01: compares FASTEST, SHORTEST, NO_TOLL, LOWEST_ECONOMIC_C
         alternativeId: 'alt-fastest',
         label: 'O-4 / KMO Otoyol (En Hızlı)',
         isTollFree: false,
+        tollFreeEvidence: 'HAS_TOLL_EVENTS',
+        dataSourceKind: 'LIVE_PROVIDER',
         actualDistanceKm: 413,
         emptyKm: 30,
         loadedKm: 383,
@@ -74,6 +76,9 @@ test('ROUTE-ECONOMICS-01: compares FASTEST, SHORTEST, NO_TOLL, LOWEST_ECONOMIC_C
         alternativeId: 'alt-no-toll',
         label: 'D-100 Ücretsiz Yol (NO_TOLL)',
         isTollFree: true,
+        tollFreeEvidence: 'VERIFIED_ZERO_TOLL',
+        parkingFeeStatus: 'KNOWN',
+        dataSourceKind: 'LIVE_PROVIDER',
         actualDistanceKm: 448,
         emptyKm: 30,
         loadedKm: 418,
@@ -92,6 +97,8 @@ test('ROUTE-ECONOMICS-01: compares FASTEST, SHORTEST, NO_TOLL, LOWEST_ECONOMIC_C
         alternativeId: 'alt-shortest-partial',
         label: 'Kısa Karma (Eksik Tarife)',
         isTollFree: false,
+        tollFreeEvidence: 'HAS_TOLL_EVENTS',
+        dataSourceKind: 'LIVE_PROVIDER',
         actualDistanceKm: 405,
         drivingMinutes: 310,
         fuelCostTry: '5400.00',
@@ -211,7 +218,7 @@ test('SMART-REST audit: full geometry check catches interior border crossing, pr
       measureDetours: async ({ candidates }) => ({
         gatewayStatus: 'USED',
         detours: Object.fromEntries(
-          candidates.map(c => [c.facilityId, { detourKm: 2, detourMinutes: 4, source: 'VALHALLA_ROAD' as const }]),
+          candidates.map(c => [c.facilityId, { detourKm: 2, detourMinutes: 4, approachKm: 2, approachMinutes: 4, source: 'VALHALLA_ROAD' as const }]),
         ),
       }),
     },
@@ -286,7 +293,7 @@ test('SMART-REST audit: rolling 24h TR KTY Md. 98 ceiling & dataset-scoped detou
   });
   assert.equal(first.gatewayStatus, 'USED');
   assert.equal(first.provenance?.verified, true);
-  assert.equal(calls, 3); // base + via1 + via2
+  assert.equal(calls, 4); // base + via1 + via2 + approach
 
   // Same dataset & options -> served entirely from dataset-scoped cache!
   const second = await measurer({
@@ -295,8 +302,8 @@ test('SMART-REST audit: rolling 24h TR KTY Md. 98 ceiling & dataset-scoped detou
     legEndCoord: [32.859, 39.933],
     candidates: facs,
   });
-  assert.equal(second.provenance?.cacheHits, 3);
-  assert.equal(calls, 3);
+  assert.equal(second.provenance?.cacheHits, 4);
+  assert.equal(calls, 4);
 
   // Different datasetId -> MUST miss cache and check provenance mismatch!
   const mismatched = createValhallaDetourMeasurer({
@@ -375,7 +382,7 @@ test('ROUTE-ECONOMICS-01 audit: exhausted continuous allowance never reopens via
       measureDetours: async ({ candidates }) => ({
         gatewayStatus: 'USED',
         detours: Object.fromEntries(
-          candidates.map(c => [c.facilityId, { detourKm: 2, detourMinutes: 4, source: 'VALHALLA_ROAD' as const }]),
+          candidates.map(c => [c.facilityId, { detourKm: 2, detourMinutes: 4, approachKm: 2, approachMinutes: 4, source: 'VALHALLA_ROAD' as const }]),
         ),
       }),
     },
@@ -392,6 +399,8 @@ test('ROUTE-ECONOMICS-01 audit: exhausted continuous allowance never reopens via
           alternativeId: 'short-drive-high-wait',
           label: 'Beklemeli Rota',
           isTollFree: true,
+          tollFreeEvidence: 'VERIFIED_ZERO_TOLL',
+          dataSourceKind: 'LIVE_PROVIDER',
           actualDistanceKm: 200,
           drivingMinutes: 200,
           trafficDelayMinutes: 80,
@@ -406,6 +415,8 @@ test('ROUTE-ECONOMICS-01 audit: exhausted continuous allowance never reopens via
           alternativeId: 'clean-250',
           label: 'Açık Rota',
           isTollFree: true,
+          tollFreeEvidence: 'VERIFIED_ZERO_TOLL',
+          dataSourceKind: 'LIVE_PROVIDER',
           actualDistanceKm: 230,
           drivingMinutes: 250,
           trafficDelayMinutes: 0,

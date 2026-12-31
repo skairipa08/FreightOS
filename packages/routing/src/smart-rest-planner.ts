@@ -67,7 +67,7 @@ export interface SmartRestRoadDetourMeasurer {
     anchorCoord: [number, number];
     legStartCoord: [number, number];
     legEndCoord: [number, number];
-    candidates: readonly TrRestFacilityRecord[];
+    candidates: readonly Pick<TrRestFacilityRecord, 'facilityId' | 'lat' | 'lng'>[];
   }): Promise<{
     detours: DetourLookupResult;
     gatewayStatus: 'USED' | 'UNAVAILABLE';
@@ -303,37 +303,48 @@ function buildCumulativeWaitBeforeSegment(legs: readonly SmartRestLegInput[]): M
 }
 
 /**
- * Determine whether a stop's inbound approach detour fits inside the remaining driving allowance
- * before the scheduled break/daily/weekly limit expires.
- * Conservatively assumes up to half of round-trip detour occurs prior to parking.
+ * Determine whether a stop's actual ordered road approach (`anchor -> facility`) fits inside
+ * ALL remaining applicable driving allowances (continuous, daily, weekly, fortnightly).
+ * Never assumes a 50% round-trip detour split — returns `UNVERIFIED_DETOUR_UNKNOWN` whenever
+ * ordered road `approachMinutes` is unavailable.
  */
 function checkReachabilityBeforeLimit(params: {
   kind: SmartRestScheduledStop['event']['kind'];
   detour: SmartRestFacilityDetour;
   continuousLimitMin: number;
   dailyLimitMin: number;
+  weeklyLimitMin: number;
+  fortnightlyLimitMin: number;
   effectiveDriveBeforeStopMin: number;
+  effectiveWeeklyDriveBeforeStopMin: number;
+  effectiveFortnightlyDriveBeforeStopMin: number;
   remainingAtAnchorBeforeBreakMin: number;
 }): 'REACHABLE_BEFORE_LIMIT' | 'EXCEEDS_DRIVING_LIMIT' | 'UNVERIFIED_DETOUR_UNKNOWN' {
-  if (params.detour.source !== 'VALHALLA_ROAD' || params.detour.detourMinutes === null) {
+  if (
+    params.detour.source !== 'VALHALLA_ROAD'
+    || params.detour.approachMinutes === null
+    || params.detour.approachMinutes === undefined
+  ) {
     return 'UNVERIFIED_DETOUR_UNKNOWN';
   }
-  const inboundDetourMin = params.detour.detourMinutes * 0.5;
-  if (
+  const approachMin = params.detour.approachMinutes;
+  const remContinuous = params.remainingAtAnchorBeforeBreakMin;
+  const remDaily = Math.max(0, params.dailyLimitMin - params.effectiveDriveBeforeStopMin);
+  const remWeekly = Math.max(0, params.weeklyLimitMin - params.effectiveWeeklyDriveBeforeStopMin);
+  const remFortnight = Math.max(0, params.fortnightlyLimitMin - params.effectiveFortnightlyDriveBeforeStopMin);
+
+  const limitingRemaining =
     params.kind === 'MANDATORY_BREAK_45M'
     || params.kind === 'SPLIT_BREAK_15M'
     || params.kind === 'SPLIT_BREAK_30M'
-  ) {
-    return inboundDetourMin <= params.remainingAtAnchorBeforeBreakMin + 0.001
-      ? 'REACHABLE_BEFORE_LIMIT'
-      : 'EXCEEDS_DRIVING_LIMIT';
-  }
-  if (params.kind === 'DAILY_REST_11H' || params.kind === 'DAILY_REST_REDUCED_9H') {
-    return inboundDetourMin <= Math.max(0, params.dailyLimitMin - params.effectiveDriveBeforeStopMin) + 0.001
-      ? 'REACHABLE_BEFORE_LIMIT'
-      : 'EXCEEDS_DRIVING_LIMIT';
-  }
-  return inboundDetourMin <= params.continuousLimitMin ? 'REACHABLE_BEFORE_LIMIT' : 'EXCEEDS_DRIVING_LIMIT';
+      ? Math.min(remContinuous, remDaily, remWeekly, remFortnight)
+      : params.kind === 'DAILY_REST_11H' || params.kind === 'DAILY_REST_REDUCED_9H'
+        ? Math.min(remDaily, remWeekly, remFortnight)
+        : Math.min(remWeekly, remFortnight);
+
+  return approachMin <= limitingRemaining + 0.001
+    ? 'REACHABLE_BEFORE_LIMIT'
+    : 'EXCEEDS_DRIVING_LIMIT';
 }
 
 const MAX_REPLAN_ITERATIONS = 3;
@@ -463,6 +474,8 @@ export async function planSmartRestStops(
     let prevStopDriveElapsedMin = 0;
     let usedDriveCycle = usedSinceBreak;
     let usedDailyCycle = usedDaily;
+    let usedWeeklyCycle = usedWeekly;
+    let usedFortnightCycle = usedFortnight;
 
     for (let evIdx = 0; evIdx < effectiveSim.summary.scheduledEvents.length; evIdx++) {
       const ev = effectiveSim.summary.scheduledEvents[evIdx];
@@ -561,6 +574,8 @@ export async function planSmartRestStops(
       const driveDeltaThisCycle = Math.max(0, driveElapsedAtStart - prevStopDriveElapsedMin);
       const remainingBeforeBreakHere = Math.max(0, rules.continuousDriveLimitMin - (usedDriveCycle + driveDeltaThisCycle));
       const driveBeforeHereDaily = usedDailyCycle + driveDeltaThisCycle;
+      const driveBeforeHereWeekly = usedWeeklyCycle + driveDeltaThisCycle;
+      const driveBeforeHereFortnight = usedFortnightCycle + driveDeltaThisCycle;
 
       const builtCandidates: SmartRestStopCandidate[] = [];
       const reachabilityById = new Map<string, SmartRestScheduledStop['reachabilityStatus']>();
@@ -588,7 +603,11 @@ export async function planSmartRestStops(
           detour,
           continuousLimitMin: rules.continuousDriveLimitMin,
           dailyLimitMin: rules.dailyDriveRegularMin,
+          weeklyLimitMin: rules.weeklyDriveLimitMin,
+          fortnightlyLimitMin: rules.fortnightlyDriveLimitMin,
           effectiveDriveBeforeStopMin: driveBeforeHereDaily,
+          effectiveWeeklyDriveBeforeStopMin: driveBeforeHereWeekly,
+          effectiveFortnightlyDriveBeforeStopMin: driveBeforeHereFortnight,
           remainingAtAnchorBeforeBreakMin: remainingBeforeBreakHere,
         });
         // If user delayed stop start beyond limit, inbound detour cannot restore legality.
@@ -709,11 +728,18 @@ export async function planSmartRestStops(
 
       prevStopDriveElapsedMin = driveElapsedAtStart;
       usedDriveCycle = 0;
-      if (isLongRest) {
+      const isWeeklyRest = ev.kind === 'WEEKLY_REST_45H' || ev.kind === 'WEEKLY_REST_REDUCED_24H';
+      if (isWeeklyRest) {
         usedDailyCycle = 0;
+        usedWeeklyCycle = 0;
+      } else if (isLongRest) {
+        usedDailyCycle = 0;
+        usedWeeklyCycle = driveBeforeHereWeekly;
       } else {
         usedDailyCycle = driveBeforeHereDaily;
+        usedWeeklyCycle = driveBeforeHereWeekly;
       }
+      usedFortnightCycle = driveBeforeHereFortnight;
     }
 
     scheduledStops = currentStops;
@@ -784,7 +810,18 @@ export async function planSmartRestStops(
     }
   }
 
-  const econWarnings: string[] = ['PARKING_FEE_UNKNOWN_NOT_ASSUMED_ZERO'];
+  const parkingFeeKnown =
+    scheduledStops.length === 0
+      ? 0
+      : request.parkingFeeKnownTry !== undefined && request.parkingFeeKnownTry !== null
+        ? roundMoney(request.parkingFeeKnownTry)
+        : null;
+  const parkingFeeStatus: SmartRestEconomics['parkingFeeStatus'] =
+    parkingFeeKnown !== null ? 'KNOWN' : 'UNKNOWN_NOT_ASSUMED_ZERO';
+  const econWarnings: string[] =
+    parkingFeeStatus === 'UNKNOWN_NOT_ASSUMED_ZERO'
+      ? ['PARKING_FEE_UNKNOWN_NOT_ASSUMED_ZERO']
+      : [];
   const detourMeasurementStatus: SmartRestEconomics['detourMeasurementStatus'] =
     scheduledStops.length === 0
       ? 'NOT_APPLICABLE'
@@ -831,10 +868,11 @@ export async function planSmartRestStops(
     incrementalDetourFuelTry,
     incrementalBreakRestTimeCostTry,
     incrementalDetourTimeCostTry,
+    scheduledStops.length > 0 ? parkingFeeKnown : null,
   ].filter((x): x is number => x !== null);
   const totalKnownIncrementalTry = knownParts.length > 0 ? roundMoney(knownParts.reduce((a, b) => a + b, 0)) : null;
 
-  // NEVER promote partial CPIE or partial/unavailable detours into a complete total!
+  // NEVER promote partial CPIE, partial/unavailable detours, OR unknown parking fees into a complete total!
   const hasBaseFull =
     request.baseCpieScope === 'FULL'
     && request.baseDrivingCpieTry !== null
@@ -844,7 +882,8 @@ export async function planSmartRestStops(
     || (detourMeasurementStatus === 'COMPLETE'
       && incrementalDetourFuelTry !== null
       && incrementalBreakRestTimeCostTry !== null
-      && incrementalDetourTimeCostTry !== null);
+      && incrementalDetourTimeCostTry !== null
+      && parkingFeeStatus === 'KNOWN');
 
   let adjustedCpieScope: SmartRestEconomics['adjustedCpieScope'] = 'UNAVAILABLE';
   let adjustedCpieTotalTry: number | null = null;
@@ -931,7 +970,8 @@ export async function planSmartRestStops(
       incrementalDetourFuelTry,
       incrementalBreakRestTimeCostTry,
       incrementalDetourTimeCostTry,
-      parkingFeeStatus: 'UNKNOWN_NOT_ASSUMED_ZERO',
+      parkingFeeStatus,
+      parkingFeeKnownTry: parkingFeeKnown,
       knownSubtotalTry,
       totalKnownIncrementalTry,
       adjustedCpieScope,

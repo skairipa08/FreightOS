@@ -50,6 +50,7 @@ export function SmartRestPanel({
   avoidTolls = false,
   avoidFerry = false,
   onRestStopsChange,
+  onPlanChange,
   onRegimeChange,
   onHistoryKnownChange,
   onDailyUsedChange,
@@ -70,6 +71,7 @@ export function SmartRestPanel({
   avoidTolls?: boolean;
   avoidFerry?: boolean;
   onRestStopsChange?: (waypoints: FreightOSMapWaypoint[]) => void;
+  onPlanChange?: (plan: SmartRestPlanResponse | null) => void;
   onRegimeChange?: (regime: DriverRuleRegime) => void;
   onHistoryKnownChange?: (known: boolean) => void;
   onDailyUsedChange?: (minutes: number) => void;
@@ -239,6 +241,7 @@ export function SmartRestPanel({
   }, [runPlan]);
 
   useEffect(() => {
+    if (onPlanChange) onPlanChange(plan);
     if (!onRestStopsChange) return;
     if (!plan) {
       onRestStopsChange([]);
@@ -271,7 +274,7 @@ export function SmartRestPanel({
       }
     }
     onRestStopsChange(markers);
-  }, [plan, onRestStopsChange]);
+  }, [plan, onRestStopsChange, onPlanChange]);
 
   const applyManualOverride = (eventId: string, patch: Partial<SmartRestManualOverride>) => {
     setManualOverrides(prev => {
