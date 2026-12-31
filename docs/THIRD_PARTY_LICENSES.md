@@ -1,5 +1,7 @@
 # Third-party inventory
 
+2026-12-31 · `LEGACY-CLOSURE-01`: Updated scoped overrides to `archiver-utils@5.0.2>glob@15.0.14` (BlueOak-1.0.0) and `glob@15.0.14>minimatch@11.0.26` (BlueOak-1.0.0) to resolve `GHSA-w4g8-mp59-hhc3` (CWE-863, low, published 2026-12-31T00:30Z). Scoped exact-version `minimumReleaseAgeExclude` in `pnpm-workspace.yaml` pins `glob@15.0.14`, `minimatch@11.0.26`, and already-locked `@isaacs/nonrecursive-glob-match@1.1.14` until 7-day maturity (`2027-01-01T21:53Z` / `2027-01-04T22:06Z`).
+
 2026-12-29 · pnpm 10.34.10 (MIT) is the pinned workspace, CI and container build tool. No runtime package change. The vendored modern-screenshot helper under .agents has a local CSS URL replacement patch.
 
 ## [SEC-01](security/SEC01.md) · 2026-12-21

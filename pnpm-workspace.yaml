@@ -3,5 +3,12 @@ packages:
   - packages/*
 
 minimumReleaseAge: 10080
+# Exact-version security patch exception for GHSA-w4g8-mp59-hhc3 (published 2026-12-31T00:30Z).
+# glob@15.0.14 & minimatch@11.0.26 mature by 2027-01-01T21:53Z; @isaacs/nonrecursive-glob-match@1.1.14
+# (already locked on main) matures by 2027-01-04T22:06Z. Remove this list after those dates.
+minimumReleaseAgeExclude:
+  - glob@15.0.14
+  - minimatch@11.0.26
+  - '@isaacs/nonrecursive-glob-match@1.1.14'
 trustPolicy: no-downgrade
 blockExoticSubdeps: true

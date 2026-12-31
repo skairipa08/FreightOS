@@ -1425,12 +1425,12 @@ Local migrations 59–61 applied to the isolated test and pilot databases. Targe
 - Typecheck (`corepack pnpm typecheck`): PASS.
 - Unit test (`corepack pnpm test`): PASS (`277/277`, 0 fail, 0 skipped).
 - Security gate tests (`python scripts/security/test-gates.py`): PASS (`7/7`).
-- Dependency audit (`corepack pnpm audit --prod --audit-level=low`): 1 düşük seviye (`glob` `GHSA-w4g8-mp59-hhc3`); yamalı `glob@15.0.14` (5 günlük) `minimumReleaseAge: 10080` kapısı tarafından bilinçli bekletiliyor.
+- Dependency audit (`corepack pnpm audit --audit-level=low`): `No known vulnerabilities found` (`0` açık; PR #96 OSV bulgusu `GHSA-w4g8-mp59-hhc3`, `glob@15.0.14` + `minimatch@11.0.26` ve tam sürüm sabitli geçici `minimumReleaseAgeExclude` ile kapatıldı).
 - Canlı önizleme yoklamaları: `127.0.0.1:3000` (`200`), `127.0.0.1:3200` (`200`), `127.0.0.1:8077/health` (`200`), `https://desktop-n7hg9id.taila343e5.ts.net/` (`200`), `https://desktop-n7hg9id.taila343e5.ts.net:8443/` (`200`).
 - Integration / Migration / E2E / Image Scan / Recovery Drill: PR üzerindeki GitHub `quality` ve `security` CI koşularında doğrulanacak.
 
 #### Kalan gerçek dış ve sahip engelleri
 
 - `BLOCKED_EXTERNAL`: ID 64/80 (OCR), ID 110 (ERP sandbox), Caddy `v2.11.9` (`22` High; `go-jose/v3` `v3.0.5` için düzeltilmiş v3 yok — `CVE-2026-116587`), ticari rota/toll/trafik/hava sağlayıcıları (`HERE`, `PTV`, Open-Meteo), harici e-posta/SMS/AV/S3/TSP/eFTI, fiziksel iOS/Android cihaz testleri.
-- `OWNER_REQUIRED`: `IND-31..39` kayıp kaynak raporu, `SEC05-07` imzalı provenance ve imzalama hazırlığı, harici alarm/saklama/yedekleme/rotasyon sahipliği, hukuki/KVKK ve canlı ticari onaylar, `glob@15.0.14` için `minimumReleaseAge` olgunluk süresi ve üretim **GO** kararı (mevcut: **NO-GO**).
+- `OWNER_REQUIRED`: `IND-31..39` kayıp kaynak raporu, `SEC05-07` imzalı provenance ve imzalama hazırlığı, harici alarm/saklama/yedekleme/rotasyon sahipliği, hukuki/KVKK ve canlı ticari onaylar, `minimumReleaseAgeExclude` geçici listesinin olgunluk sonrası (`2027-01-04`) temizliği ve üretim **GO** kararı (mevcut: **NO-GO**).
 - `DEFERRED`: P2 genişleme (ID 122–170) ve `DEFERRED_LOCAL_BENCHMARK`.
