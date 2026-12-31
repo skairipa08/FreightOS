@@ -16,6 +16,10 @@ if [ "$1" = migrate ]; then
     ./apps/api/node_modules/.bin/prisma db execute --stdin --schema apps/api/prisma/schema.prisma
   exit $?
 fi
+if [ "${LIVE_DATA_PRODUCTION_GATE:-false}" != "false" ]; then
+  echo 'NO-GO: LIVE_DATA_PRODUCTION_GATE must remain false' >&2
+  exit 1
+fi
 SECURITY_MFA_KEY="$(cat /run/secrets/mfa)"
 export SECURITY_MFA_KEY
 test "${#SECURITY_MFA_KEY}" = 64

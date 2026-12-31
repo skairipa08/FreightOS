@@ -2,6 +2,10 @@
 
 ## Güncel çalışma durumu
 
+2026-12-31T15:20:00+03:00 · Antigravity · ZARVEKT-INFRA-CONSOLIDATION-01 · D:/FreightOS-Worktrees/zarvekt-infra-consolidation · feat/zarvekt-infra-consolidation (from 7add5ed). Audited PR #99 (5fe9ddd → 7add5ed) + local fe469b9 + main f51337b (FUEL-INTELLIGENCE-01 preserved). Enforced unique required FOS_INGRESS_PREFIX (/24: demo 172.30.251, staging 172.30.252, production 172.30.253, recovery-drill 172.30.250). Hardened compose.production.yaml + start-service.sh to fail closed NO-GO even without compose.no-go.yaml. Fixed tests/e2e/trust.spec.ts (/api/public-status 503). Production NO-GO, LIVE_DATA_PRODUCTION_GATE=false, TR-ONLY-01, ZARVEKT.
+
+## Previous sprint
+
 2026-12-31T15:05:00+03:00 · Antigravity · ZARVEKT-INFRA-CLOSURE · D:/FreightOS-Worktrees/zarvekt-edge · feat/zarvekt-public-edge (PR #99). Reconciled local fe469b9 + draft PR #99 (5fe9ddd) onto latest main f51337b (FUEL-INTELLIGENCE-01 preserved). Removed conflicting Caddyfile.zarvekt / .env.zarvekt.example / duplicate doc. Corrected branch-protection finding: repository ruleset 30139330 is active. Added per-page canonical URLs, private noindex layouts + proxy X-Robots-Tag, sanitized /api/public-status and /status.json, and cloudflare-dns-zarvekt.bind. Vulnerable Caddy v2.11.9 stays blocked from production release gate. Production NO-GO, LIVE_DATA_PRODUCTION_GATE=false, TR-ONLY-01, ZARVEKT.
 
 ## Previous sprint

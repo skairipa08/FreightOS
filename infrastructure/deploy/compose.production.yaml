@@ -11,17 +11,18 @@ services:
   caddy:
     <<: *locked
     user: "1000:1000"
+    profiles: ["disabled-edge"]
     sysctls:
       net.ipv4.ip_unprivileged_port_start: "80"
     image: caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     restart: unless-stopped
     ports:
-      - "${HTTP_PORT:-80}:80"
-      - "${HTTPS_PORT:-443}:443"
+      - "127.0.0.1:${HTTP_PORT:-80}:80"
+      - "127.0.0.1:${HTTPS_PORT:-443}:443"
     environment:
       APP_DOMAIN: ${APP_DOMAIN:?APP_DOMAIN zorunludur}
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./Caddyfile.closed:/etc/caddy/Caddyfile:ro
       - ${CADDY_STATE_DIR:?Provide private uid 1000 state}/data:/data
       - ${CADDY_STATE_DIR}/config:/config
     healthcheck:
@@ -38,7 +39,7 @@ services:
       edge: {}
       frontend: {}
       identity:
-        ipv4_address: ${FOS_INGRESS_PREFIX:-172.30.253}.254
+        ipv4_address: ${FOS_INGRESS_PREFIX:?Set a unique per-environment /24 prefix (e.g. 172.30.251, 172.30.252, 172.30.253)}.254
     mem_limit: 256m
     cpus: 0.50
 
@@ -104,6 +105,7 @@ services:
     restart: "no"
     environment:
       NODE_ENV: production
+      LIVE_DATA_PRODUCTION_GATE: "false"
       POSTGRES_DB: ${POSTGRES_DB:-freightos}
     user: "1000:1000"
     secrets: [migrator]
@@ -131,7 +133,7 @@ services:
       NODE_ENV: production
       API_HOST: 0.0.0.0
       API_PORT: "3001"
-      TRUSTED_INGRESS_IP: ${FOS_INGRESS_PREFIX:-172.30.253}.254
+      TRUSTED_INGRESS_IP: ${FOS_INGRESS_PREFIX:?Set a unique per-environment /24 prefix (e.g. 172.30.251, 172.30.252, 172.30.253)}.254
       POSTGRES_DB: ${POSTGRES_DB:-freightos}
       WEB_ORIGINS: https://${APP_DOMAIN}
       ADMIN_FINANCE_READ_USER_IDS: ${ADMIN_FINANCE_READ_USER_IDS:-}
@@ -154,7 +156,8 @@ services:
       CLAMD_TIMEOUT_MS: "15000"
       DOCUMENTS_ALLOW_UNSCANNED_RELEASE: "false"
       DOCUMENTS_STRICT_MANDATORY_TRIP_CHECK: "true"
-      PILOT_OPERATIONAL_DOCUMENTS_ENABLED: ${PILOT_OPERATIONAL_DOCUMENTS_ENABLED:-false}
+      LIVE_DATA_PRODUCTION_GATE: "false"
+      PILOT_OPERATIONAL_DOCUMENTS_ENABLED: "false"
       ROUTING_ALLOW_FIXTURE: "false"
       WEATHER_ALLOW_FIXTURE: "false"
       OCR_ALLOW_FIXTURE: "false"
@@ -211,6 +214,7 @@ services:
     restart: unless-stopped
     environment:
       NODE_ENV: production
+      LIVE_DATA_PRODUCTION_GATE: "false"
     depends_on:
       api:
         condition: service_healthy
@@ -258,7 +262,7 @@ networks:
     internal: true
     ipam:
       config:
-        - subnet: ${FOS_INGRESS_PREFIX:-172.30.253}.0/24
+        - subnet: ${FOS_INGRESS_PREFIX:?Set a unique per-environment /24 prefix (e.g. 172.30.251, 172.30.252, 172.30.253)}.0/24
   edge:
   egress:
   signature-egress:

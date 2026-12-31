@@ -1,5 +1,9 @@
 # Yol haritası
 
+## [ZARVEKT-INFRA-CONSOLIDATION-01](ZARVEKT_EDGE.md) · 2026-12-31
+
+Tek kanonik Caddy/Compose mimarisi, benzersiz `/24` alt ağ izolasyonu, yanlış Compose çağrısında dahi fail-closed `NO-GO` koruması ve `trust.spec.ts` E2E düzeltmesi tamamlandı. Açık engeller: kurucu onaylı DNS/Cloudflare geçişi, kurumsal e-posta doğrulaması, barındırma seçimi ve Caddy `v2.11.9` HIGH CVE'leri (`image-dispositions.json`, bitiş `2027-01-15`).
+
 ## [ZARVEKT-INFRA-CLOSURE](ZARVEKT_EDGE.md) · 2026-12-31
 
 Sonraki adımlar kurucu onaylı GoDaddy/Cloudflare bölge aktarımı, DNSSEC, kurumsal e-posta (Zoho/Exchange + Resend) teslimat testi, barındırma seçimi ve savunmasız Caddy `v2.11.9` imajındaki HIGH CVE'lerin üst akış yamasıyla kapatılmasıdır.

@@ -1,5 +1,9 @@
 # FreightOS project status
 
+## [ZARVEKT-INFRA-CONSOLIDATION-01](ZARVEKT_EDGE.md) · 2026-12-31 (Alt Ağ İzolasyonu, Fail-Closed NO-GO ve E2E Düzeltmesi)
+
+NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). İzole `D:/FreightOS-Worktrees/zarvekt-infra-consolidation` (`feat/zarvekt-infra-consolidation`) ağacında `7add5ed` (`PR #99` + `fe469b9` + `origin/main` `f51337b` `FUEL-INTELLIGENCE-01`) üzerine tamamlandı. `FOS_INGRESS_PREFIX` benzersiz `/24` değerleriyle zorunlu hâle getirildi (`demo: 172.30.251`, `staging: 172.30.252`, `production: 172.30.253`, `recovery-drill: 172.30.250`), `compose.production.yaml` + `start-service.sh` yanlış çağrıda dahi fail-closed `NO-GO` uygulayacak şekilde sertleştirildi ve `52961478157` CI `quality` hatasının `tests/e2e/trust.spec.ts` (`/api/v1/ready` `503` eski beklentisi) olduğu kanıtlanıp düzeltildi. `docker compose config --format json` ile tüm 3 ortam hem `compose.no-go.yaml` ile hem onsuz doğrulandı.
+
 ## [ZARVEKT-INFRA-CLOSURE](ZARVEKT_EDGE.md) · 2026-12-31 (Tekilleştirilmiş Altyapı Hazırlığı)
 
 NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). `fe469b9` ve PR #99 (`5fe9ddd`) güncel `main` (`f51337b`, `FUEL-INTELLIGENCE-01`) üzerine birleştirildi. GitHub repository ruleset `30139330` (`FreightOS main review and CI`) aktiftir; savunmasız Caddy `v2.11.9` imajı (`image-dispositions.json`, bitiş `2027-01-15`) üretim `--release` kapısında engelli tutulur. DNS, e-posta teslimatı ve sağlayıcı kurulumları kurucu kimlik doğrulaması ve bütçe onayı bekliyor.
