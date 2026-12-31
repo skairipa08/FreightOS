@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   financeCurrency,
   geocodeResponseSchema,
@@ -133,6 +133,14 @@ export function RoutingWorkspace({
   const [detailTab, setDetailTab] = useState<'cpie' | 'tolls' | 'legs' | 'return' | 'coverage'>('cpie');
   const [selectedAltId, setSelectedAltId] = useState<string | null>(null);
   const [routeResult, setRouteResult] = useState<RouteCalculateResponse | null>(null);
+  const handleSmartRestPlanChange = useCallback(
+    (plan: SmartRestPlanResponse | null) => {
+      const altId = selectedAltId ?? routeResult?.alternatives[0]?.alternativeId;
+      if (!altId) return;
+      setSmartRestPlanByAlt(prev => (prev[altId] === plan ? prev : { ...prev, [altId]: plan }));
+    },
+    [selectedAltId, routeResult?.alternatives],
+  );
   const [geocodePreview, setGeocodePreview] = useState<GeocodeResponse | null>(null);
   const [returnResult, setReturnResult] = useState<RouteReturnCompareResponse | null>(null);
   const [snapshotNotice, setSnapshotNotice] = useState('');
@@ -1541,13 +1549,7 @@ export function RoutingWorkspace({
                     avoidTolls={avoidTolls}
                     avoidFerry={avoidFerry}
                     onRestStopsChange={setRestWaypoints}
-                    onPlanChange={plan =>
-                      setSmartRestPlanByAlt(prev =>
-                        prev[selectedAlt.alternativeId] === plan
-                          ? prev
-                          : { ...prev, [selectedAlt.alternativeId]: plan },
-                      )
-                    }
+                    onPlanChange={handleSmartRestPlanChange}
                     onRegimeChange={setDriverRegime}
                     onHistoryKnownChange={setDriverHistoryKnown}
                     onDailyUsedChange={m => setDriverDailyUsedMin(String(m))}

@@ -242,6 +242,9 @@ export function SmartRestPanel({
 
   useEffect(() => {
     if (onPlanChange) onPlanChange(plan);
+  }, [plan, onPlanChange]);
+
+  useEffect(() => {
     if (!onRestStopsChange) return;
     if (!plan) {
       onRestStopsChange([]);
@@ -274,7 +277,7 @@ export function SmartRestPanel({
       }
     }
     onRestStopsChange(markers);
-  }, [plan, onRestStopsChange, onPlanChange]);
+  }, [plan, onRestStopsChange]);
 
   const applyManualOverride = (eventId: string, patch: Partial<SmartRestManualOverride>) => {
     setManualOverrides(prev => {

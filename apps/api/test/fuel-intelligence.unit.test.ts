@@ -318,3 +318,108 @@ test('FUEL-INTELLIGENCE-01 audit closure: unverified toll-free, missing parking,
   assert.equal(syn.costs.verifiedTotalCostTry, null);
   assert.equal(syn.tags.includes('LOWEST_ECONOMIC_COST'), false);
 });
+
+test('FUEL-INTELLIGENCE-01 Codex review: approach fuel balance, no distant rest zeroing, no rejected detour fallback', async () => {
+  // 1. All candidates exceed maxDetourKm (20 km > 15 km) -> MUST NOT fall back to a rejected station!
+  const rejected = await planFuelStops(
+    fuelPlanRequestSchema.parse({
+      departureAtUtc: '2026-12-31T08:00:00Z',
+      legs: [{ legId: 'l1', countryCode: 'TR', distanceKm: 440, drivingMinutes: 300, geometry: IST_TO_ANKARA_GEOM }],
+      consumption: { baseLPer100Km: 30 },
+      tank: { tankCapacityLitres: 500, currentFuelLitres: 120, reserveFuelLitres: 60 },
+      maxDetourKm: 15,
+      measureRoadDetours: true,
+    }),
+    {
+      measureDetours: async ({ candidates }) => ({
+        gatewayStatus: 'USED',
+        detours: Object.fromEntries(
+          candidates.map(c => [c.facilityId, { detourKm: 20, detourMinutes: 25, approachKm: 10, approachMinutes: 12, source: 'VALHALLA_ROAD' as const }]),
+        ),
+      }),
+    },
+  );
+  assert.equal(rejected.stops.length, 0);
+  assert.ok(rejected.warnings.includes('NO_STATION_WITHIN_MAX_DETOUR_KM'));
+
+  // 2. Approach distance (20 km = 6 L at 30 L/100km) MUST be deducted from arrival fuel balance!
+  const approachDrop = await planFuelStops(
+    fuelPlanRequestSchema.parse({
+      departureAtUtc: '2026-12-31T08:00:00Z',
+      legs: [{ legId: 'l2', countryCode: 'TR', distanceKm: 440, drivingMinutes: 300, geometry: IST_TO_ANKARA_GEOM }],
+      consumption: { baseLPer100Km: 30 },
+      tank: { tankCapacityLitres: 500, currentFuelLitres: 110, reserveFuelLitres: 80 },
+      maxDetourKm: 25,
+      measureRoadDetours: true,
+    }),
+    {
+      measureDetours: async ({ candidates }) => ({
+        gatewayStatus: 'USED',
+        detours: Object.fromEntries(
+          candidates.map(c => [c.facilityId, { detourKm: 24, detourMinutes: 30, approachKm: 20, approachMinutes: 24, source: 'VALHALLA_ROAD' as const }]),
+        ),
+      }),
+    },
+  );
+  assert.ok(approachDrop.stops.length >= 1);
+  const s0 = approachDrop.stops[0];
+  const expectedArrivalFuel = Math.round((110 - (s0.routeKmAtStop + 20) * 0.3) * 10) / 10;
+  assert.equal(s0.fuelBeforeArrivalLitres, expectedArrivalFuel);
+  assert.equal(s0.reachableWithReserve, expectedArrivalFuel >= 80 - 0.05);
+
+  // Also test an unreachable stop when 20 km approach pushes fuel strictly below reserve
+  const strictFail = await planFuelStops(
+    fuelPlanRequestSchema.parse({
+      departureAtUtc: '2026-12-31T08:00:00Z',
+      legs: [{ legId: 'l2b', countryCode: 'TR', distanceKm: 440, drivingMinutes: 300, geometry: IST_TO_ANKARA_GEOM }],
+      consumption: { baseLPer100Km: 30 },
+      tank: { tankCapacityLitres: 500, currentFuelLitres: 100, reserveFuelLitres: 80 },
+      maxDetourKm: 25,
+      measureRoadDetours: true,
+    }),
+    {
+      measureDetours: async ({ candidates }) => ({
+        gatewayStatus: 'USED',
+        detours: Object.fromEntries(
+          candidates.map(c => [c.facilityId, { detourKm: 24, detourMinutes: 30, approachKm: 20, approachMinutes: 24, source: 'VALHALLA_ROAD' as const }]),
+        ),
+      }),
+    },
+  );
+  assert.ok(strictFail.stops.length >= 1);
+  assert.equal(strictFail.stops[0].reachableWithReserve, false);
+  assert.ok(strictFail.stops[0].warnings.includes('ARRIVES_BELOW_RESERVE_FUEL'));
+
+  // 3. Distant rest stop (several km away) MUST NOT zero marginal detour or toll cost!
+  const noZero = await planFuelStops(
+    fuelPlanRequestSchema.parse({
+      departureAtUtc: '2026-12-31T08:00:00Z',
+      legs: [{ legId: 'l3', countryCode: 'TR', distanceKm: 440, drivingMinutes: 300, geometry: IST_TO_ANKARA_GEOM }],
+      consumption: { baseLPer100Km: 30 },
+      tank: { tankCapacityLitres: 600, currentFuelLitres: 120, reserveFuelLitres: 60 },
+      baselinePriceTryPerLitre: '46.00',
+      driverCostPerHourTry: 300,
+      vehicleOperatingCostPerKmTry: 12,
+      priceObservations: [
+        { provincePlateCode: 14, priceTryPerLitre: '42.00', sourceKind: 'EPDK_PROVINCE_MEDIAN', sourceLabel: 'Test', observedAtIso: '2026-12-31T07:00:00Z' },
+        { provincePlateCode: 41, priceTryPerLitre: '42.00', sourceKind: 'EPDK_PROVINCE_MEDIAN', sourceLabel: 'Test', observedAtIso: '2026-12-31T07:00:00Z' },
+      ],
+      restStops: [{ eventId: 'distant-brk', routeKmAtStop: 100, lat: 40.70, lng: 30.10, durationMinutes: 45 }],
+      measureRoadDetours: true,
+    }),
+    {
+      measureDetours: async ({ candidates }) => ({
+        gatewayStatus: 'USED',
+        detours: Object.fromEntries(
+          candidates.map(c => [c.facilityId, { detourKm: 5, detourMinutes: 8, approachKm: 2.5, approachMinutes: 4, source: 'VALHALLA_ROAD' as const }]),
+        ),
+      }),
+    },
+  );
+  assert.ok(noZero.stops.length >= 1);
+  for (const s of noZero.stops) {
+    assert.equal(s.combinedWithRestEventId, null);
+    assert.equal(s.detourTollCostTry, null);
+    assert.notEqual(s.netSavingStatus, 'VERIFIED_SAVING');
+  }
+});

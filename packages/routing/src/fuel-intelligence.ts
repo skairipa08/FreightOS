@@ -458,7 +458,7 @@ export async function planFuelStops(
         break;
       }
 
-      // Score candidates before detour measurement: prefer combined rest stops, DIESEL explicit, fresh cheaper price, proximity
+      // Score candidates before detour measurement: prefer strictly co-located rest stops, DIESEL explicit, fresh cheaper price, proximity
       const scoredPre = windowCandidates.map(cand => {
         const priceInfo = resolvePriceForStation(
           cand.station,
@@ -466,11 +466,11 @@ export async function planFuelStops(
           request.departureAtUtc,
           request.maxPriceAgeDays,
         );
+        // Require verified co-location (exact facilityId match OR same parcel <= ~0.0008 deg ~80m)
         const matchedRest = request.restStops.find(
           r =>
-            Math.abs(r.routeKmAtStop - cand.routeKm) <= 15
-            && Math.abs(r.lat - cand.station.lat) <= 0.08
-            && Math.abs(r.lng - cand.station.lng) <= 0.08,
+            (r.facilityId && r.facilityId === cand.station.stationId)
+            || (Math.abs(r.lat - cand.station.lat) <= 0.0008 && Math.abs(r.lng - cand.station.lng) <= 0.0008),
         ) ?? null;
 
         let rank = 0;
@@ -513,12 +513,16 @@ export async function planFuelStops(
         else if (detourGatewayStatus !== 'USED') detourGatewayStatus = 'UNAVAILABLE';
       }
 
-      // Select best feasible candidate respecting maxDetourKm when road detour is known
-      const chosen =
-        shortlist.find(s => {
-          const d = detourMap[s.cand.station.stationId];
-          return !d || d.source !== 'VALHALLA_ROAD' || d.detourKm === null || d.detourKm <= request.maxDetourKm;
-        }) ?? shortlist[0];
+      // Select best feasible candidate strictly respecting maxDetourKm — never fall back to a rejected station!
+      const feasibleShortlist = shortlist.filter(s => {
+        const d = detourMap[s.cand.station.stationId];
+        return !d || d.source !== 'VALHALLA_ROAD' || d.detourKm === null || d.detourKm <= request.maxDetourKm;
+      });
+      if (feasibleShortlist.length === 0) {
+        warnings.add('NO_STATION_WITHIN_MAX_DETOUR_KM');
+        break;
+      }
+      const chosen = feasibleShortlist[0];
 
       const stopDetour: SmartRestFacilityDetour = detourMap[chosen.cand.station.stationId] ?? {
         detourKm: null,
@@ -529,13 +533,24 @@ export async function planFuelStops(
         reason: request.measureRoadDetours ? 'DETOUR_GATEWAY_UNAVAILABLE' : 'DETOUR_MEASUREMENT_SKIPPED',
       };
 
-      const distToStopKm = Math.max(0, chosen.cand.routeKm - currentKm);
-      const fuelUsedToStop = distToStopKm * effLPerKm;
-      const fuelBeforeArrival = round1(fuelAtCurrentKm - fuelUsedToStop);
-      const reachableWithReserve = fuelBeforeArrival >= reserveFuel - 0.05;
+      const hasVerifiedApproach =
+        stopDetour.source === 'VALHALLA_ROAD'
+        && stopDetour.approachKm !== null
+        && stopDetour.approachKm !== undefined;
+      const inboundApproachKm = hasVerifiedApproach ? stopDetour.approachKm! : 0;
+      const outboundDetourKm =
+        stopDetour.source === 'VALHALLA_ROAD' && stopDetour.detourKm !== null
+          ? Math.max(0, stopDetour.detourKm - inboundApproachKm)
+          : 0;
 
-      // Determine fill quantity: top up enough to finish trip with reserve (bounded by tank capacity)
-      const remainingAfterStopKm = Math.max(0, totalRouteKm - chosen.cand.routeKm);
+      const distToStopKm = Math.max(0, chosen.cand.routeKm - currentKm);
+      const fuelUsedToStop = (distToStopKm + inboundApproachKm) * effLPerKm;
+      const fuelBeforeArrival = round1(fuelAtCurrentKm - fuelUsedToStop);
+      // Reachability is ONLY verified when actual road approach distance is known and keeps fuel >= reserve!
+      const reachableWithReserve = hasVerifiedApproach && fuelBeforeArrival >= reserveFuel - 0.05;
+
+      // Determine fill quantity: top up enough to finish trip (+ known outbound detour) with reserve (bounded by tank capacity)
+      const remainingAfterStopKm = Math.max(0, totalRouteKm - chosen.cand.routeKm) + outboundDetourKm;
       const minRequiredAtStop = Math.min(tankCap, remainingAfterStopKm * effLPerKm + reserveFuel);
       const desiredFill = mustStopBeforeDest
         ? Math.max(0, Math.min(tankCap - Math.max(0, fuelBeforeArrival), Math.max(tankCap * 0.85 - Math.max(0, fuelBeforeArrival), minRequiredAtStop - Math.max(0, fuelBeforeArrival))))
@@ -563,24 +578,33 @@ export async function planFuelStops(
       if (stopDetour.source !== 'VALHALLA_ROAD') {
         stopWarnings.push('ROAD_DETOUR_DISTANCE_UNAVAILABLE');
       }
-      if (!reachableWithReserve) {
+      if (!hasVerifiedApproach) {
+        stopWarnings.push('APPROACH_DISTANCE_UNAVAILABLE_REACHABILITY_UNVERIFIED');
+      } else if (!reachableWithReserve) {
         stopWarnings.push('ARRIVES_BELOW_RESERVE_FUEL');
       }
 
       const combinedRestId = chosen.matchedRest?.eventId ?? null;
+      const verifiedZeroCombinedDetour =
+        combinedRestId !== null
+        && stopDetour.source === 'VALHALLA_ROAD'
+        && stopDetour.detourKm === 0
+        && stopDetour.detourMinutes === 0;
       if (combinedRestId) {
-        stopWarnings.push('COMBINED_WITH_REST_STOP_NO_DOUBLE_DETOUR');
+        stopWarnings.push(
+          verifiedZeroCombinedDetour
+            ? 'COMBINED_WITH_VERIFIED_COLOCATED_REST_STOP'
+            : 'COLOCATED_REST_STOP_DETOUR_NOT_ZEROED_WITHOUT_VERIFICATION',
+        );
       }
 
-      // Effective marginal detour for cost comparison (0 when co-located with already-routed rest stop)
-      const effectiveDetourKm = combinedRestId
-        ? 0
-        : stopDetour.source === 'VALHALLA_ROAD'
+      // Never zero unmeasured or non-zero detour distance/time/toll based only on proximity!
+      const effectiveDetourKm =
+        stopDetour.source === 'VALHALLA_ROAD'
           ? stopDetour.detourKm
           : null;
-      const effectiveDetourMin = combinedRestId
-        ? 0
-        : stopDetour.source === 'VALHALLA_ROAD'
+      const effectiveDetourMin =
+        stopDetour.source === 'VALHALLA_ROAD'
           ? stopDetour.detourMinutes
           : null;
 
@@ -684,7 +708,8 @@ export async function planFuelStops(
 
       totalFillLitres = round1(totalFillLitres + fillLitres);
       currentKm = chosen.cand.routeKm;
-      fuelAtCurrentKm = fuelAfterDeparture;
+      // Deduct known outbound detour fuel on departure so subsequent stops/final arrival reflect true road distance
+      fuelAtCurrentKm = fuelAfterDeparture - outboundDetourKm * effLPerKm;
       stopLoopCount += 1;
 
       if (!mustStopBeforeDest) break;
