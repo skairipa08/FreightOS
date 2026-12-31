@@ -327,6 +327,16 @@ export function DriverPortalClient({ token }: { token: string }) {
               </label>
             </section>
 
+            <section className="dp-card" data-testid="driver-rest-compliance-card">
+              <h2>Mola ve Dinlenme Bilgisi (TR KTY Md. 98)</h2>
+              <p style={{ margin: '6px 0', fontSize: 13 }}>
+                Bu sefer için sunucuda doğrulanmış bir mola planı atanmamıştır. Sürücü takograf geçmişi doğrulanmadan yasal uyum garantisi verilmez.
+              </p>
+              <p style={{ margin: 0, fontSize: 12, opacity: 0.85 }}>
+                Canlı tır parkı doluluğu Türkiye genelinde <strong>UNAVAILABLE</strong> (yalnızca statik OSM envanteri mevcuttur).
+              </p>
+            </section>
+
             {statusMessage && (
               <div className="dp-card" role="status">{statusMessage}</div>
             )}

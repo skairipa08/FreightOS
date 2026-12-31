@@ -107,6 +107,7 @@ export * from './catalog';
 export * from './marketplace';
 export * from './matching';
 export * from './routing';
+export * from './smart-rest';
 export * from './documents';
 export * from './pilot';
 export * from './billing';

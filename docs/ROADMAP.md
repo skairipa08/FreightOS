@@ -1,5 +1,9 @@
 # Yol haritası
 
+## [SMART-REST-01](CHANGELOG.md) · 2026-12-31
+
+Türkiye genelinde (`TR-ONLY-01`) gerçek OSM tır parkı/dinlenme kataloğu (`895` tesis, `71` il, `ODbL-1.0`), `TR_KTY_M98` sürüş/dinlenme kuralları, Valhalla 3.9.3 gerçek yol sapma ölçümü, CPIE ek maliyet entegrasyonu ve harita/yönlendirme/filo/sürücü/planlama/sefer/sürücü portalı akışları tamamlandı. Canlı park doluluğu ve rezervasyon Türkiye'de açık ulusal API bulunmadığından `UNAVAILABLE` olarak korunur; müşteri markası **ZARVEKT**, üretim kapısı **NO-GO**.
+
 ## [LEGACY-CLOSURE-01](CHANGELOG.md) · 2026-12-31
 
 Tarihsel teknik borç ve belge mutabakatı `main` (`e5cfea5`) üzerinde tamamlandı. Kapsam **yalnızca Türkiye (`TR-ONLY-01`)**, müşteri markası **ZARVEKT**, üretim kapısı **NO-GO**. Yeni genişleme özellikleri (akıllı mola planlama, gelişmiş rota ekonomisi, yakıt zekâsı, yeni ERP entegrasyonları) başlatılmadı. Gerçek dış engeller (`ID 64/80/110`, Caddy `v2.11.9` / `go-jose/v3` `v3.0.5`, ticari sağlayıcılar, fiziksel cihazlar, `IND-31..39`, `SEC05-07` provenance) ve P2 ertelenen kapsam ayrı tutularak korunur.

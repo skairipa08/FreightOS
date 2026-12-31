@@ -27,6 +27,31 @@ export interface DriverRuleConstants {
 }
 
 export function getDriverRuleset(regime: DriverRuleRegime, effectiveDate = '2026-12-11'): DriverRuleConstants {
+  // Türkiye domestic road freight (>3.5t): Karayolları Trafik Yönetmeliği Md. 98
+  // Conservative domestic ceiling: 9h daily (no 10h extension), 4.5h continuous / 45m break
+  // (split min 15m blocks), 11h daily rest (9h max 3x/wk), 24h weekly rest after max 6x24h,
+  // 90h fortnightly. International routes must select AETR.
+  if (regime === 'TR_KTY_M98') {
+    return {
+      ruleVersion: `TR_KTY_M98_${effectiveDate}`,
+      continuousDriveLimitMin: 270, // 4h30
+      mandatoryBreakMin: 45,
+      dailyDriveRegularMin: 540, // 9h
+      dailyDriveExtendedMin: 540, // Conservative KTY m.98 domestic ceiling (no 10h extension)
+      maxExtendedDaysPerWeek: 0,
+      weeklyDriveLimitMin: 3240, // 6 x 9h = 54h effective cycle limit under KTY m.98
+      fortnightlyDriveLimitMin: 5400, // 90h across 2 consecutive weeks
+      dailyRestRegularMin: 660, // 11h continuous
+      dailyRestReducedMin: 540, // 9h max 3x/week
+      maxReducedDailyRestsPerPeriod: 3,
+      weeklyRestRegularMin: 1440, // 24h hafta tatili under KTY m.98
+      weeklyRestReducedMin: 1440, // 24h (minimum weekly rest)
+      maxHoursBetweenWeeklyRests: 144, // 6 x 24h periods
+      multiManningCycleRestMin: 540, // 9h
+      multiManningCycleMaxDriveMin: 1080, // Conservative 2 x 9h cycle
+    };
+  }
+
   // Mobility Package I (Regulation (EU) 2020/1054 amending (EC) 561/2006) & UNECE AETR core driving/rest limits
   if (regime === 'AETR') {
     return {
@@ -125,15 +150,16 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
     params.driverState?.fortnightlyDrivingKnown !== undefined
       ? params.driverState.fortnightlyDrivingKnown
       : params.driverState?.fortnightlyDrivingUsedMinutes !== undefined;
-  const weeklyRestCompensationKnown =
-    params.driverState?.weeklyRestCompensationKnown !== undefined
-      ? params.driverState.weeklyRestCompensationKnown
-      : params.driverState?.weeklyRestCompensationOwedMinutes !== undefined
-        ? true
-        : params.driverState?.lastWeeklyRestWasReduced === false;
-
   const regime: DriverRuleRegime = params.driverState?.regime ?? 'EU_561_2006';
   const rules = getDriverRuleset(regime, effectiveDate);
+  const weeklyRestCompensationKnown =
+    regime === 'TR_KTY_M98'
+      ? true
+      : params.driverState?.weeklyRestCompensationKnown !== undefined
+        ? params.driverState.weeklyRestCompensationKnown
+        : params.driverState?.weeklyRestCompensationOwedMinutes !== undefined
+          ? true
+          : params.driverState?.lastWeeklyRestWasReduced === false;
   const historyKnown = params.driverState?.historyKnown ?? false;
   const multiManning = params.driverState?.multiManning ?? false;
 
@@ -159,6 +185,9 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
   }
   if (!fortnightlyDrivingKnown) {
     warnings.push('DRIVER_FORTNIGHTLY_DRIVING_HISTORY_UNKNOWN');
+  }
+  if (regime === 'TR_KTY_M98') {
+    warnings.push('TR_KTY_M98_DOMESTIC_CEILING_9H_DAILY_NO_10H_EXTENSION');
   }
   if (!weeklyRestCompensationKnown) {
     warnings.push('DRIVER_WEEKLY_REST_COMPENSATION_UNKNOWN');
@@ -204,16 +233,20 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
         || fortnightlyDrive >= rules.fortnightlyDriveLimitMin
         || elapsedSinceWeeklyRestMin >= rules.maxHoursBetweenWeeklyRests * 60
       ) {
-        const canReduce = !lastWeeklyWasReduced && weeklyDrive < rules.weeklyDriveLimitMin;
+        const canReduce = regime !== 'TR_KTY_M98' && !lastWeeklyWasReduced && weeklyDrive < rules.weeklyDriveLimitMin;
         const appliedCompMin = !canReduce && owedWeeklyRestCompMin > 0 ? owedWeeklyRestCompMin : 0;
         const weeklyRestDur = canReduce
           ? rules.weeklyRestReducedMin
           : rules.weeklyRestRegularMin + appliedCompMin;
-        const kind = canReduce ? 'WEEKLY_REST_REDUCED_24H' : 'WEEKLY_REST_45H';
+        const kind = regime === 'TR_KTY_M98'
+          ? 'WEEKLY_REST_REDUCED_24H'
+          : canReduce ? 'WEEKLY_REST_REDUCED_24H' : 'WEEKLY_REST_45H';
         const endIso = addMinutesToIso(cursorIso, weeklyRestDur);
         const baseReason =
           weeklyDrive >= rules.weeklyDriveLimitMin
-            ? 'Weekly 56h driving limit reached'
+            ? regime === 'TR_KTY_M98'
+              ? 'KTY Md. 98 6x9h (54h) cycle driving limit reached'
+              : 'Weekly 56h driving limit reached'
             : fortnightlyDrive >= rules.fortnightlyDriveLimitMin
               ? 'Fortnightly 90h driving limit reached'
               : '6x24h (144h) period since previous weekly rest elapsed';
@@ -227,7 +260,12 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
           localTimeZone: tz,
           localStartIso: formatLocalIsoInTimeZone(cursorIso, tz),
           reason: appliedCompMin > 0 ? `${baseReason} (+${appliedCompMin}m reduced weekly rest compensation)` : baseReason,
-          legalReference: regime === 'EU_561_2006' ? 'EC 561/2006 Art. 6 & Art. 8(6) (2020/1054 cabin ban for 45h)' : 'AETR Art. 6 & Art. 8',
+          legalReference:
+            regime === 'TR_KTY_M98'
+              ? 'TR KTY Md. 98 (en az 24s hafta tatili)'
+              : regime === 'EU_561_2006'
+                ? 'EC 561/2006 Art. 6 & Art. 8(6) (2020/1054 cabin ban for 45h)'
+                : 'AETR Art. 6 & Art. 8',
         };
         if (appliedCompMin > 0) {
           owedWeeklyRestCompMin = 0;
@@ -288,7 +326,12 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
           reason: multiManning
             ? 'Multi-manning cycle daily rest required (9h within 30h)'
             : `Daily driving limit (${(effectiveDailyCap / 60).toFixed(0)}h) reached`,
-          legalReference: regime === 'EU_561_2006' ? 'EC 561/2006 Art. 8(2)-(5)' : 'AETR Art. 8',
+          legalReference:
+            regime === 'TR_KTY_M98'
+              ? 'TR KTY Md. 98 (günlük dinlenme)'
+              : regime === 'EU_561_2006'
+                ? 'EC 561/2006 Art. 8(2)-(5)'
+                : 'AETR Art. 8',
         };
         if (dailyDrive > rules.dailyDriveRegularMin) {
           extendedUsedThisWeek += 1;
@@ -321,7 +364,12 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
             localTimeZone: tz,
             localStartIso: formatLocalIsoInTimeZone(cursorIso, tz),
             reason: 'Split break first block (15m) of 4.5h cycle',
-            legalReference: regime === 'EU_561_2006' ? 'EC 561/2006 Art. 7' : 'AETR Art. 7',
+            legalReference:
+              regime === 'TR_KTY_M98'
+                ? 'TR KTY Md. 98 (bölünmüş mola 15+30 dk)'
+                : regime === 'EU_561_2006'
+                  ? 'EC 561/2006 Art. 7'
+                  : 'AETR Art. 7',
           };
           const end30Iso = addMinutesToIso(end15Iso, 30);
           const ev30: ScheduledRestEvent = {
@@ -334,7 +382,12 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
             localTimeZone: tz,
             localStartIso: formatLocalIsoInTimeZone(end15Iso, tz),
             reason: 'Split break second block (30m) completing 45m requirement',
-            legalReference: regime === 'EU_561_2006' ? 'EC 561/2006 Art. 7' : 'AETR Art. 7',
+            legalReference:
+              regime === 'TR_KTY_M98'
+                ? 'TR KTY Md. 98 (bölünmüş mola 30 dk)'
+                : regime === 'EU_561_2006'
+                  ? 'EC 561/2006 Art. 7'
+                  : 'AETR Art. 7',
           };
           segEvents.push(ev15, ev30);
           allEvents.push(ev15, ev30);
@@ -357,7 +410,12 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
           localTimeZone: tz,
           localStartIso: formatLocalIsoInTimeZone(cursorIso, tz),
           reason: '4.5h continuous driving threshold reached',
-          legalReference: regime === 'EU_561_2006' ? 'EC 561/2006 Art. 7' : 'AETR Art. 7',
+          legalReference:
+            regime === 'TR_KTY_M98'
+              ? 'TR KTY Md. 98 (4,5s / 45 dk mola)'
+              : regime === 'EU_561_2006'
+                ? 'EC 561/2006 Art. 7'
+                : 'AETR Art. 7',
         };
         segEvents.push(ev);
         allEvents.push(ev);

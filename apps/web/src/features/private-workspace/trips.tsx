@@ -302,6 +302,20 @@ function TripDocumentsTrustPanel({ trip, context }: { trip: Trip; context: Opera
         <Button className="secondary" type="button" onClick={() => jumpToDocuments('archive')}>
           {d('tabArchive')} ({docsQuery.data?.items.length ?? 0})
         </Button>
+        <Button
+          className="secondary"
+          type="button"
+          data-testid="trip-open-smart-rest"
+          onClick={() =>
+            router.push(
+              context.demo
+                ? '/app/routes'
+                : `/private-workspace?view=routes&organization=${encodeURIComponent(orgId)}`,
+            )
+          }
+        >
+          Akıllı Mola (TR KTY Md. 98)
+        </Button>
       </div>
 
       {cmrQuery.data && cmrQuery.data.length > 0 && (

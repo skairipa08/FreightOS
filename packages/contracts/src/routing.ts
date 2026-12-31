@@ -563,7 +563,7 @@ export const environmentalFuelImpactSchema = z.object({
   provenance: dataProvenanceSchema,
 });
 
-export const driverRuleRegimeSchema = z.enum(['EU_561_2006', 'AETR']);
+export const driverRuleRegimeSchema = z.enum(['TR_KTY_M98', 'EU_561_2006', 'AETR']);
 
 export const driverInitialStateInputSchema = z.strictObject({
   regime: driverRuleRegimeSchema.optional(),

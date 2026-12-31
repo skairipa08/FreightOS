@@ -32,7 +32,10 @@ import { PageHeader } from '@/components/shell/app-shell';
 import type { QuotePrefill } from './finance-calculator';
 import { useOperationsApi } from './operations-api';
 import { OperationResult, type OperationContext } from './operations-ui';
+import type { DriverRuleRegime } from '@freightos/contracts';
+import type { FreightOSMapWaypoint } from '@/components/map/FreightOSMap';
 import { TomtomComparison } from './tomtom-comparison';
+import { SmartRestPanel } from './smart-rest-panel';
 import { RouteMap } from './route-map';
 import { useRoutingCopy } from './routing-copy';
 import { useWorkspaceRequest } from './workspace-request';
@@ -114,9 +117,10 @@ export function RoutingWorkspace({
 
   // Sprint 09.5 Time, Driver & Environment controls
   const [promisedDeliveryAt, setPromisedDeliveryAt] = useState('');
-  const [driverRegime, setDriverRegime] = useState<'EU_561_2006' | 'AETR'>('EU_561_2006');
+  const [driverRegime, setDriverRegime] = useState<DriverRuleRegime>('TR_KTY_M98');
   const [driverHistoryKnown, setDriverHistoryKnown] = useState(false);
   const [driverDailyUsedMin, setDriverDailyUsedMin] = useState('0');
+  const [restWaypoints, setRestWaypoints] = useState<FreightOSMapWaypoint[]>([]);
   const [userBorderWaitMin, setUserBorderWaitMin] = useState('');
   const [enableEnvSensitivity, setEnableEnvSensitivity] = useState(true);
 
@@ -611,10 +615,11 @@ export function RoutingWorkspace({
               <select
                 aria-label={tr('Sürücü hukuki rejimi', 'Driver rule regime', 'Lenkzeit-Regime')}
                 value={driverRegime}
-                onChange={e => setDriverRegime(e.target.value as 'EU_561_2006' | 'AETR')}
+                onChange={e => setDriverRegime(e.target.value as DriverRuleRegime)}
               >
+                <option value="TR_KTY_M98">TR KTY Md. 98 (Yurt içi · 9s/gün)</option>
+                <option value="AETR">UNECE AETR (Uluslararası)</option>
                 <option value="EU_561_2006">EU (EC) 561/2006 + 2020/1054</option>
-                <option value="AETR">UNECE AETR</option>
               </select>
             </FormField>
             <FormField label={tr('Sınır / terminal bekleme (dk)', 'Border / wait (min)', 'Grenzwartezeit (Min)')}>
@@ -935,6 +940,7 @@ export function RoutingWorkspace({
               dataSourceKind={routeResult.dataSourceKind}
               demo={demo}
               providerUnconfigured={routeResult.status === 'PROVIDER_UNCONFIGURED'}
+              extraWaypoints={restWaypoints}
             />
 
             <section className="route-alternatives-list" aria-label={tr('Alternatif kamyon rotaları', 'Alternative truck routes', 'Alternative Lkw-Routen')}>
@@ -1495,6 +1501,31 @@ export function RoutingWorkspace({
                       </div>
                     </div>
                   )}
+                  <SmartRestPanel
+                    alternative={selectedAlt}
+                    departureAtUtc={departureDate ? (demo ? `${departureDate}:00Z` : new Date(departureDate).toISOString()) : '2026-12-15T08:00:00Z'}
+                    promisedDeliveryAtUtc={promisedDeliveryAt ? `${promisedDeliveryAt}:00Z` : null}
+                    regime={driverRegime}
+                    historyKnown={driverHistoryKnown}
+                    dailyUsedMinutes={Number(driverDailyUsedMin) || 0}
+                    vehicle={
+                      activeVehicle
+                        ? {
+                            vehicleType: activeVehicle.type,
+                            heightMm: activeVehicle.registeredTechnical?.heightMm ?? null,
+                            grossKg: activeVehicle.registeredTechnical?.maxCombinationKg ?? activeVehicle.registeredTechnical?.maxGrossKg ?? null,
+                          }
+                        : undefined
+                    }
+                    demo={demo}
+                    isViewer={isViewer}
+                    organizationId={orgId}
+                    onRestStopsChange={setRestWaypoints}
+                    onRegimeChange={setDriverRegime}
+                    onHistoryKnownChange={setDriverHistoryKnown}
+                    onDailyUsedChange={m => setDriverDailyUsedMin(String(m))}
+                    onDepartureChange={iso => setDepartureDate(iso.slice(0, 16))}
+                  />
                 </div>
               )}
 

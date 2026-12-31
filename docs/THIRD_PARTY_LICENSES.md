@@ -210,6 +210,7 @@ Yeni çalışma zamanı bağımlılığı veya üçüncü taraf arayüz kodu al�
 - **KGM & YİD 2026 Resmî PDF Tarifeleri (20 belge, `www.kgm.gov.tr`):** Resmî kamu tarifesi (KDV dahil). Ham PDF'ler depoya gömülmez; SHA-256 kanıt manifesti [`kaynaklar/LD-03_04/kgm-2026-provenance-manifest.json`](../kaynaklar/LD-03_04/kgm-2026-provenance-manifest.json) altında tutulur.
 - **EPDK İllere Göre Akaryakıt ve Günlük LPG Bülteni (`apigateway.epdk.gov.tr`):** Resmî kamu web servisi; hız sınırı (`HTTP 429 ERR-224`) ve arşiv tarihi koruması (`>365 gün` reddi) uygulanır.
 - **Türkiye Ulusal Yol Ağı GeoJSON (`apps/web/public/turkey-roads.geojson`, `turkey-toll-assets.json`):** Geofabrik `turkey-latest.osm.pbf` verisinden yerel olarak türetilmiştir — **© OpenStreetMap contributors · ODbL 1.0** (atıf ve share-alike hukuki onayı üretim öncesi zorunludur).
+- **Türkiye Ulusal Tır Parkı ve Dinlenme Alanları Kataloğu (`packages/routing/src/data/tr-rest-facilities-data.ts`):** `infrastructure/valhalla/extract_tr_rest_facilities.py` ile Geofabrik `turkey-latest.osm.pbf` (`MD5: a1a0119710114b7ca5b20ec9da4b2c0d`) üzerinden yerel olarak çıkarılan `895` statik tesis (`71` il) — **© OpenStreetMap contributors · ODbL 1.0** (canlı doluluk verisi yoktur; atıf ve share-alike hukuki değerlendirmesi üretim öncesi zorunludur).
 - **Yetkisiz / Ücretli Kaynaklar:** `api.opet.com.tr` (ticari geliştirici lisansı yok), web kazıma kaynakları ve ücretli `CollectAPI` projeye **eklenmemiştir**.
 
 ## LD-05/06 · Trafik ve Hava Kaynakları (yeni npm bağımlılığı eklenmedi)

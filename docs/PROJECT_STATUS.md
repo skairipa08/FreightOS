@@ -1,5 +1,15 @@
 # FreightOS project status
 
+## [SMART-REST-01](CHANGELOG.md) · 2026-12-31 (Türkiye Nationwide Intelligent Rest Planning)
+
+Implemented nationwide Türkiye intelligent rest planning (`SMART-REST-01`) on `feat/smart-rest-01` from `origin/main` (`0fdb3d0`) in isolated worktree `D:/FreightOS-Worktrees/smart-rest-01`. **ZARVEKT** remains the sole customer-facing brand, scope remains **Türkiye (`TR-ONLY-01`)**, and production remains **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+
+- **Real OSM Catalog:** Extracted `895` real Turkish facilities across `71` provinces (`49` `VERIFIED_OSM_HGV`, `20` explicit capacity, `95` verified amenity tags; `4` outside-TR records and `1,610` private/`hgv=no` excluded) from `turkey-latest.osm.pbf` (`MD5: a1a0119710114b7ca5b20ec9da4b2c0d`, `ODbL-1.0`) via `infrastructure/valhalla/extract_tr_rest_facilities.py` into `packages/routing/src/data/tr-rest-facilities-data.ts`. Live occupancy remains `UNAVAILABLE` nationwide (`liveParkingFeedAvailable: false`).
+- **Verified Rules & Planner:** Added `TR_KTY_M98` (Karayolları Trafik Yönetmeliği Md. 98, conservative 9h daily ceiling, no 10h extension) to `@freightos/contracts` & `@freightos/routing/src/driver-hours.ts`; added pure `planSmartRestStops()` and SSRF-safe cached `createValhallaDetourMeasurer()` (zero Haversine/straight-line distance surfaced; fail-closed `UNAVAILABLE` on missing gateway/metrics); integrated CPIE rest & detour economics with zero double-counting.
+- **Endpoints & Workflows:** Added `/api/rest-plan`, `GET /api/v1/routing/rest-facilities`, and `POST /api/v1/routing/rest-plan` (with `VIEWER` cost redaction). Added `rest_recommended` / `rest_alternative` markers to `FreightOSMap`, `SmartRestPanel` inside routing workspace, and workflow links/notices across drivers, fleet, planning, trips, and `/driver/[token]`.
+- **Package Age Exceptions:** Checked `pnpm-workspace.yaml` on `2026-12-31T08:25Z` — `glob@15.0.14` & `minimatch@11.0.26` (`2027-01-01T21:53Z`) and `@isaacs/nonrecursive-glob-match@1.1.14` (`2027-01-04T22:06Z`) have **not** reached maturity yet and were intentionally retained.
+- **Validation Evidence:** `pnpm build` (8/8), `pnpm typecheck`, `pnpm lint`, `check-real-map-policy.mjs` (0 violations), `check-i18n.mjs`, `semgrep` (0 findings on new files), API unit tests `282/282` (including `5/5` `smart-rest.unit.test.js` and `21/21` `routing.time-env` + `ld07d-parking-border`), and live Valhalla 3.9.3 smoke test on Tuzla → Adana (`891.268 km`, `539 min`, `45 min` break + `4 min` real road detour, `245 TRY`).
+
 ## [LEGACY-CLOSURE-01](CHANGELOG.md) · 2026-12-31 (Historical Closure & Reconciliation)
 
 Reconciled historical status trackers, security docs, `main` ruleset mirror (`docs/security/main-ruleset.json`), PR #87, and all 19 unmerged remote branches against latest `main` (`e5cfea5`) in isolated worktree `D:/FreightOS-Worktrees/legacy-closure-01` (`chore/legacy-closure-01`). **ZARVEKT** remains the sole customer-facing brand, scope remains **Türkiye (`TR-ONLY-01`)**, and production remains **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).

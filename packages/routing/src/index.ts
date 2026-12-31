@@ -26,3 +26,6 @@ export { providerJson } from './provider-json';
 
 export * from './ld07-parking-border';
 export * from './re04-fuel-eea';
+export * from './tr-rest-facilities';
+export * from './smart-rest-planner';
+export * from './valhalla-detour';

@@ -6,15 +6,15 @@
 |---|---|
 | Aktif ajan | Antigravity |
 | Model | Gemini Helium (High) |
-| Aktif sprint | LEGACY-CLOSURE-01 (Tarihsel borç kapanışı ve mutabakat) |
-| Aktif Git dalı | `chore/legacy-closure-01` |
-| Başlangıç commit'i | `e5cfea5` (`origin/main`) |
-| Son checkpoint commit'i | `chore/legacy-closure-01` PR ucu |
-| Görev başlangıç zamanı | 2026-12-31T09:20:06+03:00 |
-| Son güncelleme zamanı | 2026-12-31T09:26:00+03:00 |
+| Aktif sprint | SMART-REST-01 (Türkiye ulusal akıllı mola ve dinlenme planlama) |
+| Aktif Git dalı | `feat/smart-rest-01` |
+| Başlangıç commit'i | `0fdb3d0` (`origin/main`) |
+| Son checkpoint commit'i | `feat/smart-rest-01` PR ucu |
+| Görev başlangıç zamanı | 2026-12-31T11:14:50+03:00 |
+| Son güncelleme zamanı | 2026-12-31T11:27:00+03:00 |
 | Görev durumu | `AVAILABLE` |
-| Aktif çalışma alanı | `D:/FreightOS-Worktrees/legacy-closure-01` |
-| Sonraki görev | PR `quality`/`security` CI yeşil geçince `main` dalına birleştir ve final `main` CI sonucunu doğrula. Üretim **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`). Kapsam **yalnızca Türkiye (`TR-ONLY-01`)**, marka **ZARVEKT**. |
+| Aktif çalışma alanı | `D:/FreightOS-Worktrees/smart-rest-01` |
+| Sonraki görev | PR `quality`/`security` CI yeşil geçince `main` dalına birleştir, `main` CI sonucunu ve canlı önizlemenin güncel `main` üzerinden çalıştığını doğrula. Üretim **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`). Kapsam **yalnızca Türkiye (`TR-ONLY-01`)**, marka **ZARVEKT**. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -1434,3 +1434,36 @@ Local migrations 59–61 applied to the isolated test and pilot databases. Targe
 - `BLOCKED_EXTERNAL`: ID 64/80 (OCR), ID 110 (ERP sandbox), Caddy `v2.11.9` (`22` High; `go-jose/v3` `v3.0.5` için düzeltilmiş v3 yok — `CVE-2026-116587`), ticari rota/toll/trafik/hava sağlayıcıları (`HERE`, `PTV`, Open-Meteo), harici e-posta/SMS/AV/S3/TSP/eFTI, fiziksel iOS/Android cihaz testleri.
 - `OWNER_REQUIRED`: `IND-31..39` kayıp kaynak raporu, `SEC05-07` imzalı provenance ve imzalama hazırlığı, harici alarm/saklama/yedekleme/rotasyon sahipliği, hukuki/KVKK ve canlı ticari onaylar, `minimumReleaseAgeExclude` geçici listesinin olgunluk sonrası (`2027-01-04`) temizliği ve üretim **GO** kararı (mevcut: **NO-GO**).
 - `DEFERRED`: P2 genişleme (ID 122–170) ve `DEFERRED_LOCAL_BENCHMARK`.
+
+### Görev kaydı
+
+- Tarih ve saat: 2026-12-31T11:27:00+03:00
+- Ajan: Antigravity
+- Model: Gemini Helium (High)
+- Sprint: SMART-REST-01 · Türkiye Ulusal Akıllı Mola ve Dinlenme Planlama
+- Görev: Gerçek OSM Türkiye park/dinlenme kataloğu, `TR_KTY_M98` kuralları, akıllı mola planlayıcısı, Valhalla yol sapma ölçümü, harita/yönlendirme/filo/sürücü/planlama/sefer/sürücü portalı entegrasyonu ve önizleme kaynak doğrulaması
+- Başlangıç commit'i: `0fdb3d0d5c07e3c2000be3af43e34ff9ac6d1fb5` (`origin/main`)
+- Bitiş commit'i: `feat/smart-rest-01` PR ucu
+- Git dalı: `feat/smart-rest-01`
+- Görev durumu: `AVAILABLE`
+
+#### Yapılan çalışmalar
+
+- `infrastructure/valhalla/extract_tr_rest_facilities.py` ile `turkey-latest.osm.pbf` (`MD5: a1a0119710114b7ca5b20ec9da4b2c0d`, `ODbL-1.0`) verisinden **`895` gerçek Türkiye tesisi (`71` il)** çıkarıldı (`49` `VERIFIED_OSM_HGV`, `20` kapasiteli, `95` olanaklı; `4` sınır dışı sızıntı ve `1.610` özel/`hgv=no` kayıt elendi) ve `packages/routing/src/data/tr-rest-facilities-data.ts` olarak eklendi.
+- `packages/contracts/src/smart-rest.ts` ve `driverRuleRegimeSchema` (`TR_KTY_M98`) eklendi; `packages/routing/src/driver-hours.ts` içine Karayolları Trafik Yönetmeliği Md. 98 yurt içi kuralları (`4,5s/45dk`, `9s` günlük tavan, `11s/9s` günlük dinlenme, `24s` haftalık dinlenme, `90s` 2 haftalık) eklendi.
+- `packages/routing/src/tr-rest-facilities.ts`, `smart-rest-planner.ts` ve SSRF korumalı/önbellekli `valhalla-detour.ts` oluşturuldu (düz çizgi/Haversine yasak, canlı doluluk `UNAVAILABLE`, kapasite/ücret/etiketlenmemiş olanaklar dürüst `UNKNOWN`/`UNAVAILABLE`, manuel değişiklikte uyum uyarıları, CPIE ek yakıt/süre ve sıfır çifte sayım).
+- `apps/web/src/app/api/rest-plan/route.ts` ve `apps/api/src/routing.ts` (`GET /api/v1/routing/rest-facilities`, `POST /api/v1/routing/rest-plan` — `VIEWER` redaksiyonu dâhil) eklendi.
+- `FreightOSMap` üzerinde `rest_recommended` / `rest_alternative` işaretçileri, `SmartRestPanel`, `routing-workspace.tsx`, `drivers.tsx`, `fleet.tsx`, `planning.tsx`, `trips.tsx` ve `/driver/[token]` entegre edildi.
+- `pnpm-workspace.yaml` tam sürüm olgunluk istisnaları denetlendi (`2027-01-01T21:53Z` / `2027-01-04T22:06Z` henüz dolmadığı için korundu).
+- Canlı önizleme denetiminde port `3001`'in eski `D:\FreightOS-Worktrees\skydive` ve port `3000`'in eski `shipper_finance_regression_fix` çalışma ağaçlarından çalıştığı tespit edildi.
+
+#### Test sonuçları
+
+- Build (`pnpm build`): PASS (`8/8` paket, Prisma generate + Next.js 16.5.1).
+- Typecheck (`pnpm typecheck`): PASS.
+- Lint (`pnpm lint`): PASS.
+- Unit test (`pnpm --filter api test` + hedefli yeniden koşu): PASS (`282/282`, `smart-rest.unit.test.js` `5/5`, `routing.time-env` + `ld07d-parking-border` `21/21`).
+- Real-map policy (`node scripts/check-real-map-policy.mjs`): PASS (`0` ihlal).
+- i18n (`node scripts/check-i18n.mjs`): PASS.
+- Güvenlik (`semgrep`): Yeni 5 dosyada `0` bulgu.
+- Canlı Valhalla 3.9.3 smoke testi (Tuzla → Adana): `891.268 km`, `539 dk`, `45 dk` zorunlu mola + `4 dk` gerçek yol sapması (`COMPLETE`, `245 TRY`).
