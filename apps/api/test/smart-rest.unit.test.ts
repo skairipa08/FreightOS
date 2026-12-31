@@ -6,9 +6,11 @@ import {
   smartRestPlanResponseSchema,
 } from '@freightos/contracts';
 import {
+  OutsideTurkeyCoverageError,
   createValhallaDetourMeasurer,
   getAllTrRestFacilities,
   getDriverRuleset,
+  locatePointOnRoute,
   planSmartRestStops,
   queryTrRestFacilities,
   simulateDriverHours,
@@ -272,4 +274,132 @@ test('SMART-REST-01: Valhalla detour measurer blocks non-loopback HTTP (SSRF gua
     candidates: getAllTrRestFacilities().slice(0, 2),
   });
   assert.equal(res.gatewayStatus, 'UNAVAILABLE');
+});
+
+test('SMART-REST-01: rejects non-TR legs and coordinates outside Türkiye (OUTSIDE_COVERAGE)', async () => {
+  await assert.rejects(
+    () =>
+      planSmartRestStops(
+        smartRestPlanRequestSchema.parse({
+          departureAtUtc: '2026-12-31T08:00:00Z',
+          legs: [
+            {
+              legId: 'de-leg',
+              countryCode: 'DE',
+              distanceKm: 100,
+              drivingMinutes: 90,
+              geometry: [[13.405, 52.52], [11.582, 48.135]],
+            },
+          ],
+          measureRoadDetours: false,
+        }),
+      ),
+    (err: unknown) => err instanceof OutsideTurkeyCoverageError && err.code === 'OUTSIDE_COVERAGE',
+  );
+
+  await assert.rejects(
+    () =>
+      planSmartRestStops(
+        smartRestPlanRequestSchema.parse({
+          departureAtUtc: '2026-12-31T08:00:00Z',
+          legs: [
+            {
+              legId: 'bg-spoofed-tr',
+              countryCode: 'TR',
+              distanceKm: 120,
+              drivingMinutes: 100,
+              geometry: [[26.2, 41.7], [25.55, 42.15]], // Sofia/Svilengrad direction inside bbox but outside TR polygon
+            },
+          ],
+          measureRoadDetours: false,
+        }),
+      ),
+    (err: unknown) => err instanceof OutsideTurkeyCoverageError && err.code === 'OUTSIDE_COVERAGE',
+  );
+});
+
+test('SMART-REST-01: re-simulates driver hours with selected road detours when crossing 9h KTY ceiling', async () => {
+  const plan = await planSmartRestStops(
+    smartRestPlanRequestSchema.parse({
+      departureAtUtc: '2026-12-31T06:00:00Z',
+      legs: [
+        {
+          legId: 'ist-ank-539',
+          countryCode: 'TR',
+          distanceKm: 891,
+          drivingMinutes: 539,
+          trafficDelayMinutes: 0,
+          waitMinutes: 0,
+          geometry: IST_TO_ANKARA_GEOM,
+        },
+      ],
+      driverState: {
+        regime: 'TR_KTY_M98',
+        regimeSelected: true,
+        historyKnown: true,
+        multiManning: false,
+        multiManningKnown: true,
+        fortnightlyDrivingKnown: true,
+        fortnightlyDrivingUsedMinutes: 0,
+        drivingSinceLastBreakMinutes: 0,
+        dailyDrivingUsedMinutes: 0,
+      },
+      measureRoadDetours: true,
+    }),
+    {
+      measureDetours: async ({ candidates }) => ({
+        gatewayStatus: 'USED',
+        detours: Object.fromEntries(
+          candidates.map(c => [c.facilityId, { detourKm: 3, detourMinutes: 4, source: 'VALHALLA_ROAD' as const }]),
+        ),
+      }),
+    },
+  );
+  assert.equal(plan.economics.totalDrivingMinutes, 543);
+  assert.ok(plan.economics.totalDailyRestMinutes >= 540);
+  assert.ok(plan.warnings.includes('DETOUR_EXCEEDS_DRIVING_LIMIT_ADDITIONAL_REST_REQUIRED'));
+  assert.equal(plan.planStatus, 'COMPLIANT_WITH_WARNINGS');
+});
+
+test('SMART-REST-01: locates stop by arc-length progress and subtracts only elapsed waits', async () => {
+  // 8 clustered points in first 0.01 deg, then 1 long edge to 32.859
+  const skewedGeom: Array<[number, number]> = [
+    [29.376, 40.822],
+    [29.377, 40.822],
+    [29.378, 40.822],
+    [29.379, 40.822],
+    [29.380, 40.822],
+    [29.381, 40.822],
+    [29.382, 40.822],
+    [29.383, 40.822],
+    [32.859, 39.933],
+  ];
+  const anchor = locatePointOnRoute(
+    [{ legId: 'skew', countryCode: 'TR', distanceKm: 400, drivingMinutes: 400, trafficDelayMinutes: 0, waitMinutes: 0, geometry: skewedGeom }],
+    200,
+  );
+  // True midpoint must be near ~31.12, NOT clustered around ~29.380
+  assert.ok(anchor.anchorCoord[0] > 30.8 && anchor.anchorCoord[0] < 31.4, `Skewed anchor lng: ${anchor.anchorCoord[0]}`);
+
+  const waitPlan = await planSmartRestStops(
+    smartRestPlanRequestSchema.parse({
+      departureAtUtc: '2026-12-31T06:00:00Z',
+      legs: [
+        { legId: 'leg-1', countryCode: 'TR', distanceKm: 300, drivingMinutes: 300, trafficDelayMinutes: 0, waitMinutes: 120, geometry: IST_TO_ANKARA_GEOM },
+        { legId: 'leg-2', countryCode: 'TR', distanceKm: 200, drivingMinutes: 120, trafficDelayMinutes: 0, waitMinutes: 240, geometry: [[32.859, 39.933], [33.5, 39.8]] },
+      ],
+      driverState: {
+        regime: 'TR_KTY_M98',
+        regimeSelected: true,
+        historyKnown: true,
+        multiManning: false,
+        multiManningKnown: true,
+        fortnightlyDrivingKnown: true,
+        fortnightlyDrivingUsedMinutes: 0,
+      },
+      measureRoadDetours: false,
+    }),
+  );
+  // Break at 270 driving minutes on leg-1 (300 km / 300 min = 1 km/min) MUST be at km 270, unaffected by 120m wait on leg-1 or 240m wait on leg-2!
+  assert.equal(waitPlan.scheduledStops[0].routeKmAtStop, 270);
 });

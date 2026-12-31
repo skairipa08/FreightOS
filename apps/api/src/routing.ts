@@ -17,6 +17,7 @@ import {
   Post,
   Query,
   Req,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
@@ -71,6 +72,7 @@ import {
   MetNorwayAdapter,
   OpenMeteoWeatherAdapter,
   ProviderExecutor,
+  OutsideTurkeyCoverageError,
   createValhallaDetourMeasurer,
   planSmartRestStops,
   queryTrRestFacilities,
@@ -1929,7 +1931,14 @@ export class RoutingService {
       }
     }
 
-    return planSmartRestStops(sanitizedInput, { measureDetours });
+    try {
+      return await planSmartRestStops(sanitizedInput, { measureDetours });
+    } catch (err) {
+      if (err instanceof OutsideTurkeyCoverageError) {
+        throw new UnprocessableEntityException({ code: 'OUTSIDE_COVERAGE', message: err.message });
+      }
+      throw err;
+    }
   }
 
   private async recordProviderLog(

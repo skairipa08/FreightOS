@@ -1,6 +1,7 @@
 import type { NextRequest } from 'next/server';
 import { smartRestPlanRequestSchema, restFacilityQuerySchema } from '@freightos/contracts';
 import {
+  OutsideTurkeyCoverageError,
   createValhallaDetourMeasurer,
   planSmartRestStops,
   queryTrRestFacilities,
@@ -84,8 +85,15 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  const plan = await planSmartRestStops(parsed.data, { measureDetours });
-  return Response.json(plan, {
-    headers: { 'Cache-Control': 'no-store' },
-  });
+  try {
+    const plan = await planSmartRestStops(parsed.data, { measureDetours });
+    return Response.json(plan, {
+      headers: { 'Cache-Control': 'no-store' },
+    });
+  } catch (err) {
+    if (err instanceof OutsideTurkeyCoverageError) {
+      return Response.json({ code: 'OUTSIDE_COVERAGE', message: err.message }, { status: 422 });
+    }
+    throw err;
+  }
 }

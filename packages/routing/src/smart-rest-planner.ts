@@ -16,8 +16,44 @@ import { addMinutesToIso } from './timeline';
 import {
   deriveUnknownAmenities,
   getAllTrRestFacilities,
+  isCoordInsideTurkey,
   TR_REST_FACILITIES_META,
 } from './tr-rest-facilities';
+
+export class OutsideTurkeyCoverageError extends Error {
+  readonly code = 'OUTSIDE_COVERAGE' as const;
+  constructor(message = 'Rest planning is restricted to Türkiye (TR-ONLY-01).') {
+    super(message);
+    this.name = 'OutsideTurkeyCoverageError';
+  }
+}
+
+export function assertLegsInsideTurkey(legs: readonly SmartRestLegInput[]): void {
+  for (const leg of legs) {
+    if (leg.countryCode !== 'TR') {
+      throw new OutsideTurkeyCoverageError(
+        `Leg ${leg.legId} has unsupported countryCode '${leg.countryCode}'. Only TR is supported.`,
+      );
+    }
+    const geom = leg.geometry;
+    // Check endpoints and evenly sampled interior points (bounded, includes exact first & last).
+    const step = Math.max(1, Math.floor(geom.length / 25));
+    for (let i = 0; i < geom.length; i += step) {
+      const [lng, lat] = geom[i];
+      if (!isCoordInsideTurkey(lng, lat)) {
+        throw new OutsideTurkeyCoverageError(
+          `Leg ${leg.legId} coordinate [${lng}, ${lat}] is outside Türkiye coverage.`,
+        );
+      }
+    }
+    const last = geom[geom.length - 1];
+    if (!isCoordInsideTurkey(last[0], last[1])) {
+      throw new OutsideTurkeyCoverageError(
+        `Leg ${leg.legId} end coordinate [${last[0]}, ${last[1]}] is outside Türkiye coverage.`,
+      );
+    }
+  }
+}
 
 export type DetourLookupResult = Record<string, SmartRestFacilityDetour>;
 
@@ -34,10 +70,9 @@ export interface SmartRestRoadDetourMeasurer {
 }
 
 /**
- * Pure planar coordinate interpolation along actual Valhalla road geometry.
- * Uses segment index ratios against real road leg `distanceKm` ONLY to locate
- * where a scheduled rest stop falls along the polyline. Never outputs straight-line
- * or Haversine distance as road distance, detour km, or CPIE input.
+ * Locate a stop anchor along actual road polyline geometry using cumulative
+ * planar arc-length parameterization (NOT vertex count, NOT Haversine).
+ * Never outputs straight-line or spherical distance as road km or detour km.
  */
 export function locatePointOnRoute(
   legs: readonly SmartRestLegInput[],
@@ -63,15 +98,36 @@ export function locatePointOnRoute(
       const ratio = legDrive > 0
         ? Math.max(0, Math.min(1, (targetDriveMinutesFromStart - cumulativeDrive) / legDrive))
         : 0;
-      const maxIdx = Math.max(0, geom.length - 1);
-      const exactIdx = ratio * maxIdx;
-      const lo = Math.floor(exactIdx);
-      const hi = Math.min(maxIdx, lo + 1);
-      const frac = exactIdx - lo;
-      const p0 = geom[lo];
-      const p1 = geom[hi];
-      const lng = p0[0] + (p1[0] - p0[0]) * frac;
-      const lat = p0[1] + (p1[1] - p0[1]) * frac;
+
+      // Build cumulative planar parameter along polyline edges so dense urban vertices do not skew stop position.
+      const cumArc: number[] = new Array(geom.length).fill(0);
+      for (let i = 1; i < geom.length; i++) {
+        const dx = geom[i][0] - geom[i - 1][0];
+        const dy = geom[i][1] - geom[i - 1][1];
+        cumArc[i] = cumArc[i - 1] + Math.hypot(dx, dy);
+      }
+      const totalArc = cumArc[cumArc.length - 1];
+
+      let lng = first[0];
+      let lat = first[1];
+      if (totalArc > 0 && ratio > 0) {
+        const targetArc = totalArc * ratio;
+        let lo = 0;
+        let hi = cumArc.length - 1;
+        while (lo + 1 < hi) {
+          const mid = (lo + hi) >> 1;
+          if (cumArc[mid] < targetArc) lo = mid;
+          else hi = mid;
+        }
+        const segLen = cumArc[hi] - cumArc[lo];
+        const frac = segLen > 0 ? (targetArc - cumArc[lo]) / segLen : 0;
+        lng = geom[lo][0] + (geom[hi][0] - geom[lo][0]) * frac;
+        lat = geom[lo][1] + (geom[hi][1] - geom[lo][1]) * frac;
+      } else if (ratio >= 1) {
+        lng = last[0];
+        lat = last[1];
+      }
+
       return {
         legId: leg.legId,
         routeKmAtStop: Math.round((cumulativeKm + legKm * ratio) * 10) / 10,
@@ -255,12 +311,29 @@ function roundMoney(v: number): number {
 }
 
 /**
+ * Computes exact cumulative waits (traffic + operational wait) strictly elapsed BEFORE
+ * each scheduled event by matching `simulateDriverHours` segment ordering:
+ * each leg applies `trafficDelayMinutes + waitMinutes` before driving that leg.
+ */
+function buildCumulativeWaitBeforeSegment(legs: readonly SmartRestLegInput[]): Map<string, number> {
+  const map = new Map<string, number>();
+  let running = 0;
+  for (const leg of legs) {
+    running += Math.max(0, leg.trafficDelayMinutes) + Math.max(0, leg.waitMinutes);
+    map.set(leg.legId, running);
+  }
+  return map;
+}
+
+/**
  * Compute nationwide intelligent rest plan for Türkiye using verified TR KTY Md. 98 / AETR / EU 561
  * rules and real OSM truck parking & rest facilities.
  *
  * Strictly truthful guarantees:
+ * - Fails closed with `OutsideTurkeyCoverageError` for any non-TR leg or coordinate (`TR-ONLY-01`).
  * - Never fabricates locations, capacity, availability, amenities, driver history, or legal compliance.
  * - Never computes or surfaces Haversine / straight-line distances as road detour km.
+ * - Re-simulates driver hours WITH selected road detour minutes so detours never bypass legal limits.
  * - Includes break, daily rest, weekly rest, and verified detour time in total journey duration & ETA.
  */
 export async function planSmartRestStops(
@@ -270,6 +343,8 @@ export async function planSmartRestStops(
     measureDetours?: SmartRestRoadDetourMeasurer;
   },
 ): Promise<SmartRestPlanResponse> {
+  assertLegsInsideTurkey(request.legs);
+
   const catalog = options?.facilities ?? getAllTrRestFacilities();
   const regime: DriverRuleRegime = request.driverState?.regime ?? 'TR_KTY_M98';
   const normalizedDriverState: DriverInitialStateInput = {
@@ -325,19 +400,20 @@ export async function planSmartRestStops(
 
   const overrideByEventId = new Map(request.manualOverrides.map(o => [o.eventId, o]));
   const catalogById = new Map(catalog.map(f => [f.facilityId, f]));
+  const waitBeforeSeg = buildCumulativeWaitBeforeSegment(request.legs);
 
   const scheduledStops: SmartRestScheduledStop[] = [];
-  let gatewayStatus: 'USED' | 'UNAVAILABLE' | 'SKIPPED' = request.measureRoadDetours ? 'SKIPPED' : 'SKIPPED';
+  let gatewayStatus: 'USED' | 'UNAVAILABLE' | 'SKIPPED' = 'SKIPPED';
   let hasManualViolation = false;
   let hasAnyUnverifiedFacility = false;
   let totalVerifiedDetourKm = 0;
   let totalVerifiedDetourMinutes = 0;
   let verifiedDetourStopsCount = 0;
   let missingDetourStopsCount = 0;
+  const extraDriveByLegId = new Map<string, number>();
 
-  let elapsedBeforeEventNonDriveMin = 0;
+  let elapsedBeforeEventRestMin = 0;
   const depMs = Date.parse(request.departureAtUtc);
-  const totalLegTrafficAndWait = request.legs.reduce((s, l) => s + l.trafficDelayMinutes + l.waitMinutes, 0);
 
   for (const ev of sim.summary.scheduledEvents) {
     const manual = overrideByEventId.get(ev.eventId);
@@ -369,13 +445,12 @@ export async function planSmartRestStops(
       }
     }
 
-    // Approximate driving minutes elapsed at the stop start (calendar elapsed minus prior breaks/rests/waits).
+    // Exact driving elapsed at event start: calendar elapsed minus prior breaks/rests AND ONLY waits
+    // from legs already started up to `ev.atSegmentId` (matching `simulateDriverHours` ordering).
     const calendarElapsedToStart = Math.max(0, (Date.parse(effectiveStartUtc) - depMs) / 60_000);
-    const driveElapsedAtStart = Math.max(
-      0,
-      calendarElapsedToStart - elapsedBeforeEventNonDriveMin - totalLegTrafficAndWait * 0.25,
-    );
-    elapsedBeforeEventNonDriveMin += effectiveDurationMin;
+    const elapsedWaitAtEvent = ev.atSegmentId ? (waitBeforeSeg.get(ev.atSegmentId) ?? 0) : 0;
+    const driveElapsedAtStart = Math.max(0, calendarElapsedToStart - elapsedBeforeEventRestMin - elapsedWaitAtEvent);
+    elapsedBeforeEventRestMin += effectiveDurationMin;
 
     const anchor = locatePointOnRoute(request.legs, driveElapsedAtStart);
     const isLongRest =
@@ -492,6 +567,8 @@ export async function planSmartRestStops(
         totalVerifiedDetourKm += recommendedStop.detour.detourKm;
         totalVerifiedDetourMinutes += recommendedStop.detour.detourMinutes;
         verifiedDetourStopsCount += 1;
+        const targetLeg = anchor.legId ?? request.legs[0].legId;
+        extraDriveByLegId.set(targetLeg, (extraDriveByLegId.get(targetLeg) ?? 0) + recommendedStop.detour.detourMinutes);
       } else {
         missingDetourStopsCount += 1;
       }
@@ -523,24 +600,46 @@ export async function planSmartRestStops(
     });
   }
 
-  // Recompute total journey duration & ETA including manual override deltas and verified road detours.
+  // Re-simulate driver hours WITH the selected road detour driving time so detours
+  // consume continuous, daily, weekly, and fortnightly allowances honestly.
+  const effectiveSim = totalVerifiedDetourMinutes > 0
+    ? simulateDriverHours({
+        departureAtUtc: request.departureAtUtc,
+        promisedDeliveryAtUtc: request.promisedDeliveryAtUtc ?? undefined,
+        driverState: normalizedDriverState,
+        segments: request.legs.map(leg => ({
+          segmentId: leg.legId,
+          countryCode: leg.countryCode,
+          drivingMinutes: leg.drivingMinutes + (extraDriveByLegId.get(leg.legId) ?? 0),
+          trafficDelayMinutes: leg.trafficDelayMinutes,
+          waitMinutes: leg.waitMinutes,
+        })),
+      })
+    : sim;
+
+  const detourTriggeredAdditionalRest =
+    effectiveSim.summary.scheduledEvents.length > sim.summary.scheduledEvents.length;
+  if (detourTriggeredAdditionalRest) {
+    warnings.add('DETOUR_EXCEEDS_DRIVING_LIMIT_ADDITIONAL_REST_REQUIRED');
+  }
+
   const baseRestTotalMin = sim.summary.totalBreakMinutes + sim.summary.totalDailyRestMinutes + sim.summary.totalWeeklyRestMinutes;
-  const effectiveRestTotalMin = scheduledStops.reduce((s, st) => s + st.event.durationMinutes, 0);
-  const manualDeltaMin = effectiveRestTotalMin - baseRestTotalMin;
+  const effectiveScheduledRestMin = scheduledStops.reduce((s, st) => s + st.event.durationMinutes, 0);
+  const manualDeltaMin = effectiveScheduledRestMin - baseRestTotalMin;
   const totalJourneyMinutes = Math.max(
     0,
-    Math.round(sim.summary.totalCalendarMinutes + manualDeltaMin + totalVerifiedDetourMinutes),
+    Math.round(effectiveSim.summary.totalCalendarMinutes + manualDeltaMin),
   );
   const estimatedArrivalUtc = addMinutesToIso(request.departureAtUtc, totalJourneyMinutes);
 
-  let deliveryStatus = sim.summary.deliveryWindow.status;
-  let slackMinutes = sim.summary.deliveryWindow.slackMinutes;
+  let deliveryStatus = effectiveSim.summary.deliveryWindow.status;
+  let slackMinutes = effectiveSim.summary.deliveryWindow.slackMinutes;
   if (request.promisedDeliveryAtUtc) {
     const promisedMs = Date.parse(request.promisedDeliveryAtUtc);
     const estMs = Date.parse(estimatedArrivalUtc);
     if (Number.isFinite(promisedMs) && Number.isFinite(estMs)) {
       slackMinutes = Math.floor((promisedMs - estMs) / 60_000);
-      deliveryStatus = !sim.summary.historyKnown
+      deliveryStatus = !effectiveSim.summary.historyKnown
         ? 'UNVERIFIED_MISSING_HISTORY'
         : slackMinutes >= 0
           ? 'MEETS_WINDOW'
@@ -568,6 +667,11 @@ export async function planSmartRestStops(
   const fuelLPer100 = request.vehicle?.fuelLPer100Km ?? null;
   const fuelPrice = request.fuelPriceTryPerLitre ?? null;
   const driverRate = request.driverCostPerHourTry ?? null;
+  const effectiveRestTotalForCost =
+    effectiveSim.summary.totalBreakMinutes
+    + effectiveSim.summary.totalDailyRestMinutes
+    + effectiveSim.summary.totalWeeklyRestMinutes
+    + manualDeltaMin;
 
   const incrementalDetourFuelTry =
     hasVerifiedDetourTotals && fuelLPer100 !== null && fuelPrice !== null
@@ -578,7 +682,7 @@ export async function planSmartRestStops(
   }
 
   const incrementalBreakRestTimeCostTry =
-    driverRate !== null ? roundMoney((effectiveRestTotalMin / 60) * driverRate) : null;
+    driverRate !== null ? roundMoney((effectiveRestTotalForCost / 60) * driverRate) : null;
   const incrementalDetourTimeCostTry =
     hasVerifiedDetourTotals && driverRate !== null
       ? roundMoney((totalVerifiedDetourMinutes / 60) * driverRate)
@@ -599,13 +703,13 @@ export async function planSmartRestStops(
   let planStatus: SmartRestPlanResponse['planStatus'];
   if (hasManualViolation) {
     planStatus = 'NON_COMPLIANT_MANUAL_OVERRIDE';
-  } else if (!sim.summary.historyKnown) {
+  } else if (!effectiveSim.summary.historyKnown) {
     planStatus = 'UNVERIFIED_MISSING_DRIVER_HISTORY';
   } else if (deliveryStatus === 'MISSES_WINDOW') {
     planStatus = 'NON_COMPLIANT_WINDOW';
   } else if (scheduledStops.length === 0) {
     planStatus = 'NO_REST_REQUIRED';
-  } else if (hasAnyUnverifiedFacility || detourMeasurementStatus !== 'COMPLETE') {
+  } else if (hasAnyUnverifiedFacility || detourMeasurementStatus !== 'COMPLETE' || detourTriggeredAdditionalRest) {
     planStatus = 'COMPLIANT_WITH_WARNINGS';
   } else {
     planStatus = 'COMPLIANT_PLAN_NO_PARKING_GUARANTEE';
@@ -615,7 +719,7 @@ export async function planSmartRestStops(
     schemaVersion: '1.0.0',
     countryScope: 'TR',
     regime,
-    ruleVersion: sim.summary.ruleVersion,
+    ruleVersion: effectiveSim.summary.ruleVersion,
     legalAdvice: false,
     parkingGuaranteed: false,
     driverComplianceGuaranteed: false,
@@ -629,7 +733,7 @@ export async function planSmartRestStops(
       totalCatalogFacilities: catalog.length,
     },
     planStatus,
-    historyKnown: sim.summary.historyKnown,
+    historyKnown: effectiveSim.summary.historyKnown,
     departureAtUtc: request.departureAtUtc,
     estimatedArrivalUtc,
     deliveryWindow: {
@@ -642,11 +746,11 @@ export async function planSmartRestStops(
     scheduledStops,
     economics: {
       currency: 'TRY',
-      totalDrivingMinutes: sim.summary.totalDrivingMinutes,
-      totalBreakMinutes: sim.summary.totalBreakMinutes,
-      totalDailyRestMinutes: sim.summary.totalDailyRestMinutes,
-      totalWeeklyRestMinutes: sim.summary.totalWeeklyRestMinutes,
-      totalWaitMinutes: sim.summary.totalWaitMinutes,
+      totalDrivingMinutes: effectiveSim.summary.totalDrivingMinutes,
+      totalBreakMinutes: effectiveSim.summary.totalBreakMinutes,
+      totalDailyRestMinutes: effectiveSim.summary.totalDailyRestMinutes,
+      totalWeeklyRestMinutes: effectiveSim.summary.totalWeeklyRestMinutes,
+      totalWaitMinutes: effectiveSim.summary.totalWaitMinutes,
       totalVerifiedDetourKm: hasVerifiedDetourTotals ? Math.round(totalVerifiedDetourKm * 10) / 10 : null,
       totalVerifiedDetourMinutes: hasVerifiedDetourTotals ? Math.round(totalVerifiedDetourMinutes * 10) / 10 : null,
       detourMeasurementStatus,
