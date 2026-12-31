@@ -1,6 +1,12 @@
 # Changelog
 
-2026-12-31 · [ZARVEKT](ZARVEKT_EDGE.md) · Added a loopback Caddy drill and three closed Compose overlays. No new packages.
+## 2026-12-31 · [ZARVEKT-INFRA-CLOSURE](ZARVEKT_EDGE.md) (Alan Adı, İzole Tanıtım, SEO ve Kapalı Ortam Birleştirmesi)
+
+`fe469b9` ve taslak PR #99 (`5fe9ddd`) güncel `main` (`f51337b`, `FUEL-INTELLIGENCE-01`) ile birleştirildi; çakışan Caddy/env/doküman şablonları tekilleştirildi. İzole Türkçe statik kurumsal tanıtım (`infrastructure/corporate/`), kapalı ortam katmanları (`compose.no-go.yaml` + `Caddyfile.closed` + `zarvekt-{production,staging,demo}.env.example`), Cloudflare DNS BIND şablonu (`infrastructure/deploy/cloudflare-dns-zarvekt.bind`), sayfa bazlı canonical URL (`apps/web/src/lib/seo.ts`, `robots.ts`, `sitemap.ts`, `opengraph-image.tsx`), özel yollar için `noindex`/`X-Robots-Tag` ve sterilize edilmiş `/api/public-status` + `/status.json` eklendi. Repository ruleset `30139330` aktif olarak düzeltildi; savunmasız Caddy imajı (`v2.11.9` HIGH CVE'ler) üretim kapısından (`--release`) engelli kaldı.
+
+## 2026-12-31 · FUEL-INTELLIGENCE-01 (Türkiye Yakıt Zekâsı ve Denetim Kapanışı)
+
+6 denetim bulgusu kapatıldı (bilinmeyen park/dinlenme/geçiş maliyeti `FULL` ve `netProfitTry` engeli, pozitif `tollFreeEvidence: 'VERIFIED_ZERO_TOLL'` kanıtı, varsayılan %50 sapma yerine gerçek Valhalla `approachKm`/`approachMinutes` ölçümü ve tüm sürüş limitleri, `RouteEconomicsPanel` üzerinde `departureAtIso` yerel tarih + canlı `SmartRestPlanResponse` beslemesi, doğrulanmamış/sentetik rotaların önerilen sıralamadan hariç tutulması). Gerçek OSM `1.200` istasyon kataloğu (`81` il, `ODbL-1.0`), `planFuelStops()`, `reconcileFuelExpenses()`, `/api/fuel-intelligence`, `GET /api/v1/routing/fuel-stations`, `POST /api/v1/routing/fuel-plan`, `POST /api/v1/routing/fuel-reconcile`, `SEC03_MATRIX.tsv`, `FreightOSMap` yakıt işaretçileri ve `FuelIntelligencePanel` eklendi.
 
 ## 2026-12-31 · ROUTE-ECONOMICS-01 (Rota Ekonomisi ve SMART-REST Denetim Kapanışı)
 

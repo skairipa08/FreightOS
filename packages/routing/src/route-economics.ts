@@ -39,6 +39,8 @@ export function compareRouteEconomics(
   const warnings = new Set<string>();
   const redact = input.redactFinancials;
 
+  let excludedUnverifiedCount = 0;
+
   const evaluated = input.alternatives.map(alt => {
     const totalJourneyMinutes = Math.round(
       Math.max(0, alt.drivingMinutes)
@@ -47,7 +49,9 @@ export function compareRouteEconomics(
       + Math.max(0, alt.restAndBreakMinutes)
       + Math.max(0, alt.detourMinutes),
     );
-    const tariffValidity = alt.isTollFree
+    // Require POSITIVE evidence for toll-free classification; missing data is NEVER zero.
+    const verifiedTollFree = alt.isTollFree && alt.tollFreeEvidence === 'VERIFIED_ZERO_TOLL';
+    const tariffValidity = verifiedTollFree
       ? 'VALID'
       : alt.tollTariffValidity !== 'UNKNOWN'
         ? alt.tollTariffValidity
@@ -55,11 +59,16 @@ export function compareRouteEconomics(
 
     const rowWarnings: string[] = [];
     const unknownComponents: string[] = [];
+    const isVerifiedSource = alt.dataSourceKind === 'LIVE_PROVIDER';
 
-    if (alt.dataSourceKind === 'FIXTURE_SYNTHETIC') {
-      rowWarnings.push('FIXTURE_SYNTHETIC_NOT_PRODUCTION');
+    if (!isVerifiedSource) {
+      excludedUnverifiedCount += 1;
+      rowWarnings.push('SYNTHETIC_OR_UNVERIFIED_EXCLUDED_FROM_VERIFIED_RECOMMENDATION');
     }
-    if (!alt.isTollFree && tariffValidity === 'EXPIRED_AFTER_CHECKED_UNTIL') {
+    if (alt.isTollFree && !verifiedTollFree) {
+      rowWarnings.push('TOLL_FREE_UNVERIFIED_MISSING_DATA');
+    }
+    if (!verifiedTollFree && tariffValidity === 'EXPIRED_AFTER_CHECKED_UNTIL') {
       rowWarnings.push('TARIFF_EXPIRED_AFTER_2026_12_31');
       unknownComponents.push('TOLL_TARIFF_EXPIRED');
     }
@@ -69,7 +78,7 @@ export function compareRouteEconomics(
     }
 
     const fuel = parseDec(alt.fuelCostTry);
-    const tollSplit = alt.isTollFree
+    const tollSplit = verifiedTollFree
       ? { grossTry: '0.00', netExVatTry: '0.00', vatTry: '0.00' }
       : splitTurkishTollVat(alt.tollCostTry, alt.tollTaxBasis, alt.vatRate);
     const tollGross = parseDec(tollSplit.grossTry);
@@ -86,17 +95,24 @@ export function compareRouteEconomics(
       rowWarnings.push('DUPLICATE_REST_TIME_COST_PREVENTED');
     }
 
+    const missingParkingFee = alt.restAndBreakMinutes > 0 && alt.parkingFeeStatus === 'UNKNOWN_NOT_ASSUMED_ZERO';
+    const missingRestCost = alt.restAndBreakMinutes > 0 && !alt.baseIncludesRestTime && restInc === null;
+
     if (fuel === null) unknownComponents.push('FUEL_COST_UNKNOWN');
-    if (!alt.isTollFree && tollGross === null) unknownComponents.push('TOLL_COST_UNKNOWN');
+    if (!verifiedTollFree && tollGross === null) unknownComponents.push('TOLL_COST_UNKNOWN');
     if (alt.hasFerry && ferry === null) unknownComponents.push('FERRY_TARIFF_UNKNOWN');
     if (driver === null) unknownComponents.push('DRIVER_COST_UNKNOWN');
     if (vehicleOp === null) unknownComponents.push('VEHICLE_OPERATING_COST_UNKNOWN');
-    if (alt.parkingFeeStatus === 'UNKNOWN_NOT_ASSUMED_ZERO' && alt.restAndBreakMinutes > 0) {
+    if (missingParkingFee) {
       rowWarnings.push('PARKING_FEE_UNKNOWN_NOT_ASSUMED_ZERO');
+      unknownComponents.push('PARKING_FEE_UNKNOWN');
+    }
+    if (missingRestCost) {
+      rowWarnings.push('REST_COST_UNKNOWN');
+      unknownComponents.push('REST_COST_UNKNOWN');
     }
 
-    // Use net ex-VAT toll when available so tax basis stays consistent with CPIE net costs.
-    const tollForEconomicTotal = alt.isTollFree
+    const tollForEconomicTotal = verifiedTollFree
       ? new Decimal(0)
       : (parseDec(tollSplit.netExVatTry) ?? tollGross);
 
@@ -107,12 +123,16 @@ export function compareRouteEconomics(
       ? knownParts.reduce((a, b) => a.plus(b), new Decimal(0)).toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
       : null;
 
+    // Unknown parking, rest, toll, ferry, fuel, driver, vehicle, OR non-verified source prevents FULL totals & profit!
     const hasAllCore =
-      fuel !== null
-      && (alt.isTollFree || (tollGross !== null && tariffValidity === 'VALID' && alt.tollOsmGapCount === 0))
+      isVerifiedSource
+      && fuel !== null
+      && (verifiedTollFree || (tollGross !== null && tariffValidity === 'VALID' && alt.tollOsmGapCount === 0))
       && (!alt.hasFerry || ferry !== null)
       && driver !== null
-      && vehicleOp !== null;
+      && vehicleOp !== null
+      && !missingParkingFee
+      && !missingRestCost;
 
     const economicScope: RouteEconomicsScope = redact
       ? 'UNAVAILABLE'
@@ -139,6 +159,8 @@ export function compareRouteEconomics(
 
     return {
       alt,
+      verifiedTollFree,
+      isVerifiedSource,
       totalJourneyMinutes,
       tariffValidity,
       fuel,
@@ -162,7 +184,7 @@ export function compareRouteEconomics(
   // Identify objective leaders strictly from verified pools.
   const minMinutes = Math.min(...evaluated.map(e => e.totalJourneyMinutes));
   const minDistance = Math.min(...evaluated.map(e => e.alt.actualDistanceKm));
-  const fullPool = redact ? [] : evaluated.filter(e => e.economicScope === 'FULL' && e.verifiedTotalCost !== null);
+  const fullPool = redact ? [] : evaluated.filter(e => e.isVerifiedSource && e.economicScope === 'FULL' && e.verifiedTotalCost !== null);
   const minFullCost = fullPool.reduce<Decimal | null>(
     (min, e) => (min === null || e.verifiedTotalCost!.lt(min) ? e.verifiedTotalCost! : min),
     null,
@@ -178,13 +200,16 @@ export function compareRouteEconomics(
     ?? evaluated.find(e => e.totalJourneyMinutes === minMinutes)
     ?? evaluated[0];
 
-  const tollFreeVerified = fullPool.filter(e => e.alt.isTollFree);
+  const tollFreeVerified = fullPool.filter(e => e.verifiedTollFree);
   const tollFreeMatchesCheapest =
     minFullCost === null || tollFreeVerified.length === 0
       ? null
       : tollFreeVerified.some(e => e.verifiedTotalCost!.eq(minFullCost));
   if (tollFreeMatchesCheapest === false) {
     warnings.add('TOLL_AVOIDANCE_IS_NOT_CHEAPEST_VERIFIED_ROUTE');
+  }
+  if (excludedUnverifiedCount > 0) {
+    warnings.add('SYNTHETIC_OR_UNVERIFIED_EXCLUDED_FROM_VERIFIED_RECOMMENDATION');
   }
 
   // Normalized balanced score (only for FULL rows; never redistributes missing cost weight!).
@@ -200,11 +225,11 @@ export function compareRouteEconomics(
     const tags = new Set<RouteEconomicsComparisonRow['tags'][number]>();
     if (e.totalJourneyMinutes === minMinutes) tags.add('FASTEST');
     if (e.alt.actualDistanceKm === minDistance) tags.add('SHORTEST');
-    if (e.alt.isTollFree) tags.add('NO_TOLL');
-    if (!redact && minFullCost !== null && e.verifiedTotalCost !== null && e.verifiedTotalCost.eq(minFullCost)) {
+    if (e.verifiedTollFree) tags.add('NO_TOLL');
+    if (!redact && e.isVerifiedSource && minFullCost !== null && e.verifiedTotalCost !== null && e.verifiedTotalCost.eq(minFullCost)) {
       tags.add('LOWEST_ECONOMIC_COST');
     }
-    if (!redact && maxProfit !== null && e.netProfit !== null && e.netProfit.eq(maxProfit)) {
+    if (!redact && e.isVerifiedSource && maxProfit !== null && e.netProfit !== null && e.netProfit.eq(maxProfit)) {
       tags.add('HIGHEST_PROFIT');
     }
 
@@ -254,7 +279,8 @@ export function compareRouteEconomics(
       label: e.alt.label,
       tags: Array.from(tags),
       rank: 1,
-      isTollFree: e.alt.isTollFree,
+      isTollFree: e.verifiedTollFree,
+      tollFreeEvidence: e.alt.tollFreeEvidence,
       hasFerry: e.alt.hasFerry,
       tollAvoidanceIsCheaper,
       actualDistanceKm: e.alt.actualDistanceKm,
@@ -358,6 +384,7 @@ export function compareRouteEconomics(
     financialsRedacted: redact,
     tollFreeMatchesCheapest,
     rows: preliminaryRows,
+    excludedUnverifiedCount,
     warnings: Array.from(warnings),
   };
 }

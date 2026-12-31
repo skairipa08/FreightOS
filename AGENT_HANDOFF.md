@@ -2,9 +2,7 @@
 
 ## Güncel çalışma durumu
 
-2026-12-31T13:19:05+03:00 · Codex GPT-6 · REVIEW_REQUIRED · D:/FreightOS-Worktrees/zarvekt-edge · feat/zarvekt-public-edge · main 2573e82 → db6f960. Local corporate TLS, layout, denial tests and three closed configurations passed. Cached build 7/7. Browser regression in progress. Check PR CI before review. No live changes. GoDaddy and Cloudflare require authentication. See docs/ZARVEKT_EDGE.md. NO-GO, LIVE_DATA_PRODUCTION_GATE=false.
-
-2026-12-31T13:30:45+03:00 · Draft PR #99 · 66373d4 Quality 52946932163 passed including browser, integration, migration and backend E2E. Local Windows browser run 74 passed, 3 skipped, 1 failed at map-demo.spec.ts:56 (503 /api/map-routing/demo). Test-generated admin screenshots restored. Security 52946932160 flagged canonical link. Follow-up moves canonical to HTTP Link, pins LF/CRLF asset integrity and verifies styles in Chromium. Local layout and TLS checks passed again. Verify latest CI before merge. No production authorization.
+2026-12-31T15:05:00+03:00 · Antigravity · ZARVEKT-INFRA-CLOSURE · D:/FreightOS-Worktrees/zarvekt-edge · feat/zarvekt-public-edge (PR #99). Reconciled local fe469b9 + draft PR #99 (5fe9ddd) onto latest main f51337b (FUEL-INTELLIGENCE-01 preserved). Removed conflicting Caddyfile.zarvekt / .env.zarvekt.example / duplicate doc. Corrected branch-protection finding: repository ruleset 30139330 is active. Added per-page canonical URLs, private noindex layouts + proxy X-Robots-Tag, sanitized /api/public-status and /status.json, and cloudflare-dns-zarvekt.bind. Vulnerable Caddy v2.11.9 stays blocked from production release gate. Production NO-GO, LIVE_DATA_PRODUCTION_GATE=false, TR-ONLY-01, ZARVEKT.
 
 ## Previous sprint
 
@@ -12,15 +10,15 @@
 |---|---|
 | Aktif ajan | Antigravity |
 | Model | Gemini Helium (High) |
-| Aktif sprint | ROUTE-ECONOMICS-01 (Rota ekonomisi ve SMART-REST denetim kapanışı) |
-| Aktif Git dalı | `feat/route-economics-01` |
-| Başlangıç commit'i | `303ef5a` (`origin/main`) |
-| Son checkpoint commit'i | `feat/route-economics-01` PR ucu |
-| Görev başlangıç zamanı | 2026-12-31T12:34:52+03:00 |
-| Son güncelleme zamanı | 2026-12-31T12:43:00+03:00 |
+| Aktif sprint | FUEL-INTELLIGENCE-01 (Türkiye yakıt zekâsı ve 6 denetim bulgusu kapanışı) |
+| Aktif Git dalı | `feat/fuel-intelligence-01` |
+| Başlangıç commit'i | `2573e82` (`origin/main`) |
+| Son checkpoint commit'i | `feat/fuel-intelligence-01` PR ucu |
+| Görev başlangıç zamanı | 2026-12-31T13:13:56+03:00 |
+| Son güncelleme zamanı | 2026-12-31T13:22:00+03:00 |
 | Görev durumu | `AVAILABLE` |
-| Aktif çalışma alanı | `D:/FreightOS-Worktrees/route-economics-01` |
-| Sonraki görev | PR `quality`/`security` CI yeşil geçince `main` dalına birleştir, final `main` CI sonucunu ve canlı önizlemeyi güncel `main` üzerinden doğrula. Üretim **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`). Kapsam **yalnızca Türkiye (`TR-ONLY-01`)**, marka **ZARVEKT**. |
+| Aktif çalışma alanı | `D:/FreightOS-Worktrees/fuel-intelligence-01` |
+| Sonraki görev | PR `quality`/`security` CI yeşil geçince `main` dalına birleştir, final `main` CI sonucunu ve canlı önizlemeyi (`D:/FreightOS-Worktrees/main-preview`) güncel `main` üzerinden doğrula. Üretim **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`). Kapsam **yalnızca Türkiye (`TR-ONLY-01`)**, marka **ZARVEKT**. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 

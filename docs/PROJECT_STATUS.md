@@ -1,6 +1,16 @@
 # FreightOS project status
 
-2026-12-31 · [ZARVEKT](ZARVEKT_EDGE.md) · NO-GO. DNS, mailbox delivery and provider access remain unverified.
+## [ZARVEKT-INFRA-CLOSURE](ZARVEKT_EDGE.md) · 2026-12-31 (Tekilleştirilmiş Altyapı Hazırlığı)
+
+NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). `fe469b9` ve PR #99 (`5fe9ddd`) güncel `main` (`f51337b`, `FUEL-INTELLIGENCE-01`) üzerine birleştirildi. GitHub repository ruleset `30139330` (`FreightOS main review and CI`) aktiftir; savunmasız Caddy `v2.11.9` imajı (`image-dispositions.json`, bitiş `2027-01-15`) üretim `--release` kapısında engelli tutulur. DNS, e-posta teslimatı ve sağlayıcı kurulumları kurucu kimlik doğrulaması ve bütçe onayı bekliyor.
+
+## [FUEL-INTELLIGENCE-01](CHANGELOG.md) · 2026-12-31 (Türkiye Yakıt Zekâsı ve Denetim Kapanışı)
+
+`origin/main` (`2573e82`, `Quality` `52945056287` ve `Security` `52945056335` PASS) üzerinden izole `D:/FreightOS-Worktrees/fuel-intelligence-01` (`feat/fuel-intelligence-01`) ağacında tamamlandı. **ZARVEKT** müşteri markası, **yalnızca Türkiye (`TR-ONLY-01`)** kapsamı ve üretim **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`) korundu.
+
+- **Denetim kapanışı:** Bilinmeyen park/dinlenme/geçiş maliyeti `FULL` ve `netProfitTry` üretimini engeller; `tollFreeEvidence: 'VERIFIED_ZERO_TOLL'` pozitif kanıtı zorunlu; %50 gidiş sapması yerine gerçek Valhalla `approachKm`/`approachMinutes` ölçülür ve tüm sürüş limitleri kontrol edilir; `RouteEconomicsPanel` `departureAtIso` yerel tarihini (`toTurkeyLocalDate`) ve canlı `SmartRestPlanResponse` verisini kullanır; sentetik/doğrulanmamış rotalar önerilen sıralamadan hariç tutulur.
+- **Yakıt zekâsı:** `1.200` gerçek OSM istasyonu (`81` il, `ODbL-1.0`, `MD5: a1a0119710114b7ca5b20ec9da4b2c0d`, `hgvAccess: UNKNOWN`, `stationPriceTry: null`), `planFuelStops()`, `Decimal` güvenli `reconcileFuelExpenses()`, `/api/fuel-intelligence`, `GET /api/v1/routing/fuel-stations`, `POST /api/v1/routing/fuel-plan`, `POST /api/v1/routing/fuel-reconcile`, `SEC03_MATRIX.tsv`, `FreightOSMap` `fuel_recommended`/`fuel_alternative` işaretçileri ve `FuelIntelligencePanel`.
+- **Doğrulama:** `pnpm build` (`7/7`), `pnpm typecheck`, `pnpm lint`, `check-i18n`, `check-real-map-policy` (`0` ihlal), `semgrep` (`0` bulgu), API unit `297/297` (`fuel-intelligence` `6/6`, `smart-rest` `8/8`, `route-economics` `6/6`) ve canlı Valhalla 3.9.3 `turkey-probe-a1a01197` duman testi (İstanbul → Adana `891 km`, `34.62 L/100km`, `Opet/Mogaz` Bolu `741.7 L`, `approachMinutes: 4`, `detourKm: 0`, `detourMinutes: 31`, `finalFuelLitres: 633.21 L`).
 
 ## [ROUTE-ECONOMICS-01](CHANGELOG.md) · 2026-12-31 (Rota Ekonomisi ve SMART-REST Denetim Kapanışı)
 

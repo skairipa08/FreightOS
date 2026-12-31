@@ -10,8 +10,33 @@ type Currency = z.infer<typeof financeCurrency>;
 
 export const ENVIRONMENTAL_FUEL_MODEL_VERSION = 'env-fuel-v0.9.5-uncalibrated';
 
+export interface EnvironmentFuelSegmentInput {
+  distanceKm: number;
+  grossWeightKg?: number | null;
+  averageGradePct?: number | null;
+  durationBreakdown?: Pick<NonNullable<RouteLeg['segments'][number]['durationBreakdown']>, 'trafficDelayMinutes' | 'waitMinutes'>;
+  trafficDelayMinutesIncluded?: number;
+  borderWaitMinutes?: number | null;
+  weatherSample?: {
+    horizonExceeded?: boolean;
+    headwindKmh: number | null;
+    temperatureC: number | null;
+    rainMmPerHr: number | null;
+    snowCmPerHr: number | null;
+  } | null;
+}
+
+export interface EnvironmentFuelLegInput {
+  legId: string;
+  sequence: number;
+  payloadKg: number;
+  drivingMinutes: number;
+  calendarDurationMinutes?: number;
+  segments: readonly EnvironmentFuelSegmentInput[];
+}
+
 export interface EvaluateEnvironmentFuelParams {
-  legs: readonly RouteLeg[];
+  legs: readonly EnvironmentFuelLegInput[];
   curve?: Curve;
   emptyCurve?: Curve;
   isReeferEquipment?: boolean;
@@ -79,7 +104,7 @@ export function evaluateEnvironmentalFuelImpact(
       const weightRatio = grossKg / 40_000; // Reference 40t gross combination
 
       // 1) Road grade adjustment (scaled by THIS leg's gross combination weight)
-      if (seg.averageGradePct !== null && Number.isFinite(seg.averageGradePct)) {
+      if (seg.averageGradePct !== null && seg.averageGradePct !== undefined && Number.isFinite(seg.averageGradePct)) {
         // Positive grade incurs higher heavy-duty potential energy loss; slight regen/coast benefit on negative grade clamped
         const effectiveGradeFactor =
           seg.averageGradePct > 0

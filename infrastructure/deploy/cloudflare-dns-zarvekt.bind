@@ -1,0 +1,60 @@
+; ============================================================================
+; ZARVEKT (zarvekt.com) — Cloudflare DNS Bölge Şablonu (BIND)
+; Tarih: 2026-12-31 · Mevcut Yayın Durumu: NO-GO
+;
+; Dış gözlem (31.12.2026):
+;   NS: ns61.domaincontrol.com, ns62.domaincontrol.com (GoDaddy)
+;   zarvekt.com.      A      160.153.0.249   (GoDaddy park — uygulamada kullanmayın)
+;   www.zarvekt.com.  CNAME  zarvekt.com.
+;   _dmarc            TXT    "v=DMARC1; p=quarantine; adkim=r; aspf=r; rua=mailto:dmarc_rua@onsecureserver.net;"
+;   MX / kök SPF TXT  (yok)
+;   DNSSEC (DS)       (devre dışı / delegationSigned=false)
+;   RDAP status       clientDelete/Renew/Transfer/UpdateProhibited
+;                     (clientRenewProhibited otomatik yenileme tercihini göstermez)
+;
+; KURAL: Asılı (dangling) DNS kaydı veya henüz hazır olmayan servis açılmaz.
+; E-posta kayıtları her zaman DNS-only (gri bulut) tutulur.
+; ============================================================================
+
+$ORIGIN zarvekt.com.
+$TTL 300
+
+; --- 1. Kurumsal Web & Kanonik Yönlendirme (Sunucu/Origin Onaylandıktan Sonra) ---
+; @       IN  A       <CORPORATE_ORIGIN_IPV4> ; Proxy: ON (Full Strict TLS)
+; www     IN  CNAME   zarvekt.com.            ; Redirect Rule: www -> https://zarvekt.com (308)
+
+; --- 2. Kapalı / Hazır Olmayan Alt Alan Adları (ŞİMDİLİK YORUMDA — Asılı Kayıt Yok) ---
+; app     IN  A       <PROD_ORIGIN_IPV4>      ; NO-GO kalkınca ve Caddy CVE yaması sonrası
+; api     IN  A       <PROD_ORIGIN_IPV4>      ; Harici istemci gerekirse (varsayılan same-origin /api)
+; demo    IN  CNAME   <DEMO_TUNNEL_OR_HOST>   ; Zero Trust Access + davetli OTP ZORUNLU
+; admin   IN  A       <PROD_ORIGIN_IPV4>      ; Zero Trust Access + mTLS + ADMIN_*_USER_IDS
+; staging IN  A       <STAGING_ORIGIN_IPV4>   ; Zero Trust Access + ekip MFA ZORUNLU
+; status  IN  CNAME   <STATUS_PROVIDER_HOST>  ; Salt okunur harici durum servisi
+
+; --- 3. Kurumsal E-Posta (Sağlayıcı Seçilip Kutu Açıldıktan Sonra — DNS-only) ---
+; Seçenek A: Zoho Mail (EU bölgesi) — MX/SPF/DKIM değerlerini Zoho panelinden doğrulayın:
+; @       IN  MX  10  mx.zoho.eu.
+; @       IN  MX  20  mx2.zoho.eu.
+; @       IN  MX  50  mx3.zoho.eu.
+; @       IN  TXT     "v=spf1 include:zoho.eu ~all"
+; zmail._domainkey IN TXT "v=DKIM1; k=rsa; p=<ZOHO_DKIM_PUBLIC_KEY>"
+;
+; İşlemsel e-posta (Resend vb.): itibar izolasyonu için ayrı alt alan adı (send.zarvekt.com)
+; önerilir; gerçek kayıtlar sağlayıcı panelinden alınır.
+
+; --- 4. DMARC (Mevcut kaydı çoğaltmayın veya zayıflatmayın) ---
+; security@zarvekt.com kutusu doğrulandıktan sonra harici rua adresini değiştirin:
+; _dmarc  IN  TXT     "v=DMARC1; p=quarantine; sp=reject; adkim=s; aspf=s; pct=100; rua=mailto:security@zarvekt.com"
+
+; --- 5. CAA (Yalnızca yetkili sertifika otoriteleri) ---
+@       IN  CAA 0 issue "letsencrypt.org"
+@       IN  CAA 0 issue "pki.goog"
+@       IN  CAA 0 issue "digicert.com"
+@       IN  CAA 0 issue "sectigo.com"
+@       IN  CAA 0 issuewild "letsencrypt.org"
+@       IN  CAA 0 issuewild "pki.goog"
+@       IN  CAA 0 iodef "mailto:security@zarvekt.com"
+
+; --- 6. DNSSEC ---
+; Cloudflare Active olduktan sonra DNSSEC açılır, üretilen DS kaydı GoDaddy'ye girilir
+; ve doğrulayan çözümleyicide AD bayrağı / RDAP delegationSigned:true teyit edilir.

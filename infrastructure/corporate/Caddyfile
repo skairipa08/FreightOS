@@ -25,7 +25,7 @@ https://www.zarvekt.com, https://zarvekt.com {
 	header / Link "<https://zarvekt.com/>; rel=canonical"
 	@static {
 		method GET HEAD
-		path / /site.css /tokens.css /icon.svg /docks.webp /robots.txt /sitemap.xml
+		path / /site.css /tokens.css /icon.svg /docks.webp /robots.txt /sitemap.xml /status.json
 	}
 	handle @static {
 		root * /srv

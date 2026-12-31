@@ -6,8 +6,9 @@ import {
   type RouteAlternative,
   type RouteEconomicsAlternativeInput,
   type RouteEconomicsRankingMode,
+  type SmartRestPlanResponse,
 } from '@freightos/contracts';
-import { compareRouteEconomics } from '@freightos/routing';
+import { compareRouteEconomics, toTurkeyLocalDate } from '@freightos/routing';
 import { AlertTriangle, BarChart3, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useRoutingCopy } from './routing-copy';
@@ -64,6 +65,8 @@ export function RouteEconomicsPanel({
   alternatives,
   selectedAlternativeId,
   onSelectAlternative,
+  departureAtIso,
+  smartRestPlanByAlt,
   revenueTry,
   isViewer,
   demo,
@@ -72,6 +75,8 @@ export function RouteEconomicsPanel({
   alternatives: readonly RouteAlternative[];
   selectedAlternativeId: string | null;
   onSelectAlternative: (id: string) => void;
+  departureAtIso?: string;
+  smartRestPlanByAlt?: Record<string, SmartRestPlanResponse | null>;
   revenueTry?: string | null;
   isViewer?: boolean;
   demo?: boolean;
@@ -85,17 +90,30 @@ export function RouteEconomicsPanel({
       alternatives.map(alt => {
         const emptyKm = alt.legs.filter(l => !l.isLoaded).reduce((s, l) => s + l.distanceKm, 0);
         const loadedKm = alt.legs.filter(l => l.isLoaded).reduce((s, l) => s + l.distanceKm, 0);
-        const restAndBreakMinutes = alt.driverCompliance
-          ? alt.driverCompliance.totalBreakMinutes
-            + alt.driverCompliance.totalDailyRestMinutes
-            + alt.driverCompliance.totalWeeklyRestMinutes
-          : 0;
+        const smartRest = smartRestPlanByAlt?.[alt.alternativeId] ?? null;
+        const restAndBreakMinutes = smartRest
+          ? smartRest.economics.totalBreakMinutes
+            + smartRest.economics.totalDailyRestMinutes
+            + smartRest.economics.totalWeeklyRestMinutes
+          : alt.driverCompliance
+            ? alt.driverCompliance.totalBreakMinutes
+              + alt.driverCompliance.totalDailyRestMinutes
+              + alt.driverCompliance.totalWeeklyRestMinutes
+            : 0;
+        const detourMinutes = smartRest?.economics.totalVerifiedDetourMinutes ?? 0;
         const tollEvents = alt.tollSummary?.events ?? [];
-        const isTollFree =
-          tollEvents.length === 0
-          && alt.tollSummary?.coverageStatus !== 'UNAVAILABLE'
-          && alt.tollSummary?.coverageStatus !== 'PARTIAL'
-          && Number(alt.tollSummary?.completeTotalAmount ?? alt.tollSummary?.knownTotalAmount ?? 0) === 0;
+        const hasVerifiedZeroToll =
+          alt.tollSummary?.coverageStatus === 'VERIFIED_FREE_ROAD'
+          && alt.tollSummary.unknownTollKm === 0
+          && tollEvents.length === 0
+          && Number(alt.tollSummary.completeTotalAmount ?? 0) === 0;
+        const tollFreeEvidence: RouteEconomicsAlternativeInput['tollFreeEvidence'] =
+          tollEvents.length > 0
+            ? 'HAS_TOLL_EVENTS'
+            : hasVerifiedZeroToll
+              ? 'VERIFIED_ZERO_TOLL'
+              : 'UNVERIFIED_MISSING_DATA';
+        const isTollFree = hasVerifiedZeroToll;
         const hasFerry = Boolean(alt.legs.some(l => l.segments.some(s => s.roadClass === 'FERRY')));
         const curr = alt.economicSummary?.currency;
         const isTry = curr === 'TRY' || !curr;
@@ -118,6 +136,19 @@ export function RouteEconomicsPanel({
         const vehicleOpTry = baseIsFull && !vehicleOpRes.hasMissing ? vehicleOpRes.sum : null;
         const ferryCostTry = hasFerry ? ferryRes.sum : '0.00';
 
+        // Reconcile smart-rest incremental cost cleanly without double-counting when base includes rest time.
+        const baseIncludesRestTime = smartRest
+          ? smartRest.economics.duplicateRestTimePrevented
+          : Boolean(driverCostTry !== null && restAndBreakMinutes > 0);
+        const restIncrementalCostTry = smartRest && !baseIncludesRestTime && smartRest.economics.totalKnownIncrementalTry !== null
+          ? smartRest.economics.totalKnownIncrementalTry.toFixed(2)
+          : null;
+        const parkingFeeStatus: RouteEconomicsAlternativeInput['parkingFeeStatus'] = smartRest
+          ? smartRest.economics.parkingFeeStatus
+          : restAndBreakMinutes > 0
+            ? 'UNKNOWN_NOT_ASSUMED_ZERO'
+            : 'KNOWN';
+
         // Include traffic delays & operational waits so time comparison & cost-per-hour-saved match total calendar time.
         const trafficDelayMinutes = alt.durationBreakdown?.trafficDelayMinutes
           ?? alt.trafficSummary?.totalDelayMinutes
@@ -130,6 +161,7 @@ export function RouteEconomicsPanel({
           alternativeId: alt.alternativeId,
           label: alt.label,
           isTollFree,
+          tollFreeEvidence,
           hasFerry,
           objectivesMatched: [...alt.objectivesMatched],
           actualDistanceKm: alt.totalDistanceKm,
@@ -139,7 +171,7 @@ export function RouteEconomicsPanel({
           trafficDelayMinutes,
           waitMinutes,
           restAndBreakMinutes,
-          detourMinutes: 0,
+          detourMinutes,
           fuelCostTry,
           tollCostTry,
           tollTariffValidity: 'UNKNOWN',
@@ -153,9 +185,9 @@ export function RouteEconomicsPanel({
           ferryCostTry,
           driverCostTry,
           vehicleOperatingCostTry: vehicleOpTry,
-          restIncrementalCostTry: null,
-          baseIncludesRestTime: Boolean(driverCostTry !== null && restAndBreakMinutes > 0),
-          parkingFeeStatus: restAndBreakMinutes > 0 ? 'UNKNOWN_NOT_ASSUMED_ZERO' : 'KNOWN',
+          restIncrementalCostTry,
+          baseIncludesRestTime,
+          parkingFeeStatus,
           revenueTry: revenueTry && revenueTry.trim() ? revenueTry.trim() : null,
           legCount: Math.max(1, alt.legs.length),
           multiStop: alt.legs.length > 1,
@@ -164,7 +196,12 @@ export function RouteEconomicsPanel({
           vatRate: '0.20',
         };
       }),
-    [alternatives, revenueTry],
+    [alternatives, revenueTry, smartRestPlanByAlt],
+  );
+
+  const effectiveDateIso = useMemo(
+    () => (departureAtIso ? toTurkeyLocalDate(departureAtIso) : toTurkeyLocalDate(new Date().toISOString())),
+    [departureAtIso],
   );
 
   const comparison = useMemo(() => {
@@ -173,10 +210,10 @@ export function RouteEconomicsPanel({
       rankingMode,
       baselineAlternativeId: selectedAlternativeId ?? undefined,
       alternatives: inputs,
-      effectiveDateIso: new Date().toISOString().slice(0, 10),
+      effectiveDateIso,
       redactFinancials: Boolean(isViewer),
     });
-  }, [inputs, rankingMode, selectedAlternativeId, isViewer]);
+  }, [inputs, rankingMode, selectedAlternativeId, effectiveDateIso, isViewer]);
 
   if (!comparison) return null;
 
@@ -219,6 +256,29 @@ export function RouteEconomicsPanel({
           `Autorisierte KGM/BOT-Tarife 2026 (geprüft bis ${comparison.tariffSourcesVerifiedUntil}). Teilkosten werden niemals als Gesamtkosten ausgegeben.`,
         )}
       </p>
+
+      {comparison.excludedUnverifiedCount > 0 && (
+        <div
+          role="status"
+          style={{
+            padding: '8px 12px',
+            marginBottom: '10px',
+            borderRadius: '6px',
+            border: '1px solid #b45309',
+            fontSize: '0.82rem',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
+          }}
+        >
+          <AlertTriangle size={14} color="#b45309" aria-hidden="true" />
+          {tr(
+            `${comparison.excludedUnverifiedCount} doğrulanmamış/sentetik rota önerilen ekonomik sıralamadan hariç tutuldu.`,
+            `${comparison.excludedUnverifiedCount} unverified/synthetic route(s) excluded from verified economic recommendations.`,
+            `${comparison.excludedUnverifiedCount} nicht verifizierte Route(n) ausgeschlossen.`,
+          )}
+        </div>
+      )}
 
       {comparison.tollFreeMatchesCheapest === false && (
         <div

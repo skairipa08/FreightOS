@@ -31,3 +31,5 @@ export * from './smart-rest-planner';
 export * from './valhalla-detour';
 export * from './tr-toll-tariffs';
 export * from './route-economics';
+export * from './tr-fuel-stations';
+export * from './fuel-intelligence';

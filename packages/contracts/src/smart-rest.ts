@@ -65,6 +65,8 @@ export type TrRestFacilityRecord = z.infer<typeof trRestFacilityRecordSchema>;
 export const smartRestFacilityDetourSchema = z.strictObject({
   detourKm: z.number().finite().nonnegative().nullable(),
   detourMinutes: z.number().finite().nonnegative().nullable(),
+  approachKm: z.number().finite().nonnegative().nullable().optional(),
+  approachMinutes: z.number().finite().nonnegative().nullable().optional(),
   source: z.enum(['VALHALLA_ROAD', 'UNAVAILABLE']),
   reason: z.string().max(160).optional(),
 });
@@ -153,6 +155,7 @@ export const smartRestPlanRequestSchema = z.strictObject({
   baseCpieScope: z.enum(['FULL', 'VARIABLE', 'PARTIAL', 'UNAVAILABLE']).default('UNAVAILABLE'),
   baseCpieIncludesRestTime: z.boolean().default(false),
   baseCpieIncludesDriverCost: z.boolean().default(false),
+  parkingFeeKnownTry: z.number().finite().nonnegative().max(100000).nullable().optional(),
   routeObjectives: z.array(z.enum(['FASTEST', 'SHORTEST', 'CHEAPEST', 'LOWEST_ECONOMIC_COST', 'NO_TOLL'])).default(['FASTEST']),
   avoidTolls: z.boolean().default(false),
   avoidFerry: z.boolean().default(false),
@@ -199,7 +202,8 @@ export const smartRestEconomicsSchema = z.object({
   incrementalDetourFuelTry: z.number().nonnegative().nullable(),
   incrementalBreakRestTimeCostTry: z.number().nonnegative().nullable(),
   incrementalDetourTimeCostTry: z.number().nonnegative().nullable(),
-  parkingFeeStatus: z.literal('UNKNOWN_NOT_ASSUMED_ZERO'),
+  parkingFeeStatus: z.enum(['KNOWN', 'UNKNOWN_NOT_ASSUMED_ZERO']),
+  parkingFeeKnownTry: z.number().nonnegative().nullable().default(null),
   knownSubtotalTry: z.number().nonnegative().nullable().default(null),
   totalKnownIncrementalTry: z.number().nonnegative().nullable(),
   adjustedCpieScope: z.enum(['FULL', 'PARTIAL', 'UNAVAILABLE']).default('UNAVAILABLE'),

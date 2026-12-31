@@ -1,6 +1,24 @@
 # Özellik durumu
 
-2026-12-31 · [ZARVEKT](ZARVEKT_EDGE.md) · Local corporate preview only. Contact and demo access remain closed.
+## [ZARVEKT-INFRA-CLOSURE](ZARVEKT_EDGE.md) · 2026-12-31 (İzole Kurumsal Tanıtım, Kapalı Ortamlar ve SEO)
+
+NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). Kapsam **yalnızca Türkiye**, marka **ZARVEKT**. İzole Türkçe statik kurumsal tanıtım (`infrastructure/corporate/`), kapalı `compose.no-go.yaml` + üç ayrı ortam katmanı (`production`, `staging`, `demo`), `cloudflare-dns-zarvekt.bind`, sayfa bazlı canonical URL, özel ekranlarda `noindex`/`X-Robots-Tag` ve sterilize edilmiş `/api/public-status` + `/status.json` hazırlandı. Demo/staging erişimi kimlik doğrulama/Access kurulana kadar kapalı tutulur. Canlı GoDaddy/Cloudflare DNS yazımı, e-posta teslimatı ve sunucu satın alımı yapılmadı.
+
+## [FUEL-INTELLIGENCE-01](CHANGELOG.md) · 2026-12-31 (Türkiye Yakıt Zekâsı ve Denetim Kapanışı)
+
+NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). Kapsam **yalnızca Türkiye (`TR-ONLY-01`)**, müşteri markası **ZARVEKT**. Taban: `main` `2573e82` (PR #98, `Quality` `52945056287` ve `Security` `52945056335` PASS).
+
+- **Doğrulanan denetim bulgularının kapanışı:**
+  - **Bilinmeyen maliyet engeli:** Bilinmeyen park ücreti (`parkingFeeStatus: 'UNKNOWN_NOT_ASSUMED_ZERO'`), eksik dinlenme maliyeti veya geçiş ücreti `FULL` toplamı ve doğrulanmış net kârı (`netProfitTry`) kesinlikle engeller.
+  - **Pozitif ücretsiz yol kanıtı:** `isTollFree` sınıflandırması yalnızca `tollFreeEvidence: 'VERIFIED_ZERO_TOLL'` (`coverageStatus === 'VERIFIED_FREE_ROAD' && unknownTollKm === 0 && events.length === 0`) ile kabul edilir; eksik veri asla sıfır sayılmaz.
+  - **Gerçek yaklaşma sapması & tüm sürüş limitleri:** Varsayılan %50 gidiş sapması kaldırıldı; Valhalla `/truck-routes` üzerinden gerçek `anchor -> facility` (`approachKm`, `approachMinutes`) ölçülür (eksikse `UNVERIFIED_DETOUR_UNKNOWN`). Sürekli, günlük, haftalık ve iki haftalık limitlerin tamamı kontrol edilir.
+  - **Seçilen rota geometrisi & kalkış tarihi:** `RouteEconomicsPanel` artık `departureAtIso` değerini `toTurkeyLocalDate()` ile Türkiye yerel tarihine çevirir ve canlı `SmartRestPlanResponse` sonuçlarını çift sayım olmadan doğrudan rota ekonomisine aktarır.
+  - **Doğrulanmamış/sentetik rota izolasyonu:** `dataSourceKind !== 'LIVE_PROVIDER'` rotalar `FULL` toplamdan, `LOWEST_ECONOMIC_COST`, `HIGHEST_PROFIT` ve `BALANCED_TOP` önerilerinden çıkarılır (`excludedUnverifiedCount`).
+- **Türkiye yakıt zekâsı (`@freightos/routing`):**
+  - **Gerçek OSM istasyon kataloğu:** `infrastructure/valhalla/extract_tr_fuel_stations.py` ile `turkey-latest.osm.pbf` (`MD5: a1a0119710114b7ca5b20ec9da4b2c0d`, `ODbL-1.0`) verisinden **`1.200` istasyon (`81` il)** çıkarıldı (`1.109` açık dizel, `22` açık AdBlue, `21` sınır dışı ve `1` özel kayıt elendi). Katalogda açık `hgv=yes|designated|only` etiketi bulunmadığından tamamı dürüstçe `UNKNOWN`, pompa fiyatları `UNAVAILABLE` tutulur.
+  - **Planlama & mutabakat motoru:** `planFuelStops()` (`evaluateEnvironmentalFuelImpact` yeniden kullanımı, `accuracyGuaranteed: false`, depo/rezerv/sıralı ikmal, tazelik kontrolü `FRESH`/`STALE`/`FUTURE_REJECTED`, ortak Valhalla sapma ölçümü, `combinedWithRestEventId` ile mola+yakıt birleştirme, `VIEWER` redaksiyonu) ve `Decimal` güvenli `reconcileFuelExpenses()`. Sapma yolu ayrıldığında (`detourKm > 0 || detourMinutes > 0`) bilinmeyen sapma geçiş ücreti `null` kalır (`DETOUR_TOLL_UNVERIFIED_NOT_ASSUMED_ZERO`).
+  - **API & UI:** `GET/POST /api/fuel-intelligence`, `GET /api/v1/routing/fuel-stations`, `POST /api/v1/routing/fuel-plan`, `POST /api/v1/routing/fuel-reconcile` (`finance-read`, [SEC03_MATRIX.tsv](security/SEC03_MATRIX.tsv) güncel), haritada `fuel_recommended`/`fuel_alternative` işaretçileri, `FuelIntelligencePanel` ve sürücü/filo/planlama/sefer/sürücü portalı entegrasyonları.
+- **Dış engeller (`BLOCKED_EXTERNAL` / `UNAVAILABLE`):** Yetkili canlı pompa fiyatı API'si (EPDK/ticari akaryakıt beslemesi), OSM `hgv` erişim etiket eksikliği ve sapma geçiş ücreti doğrulaması.
 
 ## [ROUTE-ECONOMICS-01](CHANGELOG.md) · 2026-12-31 (Rota Ekonomisi ve SMART-REST Denetim Kapanışı)
 

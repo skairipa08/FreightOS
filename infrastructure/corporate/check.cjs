@@ -18,8 +18,22 @@ function read(path, servername = 'zarvekt.com', method = 'GET') {
   });
 }
 
+function readBody(path, servername = 'zarvekt.com', method = 'GET') {
+  return new Promise((resolve, reject) => {
+    const req = https.request({hostname: '127.0.0.1', port: 18443, ca, servername,
+      headers: {Host: servername}, method, path, timeout: 5000}, response => {
+      const chunks = [];
+      response.on('data', chunk => chunks.push(chunk));
+      response.on('end', () => resolve({statusCode: response.statusCode, headers: response.headers, body: Buffer.concat(chunks).toString('utf8')}));
+    });
+    req.on('timeout', () => req.destroy(new Error('Timeout')));
+    req.on('error', reject);
+    req.end();
+  });
+}
+
 async function check() {
-  for (const path of ['/', '/site.css', '/tokens.css', '/icon.svg', '/docks.webp', '/robots.txt', '/sitemap.xml']) {
+  for (const path of ['/', '/site.css', '/tokens.css', '/icon.svg', '/docks.webp', '/robots.txt', '/sitemap.xml', '/status.json']) {
     const response = await read(path);
     assert.equal(response.statusCode, 200, path);
     if (path === '/') assert.equal(response.headers.link, '<https://zarvekt.com/>; rel=canonical');
@@ -28,6 +42,10 @@ async function check() {
     assert.equal(response.headers['x-frame-options'], 'DENY');
     assert.ok(response.headers['strict-transport-security']);
   }
+  const statusRes = await readBody('/status.json');
+  assert.equal(statusRes.statusCode, 200);
+  const statusJson = JSON.parse(statusRes.body);
+  assert.deepEqual(statusJson, {service: 'zarvekt-corporate', status: 'preview', production: 'NO-GO', liveDataGate: false});
   const redirect = await read('/a?q=1', 'www.zarvekt.com');
   assert.equal(redirect.statusCode, 308);
   assert.equal(redirect.headers.location, 'https://zarvekt.com/a?q=1');

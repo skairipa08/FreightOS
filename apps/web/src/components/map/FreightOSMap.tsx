@@ -61,7 +61,7 @@ export interface FreightOSMapWaypoint {
   id: string;
   label: string;
   coord: LngLat;
-  kind?: 'origin' | 'destination' | 'waypoint' | 'vehicle' | 'rest_recommended' | 'rest_alternative';
+  kind?: 'origin' | 'destination' | 'waypoint' | 'vehicle' | 'rest_recommended' | 'rest_alternative' | 'fuel_recommended' | 'fuel_alternative';
   detail?: string;
 }
 
@@ -946,9 +946,13 @@ export function FreightOSMap({
                 ? '#6d28d9'
                 : wp.kind === 'rest_alternative'
                   ? '#64748b'
-                  : '#d97706';
+                  : wp.kind === 'fuel_recommended'
+                    ? '#0f766e'
+                    : wp.kind === 'fuel_alternative'
+                      ? '#475569'
+                      : '#d97706';
       const scale =
-        wp.kind === 'waypoint' || wp.kind === 'rest_alternative'
+        wp.kind === 'waypoint' || wp.kind === 'rest_alternative' || wp.kind === 'fuel_alternative'
           ? 0.72
           : 0.88;
       const marker = new maplibre.Marker({ color, scale })

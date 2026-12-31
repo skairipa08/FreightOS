@@ -157,7 +157,7 @@ function DriverDialog({ context, id, canManage, close, saved }: {
             )
           }
         >
-          Akıllı Mola Planla (TR KTY Md. 98)
+          Akıllı Mola &amp; Yakıt Planla (TR)
         </Button>
       </div>
       <AssetAssignments context={context} filter={{ driverId: driver.id }} />

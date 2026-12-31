@@ -1,6 +1,12 @@
 # Yol haritası
 
-2026-12-31 · [ZARVEKT](ZARVEKT_EDGE.md) · Next steps are authenticated zone export, owner controls and private access validation.
+## [ZARVEKT-INFRA-CLOSURE](ZARVEKT_EDGE.md) · 2026-12-31
+
+Sonraki adımlar kurucu onaylı GoDaddy/Cloudflare bölge aktarımı, DNSSEC, kurumsal e-posta (Zoho/Exchange + Resend) teslimat testi, barındırma seçimi ve savunmasız Caddy `v2.11.9` imajındaki HIGH CVE'lerin üst akış yamasıyla kapatılmasıdır.
+
+## [FUEL-INTELLIGENCE-01](CHANGELOG.md) · 2026-12-31
+
+6 doğrulanmış denetim bulgusu kapatıldı (bilinmeyen park/dinlenme/geçiş maliyeti engeli, pozitif `VERIFIED_ZERO_TOLL` kanıtı, gerçek Valhalla yaklaşma sapması ve tüm sürüş limitleri, `departureAtIso` + canlı smart-rest beslemesi, sentetik rota izolasyonu). Türkiye genelinde `1.200` gerçek OSM akaryakıt istasyonu (`81` il, `ODbL-1.0`), tüketim/depo/rezerv/sıralı ikmal planlaması, mola+yakıt birleştirme, `Decimal` güvenli yakıt mutabakatı, API ve UI entegrasyonu tamamlandı. Canlı pompa fiyatı beslemesi ve OSM `hgv` erişim etiketleri açık dış bağımlılık olarak korunur; üretim **NO-GO**, kapsam **TR-ONLY-01**, marka **ZARVEKT**.
 
 ## [ROUTE-ECONOMICS-01](CHANGELOG.md) · 2026-12-31
 

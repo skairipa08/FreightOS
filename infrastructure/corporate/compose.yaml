@@ -15,6 +15,7 @@ services:
       - ./public/site.css:/srv/site.css:ro
       - ./public/robots.txt:/srv/robots.txt:ro
       - ./public/sitemap.xml:/srv/sitemap.xml:ro
+      - ./public/status.json:/srv/status.json:ro
       - ../../apps/web/src/app/icon.svg:/srv/icon.svg:ro
       - ../../packages/design-tokens/tokens.css:/srv/tokens.css:ro
       - ../../apps/web/public/visuals/logistics-docks-1536.webp:/srv/docks.webp:ro

@@ -314,7 +314,7 @@ function TripDocumentsTrustPanel({ trip, context }: { trip: Trip; context: Opera
             )
           }
         >
-          Akıllı Mola (TR KTY Md. 98)
+          Mola &amp; Yakıt Planı (TR)
         </Button>
       </div>
 
