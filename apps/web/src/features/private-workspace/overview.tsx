@@ -88,12 +88,19 @@ export function OperationsOverview({ openPlanning, openFreight, openFinance, ope
               routeCalculateResponseSchema,
               { organizationId, signal },
             );
+            if (snap.dataSourceKind !== 'LIVE_PROVIDER') return null;
             const selectedAlt =
               snap.alternatives.find(alt => alt.alternativeId === snap.selectedAlternativeId)
               ?? snap.alternatives[0];
-            if (!selectedAlt) return null;
+            if (!selectedAlt || selectedAlt.dataSourceKind !== 'LIVE_PROVIDER') return null;
             const legs = selectedAlt.legs
               .map(leg => {
+                if (leg.dataSourceKind !== 'LIVE_PROVIDER') return null;
+                if (leg.providerId === 'CUSTOM' || leg.provenanceEvidence !== undefined) {
+                  if (!leg.provenanceEvidence?.verified || !leg.provenanceEvidence?.trustAnchorVerified) {
+                    return null;
+                  }
+                }
                 const validated = validateContinuousLineCoords(leg.geometry);
                 return validated ? { geometry: validated, isLoaded: true } : null;
               })
@@ -126,6 +133,16 @@ export function OperationsOverview({ openPlanning, openFreight, openFinance, ope
   return <>
     <OperationResult pending={overview.isPending} error={overview.error}
       retry={() => overview.error instanceof ApiError && overview.error.status === 401 ? context.expire() : void overview.refetch()} />
+    {overview.isPending && !data && (
+      <div aria-hidden="true" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div className="s2-dispatch-strip private-metrics operations-overview-metrics" style={{ minHeight: 74, opacity: 0.45 }} />
+        <div className="private-panel overview-action-panel" style={{ minHeight: 196, opacity: 0.45 }} />
+        <div className="operations-overview-lists" style={{ minHeight: 220, opacity: 0.45 }}>
+          <div className="private-panel" style={{ minHeight: 220 }} />
+          <div className="private-panel" style={{ minHeight: 220 }} />
+        </div>
+      </div>
+    )}
     {data && <>
       <div className="s2-dispatch-strip private-metrics operations-overview-metrics">
         {[
@@ -237,7 +254,7 @@ export function OperationsOverview({ openPlanning, openFreight, openFinance, ope
           <dd>{financeLabels.money(row.profit, row.currency)}</dd></div>)}
       </dl>}
     </section>}
-    <section className="private-panel">
+    <section className="private-panel" style={{ minHeight: 220 }}>
       <div className="private-section-head">
         <h2>{t.recentLoads}</h2>
         <Button className="secondary" onClick={openFreight}>{t.myFreight}<ArrowRight size={16} aria-hidden="true" /></Button>
@@ -246,16 +263,18 @@ export function OperationsOverview({ openPlanning, openFreight, openFinance, ope
         retry={() => freight.error instanceof ApiError && freight.error.status === 401 ? context.expire() : void freight.refetch()} />
       {!!freight.data?.items.length && <PrivateFreightTable items={freight.data.items.slice(0, 5)} />}
     </section>
-    <OperationsDataMap
-      title={tr('Operasyon Haritası (Yetkili Filo & Seferler)', 'Operations Map (Authorized Fleet & Trips)', 'Einsatzkarte (Autorisierte Flotte & Fahrten)')}
-      vehicles={vehiclesQuery.data?.items ?? []}
-      trips={overviewTrips}
-      routes={savedRoutesQuery.data ?? []}
-      demo={Boolean(context.demo)}
-      locale={locale === 'en' ? 'en' : locale === 'de' ? 'de' : 'tr'}
-      height={280}
-      testId="overview-operations-map"
-    />
+    <div style={{ minHeight: 356, contain: 'layout' }}>
+      <OperationsDataMap
+        title={tr('Operasyon Haritası (Yetkili Filo & Seferler)', 'Operations Map (Authorized Fleet & Trips)', 'Einsatzkarte (Autorisierte Flotte & Fahrten)')}
+        vehicles={vehiclesQuery.data?.items ?? []}
+        trips={overviewTrips}
+        routes={savedRoutesQuery.data ?? []}
+        demo={Boolean(context.demo)}
+        locale={locale === 'en' ? 'en' : locale === 'de' ? 'de' : 'tr'}
+        height={280}
+        testId="overview-operations-map"
+      />
+    </div>
     {selected && data && <TripDialog key={selected} context={context} id={selected} timeZone={data.timeZone}
       close={() => setSelected(null)} saved={() => {}} />}
   </>;

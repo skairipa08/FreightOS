@@ -51,6 +51,10 @@ export const MAP_CONFIG = {
     [25.5, 35.8],
     [44.9, 42.2],
   ] as [LngLat, LngLat],
+  trBgBounds: [
+    [22.3, 35.8],
+    [44.9, 44.3],
+  ] as [LngLat, LngLat],
   defaultCenter: [30.78, 40.80] as LngLat,
   defaultZoom: 9.8,
   pitch3D: 58,
@@ -59,6 +63,25 @@ export const MAP_CONFIG = {
   maxZoom: 18.5,
   fallbackBuildingHeightM: 9,
 } as const;
+
+export const TURKEY_CITY_PRESETS: Record<string, MapViewportPreset> = {
+  turkey: { id: 'turkey', center: [35.15, 39.05], zoom: 5.7, pitch: 0, bearing: 0 },
+  trbg: { id: 'trbg', center: [33.5, 39.8], zoom: 5.1, pitch: 0, bearing: 0 },
+  sofia: { id: 'sofia', center: [23.321868, 42.697708], zoom: 12.6, pitch: 45, bearing: 0 },
+  plovdiv: { id: 'plovdiv', center: [24.74529, 42.135408], zoom: 12.6, pitch: 45, bearing: 0 },
+  istanbul: { id: 'istanbul', center: [28.975872, 41.006381], zoom: 12.6, pitch: 45, bearing: -12 },
+  ankara: { id: 'ankara', center: [32.85411, 39.92077], zoom: 12.6, pitch: 45, bearing: 0 },
+  izmir: { id: 'izmir', center: [27.142826, 38.423734], zoom: 12.6, pitch: 45, bearing: 10 },
+  bursa: { id: 'bursa', center: [29.060964, 40.188528], zoom: 12.6, pitch: 45, bearing: -8 },
+  antalya: { id: 'antalya', center: [30.713323, 36.896891], zoom: 12.6, pitch: 45, bearing: 0 },
+  samsun: { id: 'samsun', center: [36.33, 41.28667], zoom: 12.6, pitch: 45, bearing: 0 },
+  trabzon: { id: 'trabzon', center: [39.716763, 41.002697], zoom: 12.6, pitch: 45, bearing: 0 },
+  erzurum: { id: 'erzurum', center: [41.267885, 39.904319], zoom: 12.6, pitch: 45, bearing: 0 },
+  van: { id: 'van', center: [43.372979, 38.501208], zoom: 12.6, pitch: 45, bearing: 0 },
+  gaziantep: { id: 'gaziantep', center: [37.38332, 37.06622], zoom: 12.6, pitch: 45, bearing: 0 },
+  diyarbakir: { id: 'diyarbakir', center: [40.236354, 37.916222], zoom: 12.6, pitch: 45, bearing: 0 },
+  mardin: { id: 'mardin', center: [40.724477, 37.321163], zoom: 12.6, pitch: 45, bearing: 0 },
+};
 
 export const DUZCE_SAKARYA_PRESETS: Record<string, MapViewportPreset> = {
   corridor: {

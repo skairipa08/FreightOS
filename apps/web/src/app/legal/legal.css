@@ -12,7 +12,7 @@
 .law-banner {
   color: var(--s2-text);
   background: linear-gradient(90deg, #081617 4%, #081617f7 26%, #081617ab 54%, #0816171a),
-    url('/visuals/freight-highway-1536.webp') center 55%/cover;
+    url('/visuals/logistics-docks-1536.webp') center 55%/cover;
   padding: 52px 0 48px;
 }
 .legal .law-kicker {
@@ -77,7 +77,7 @@
   .law-reader aside { position:static; max-height:none; border-bottom:1px solid var(--line); padding-bottom:24px }
   .law-search { width:100% }
   .law-tools { flex-direction:column-reverse; align-items:stretch }
-  .law-banner { background-image:linear-gradient(90deg,#081617f5,#081617b8),url('/visuals/freight-highway-640.webp'); padding:32px 0 }
+  .law-banner { background-image:linear-gradient(90deg,#081617f5,#081617b8),url('/visuals/logistics-docks-640.webp'); padding:32px 0 }
   .law-banner p, .law-reader article { font-size:16px }
   .law-status { gap:9px; margin-top:18px; font-size:13px }
   .law-index { padding-top:23px }

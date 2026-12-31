@@ -18,6 +18,7 @@ import type {
   RouteReturnCompareResponse,
   RouteSegment,
   RoutingBillingBreakdown,
+  RoutingBillingOperation,
   RoutingLocationInput,
   RoutingProviderId,
   SegmentRiskFlag,
@@ -29,6 +30,7 @@ import type {
   WeatherSummary,
 } from '@freightos/contracts';
 import type {
+  AdapterGeocodeResult,
   AdapterRawRouteAlternative,
   AdapterRouteLegResult,
   RoutingProviderAdapter,
@@ -424,23 +426,39 @@ export class TruckRoutingEngine {
     }
 
     const sfKey = `geo:${adapter.providerId}:${JSON.stringify(request.location)}`;
-    const res = await this.executor.coalesce(sfKey, () =>
-      this.executor.executeWithResilience(
-        adapter.providerId,
-        signal => adapter.geocode(request.location, signal),
-        {
-          operation: 'GEOCODE',
-          units: 1,
-          onAttempt: async rec => {
-            this.quota.consume(options.tenantId, dayUtc, rec.units, options.dailyBudget, rec.operation, {
-              isRetry: rec.isRetry,
-              isFallback: rec.isFallback,
-            });
-            await options.onBillableCall?.(rec);
+    let res: AdapterGeocodeResult;
+    try {
+      res = await this.executor.coalesce(sfKey, () =>
+        this.executor.executeWithResilience(
+          adapter.providerId,
+          signal => adapter.geocode(request.location, signal),
+          {
+            operation: 'GEOCODE',
+            units: 1,
+            beforeAttempt: rec =>
+              this.quota.consume(options.tenantId, dayUtc, rec.units, options.dailyBudget, rec.operation, {
+                isRetry: rec.isRetry,
+                isFallback: rec.isFallback,
+              }),
+            onAttempt: async rec => {
+              await options.onBillableCall?.(rec);
+            },
           },
-        },
-      ),
-    );
+        ),
+      );
+    } catch (err) {
+      if (err instanceof RoutingProviderError && err.code === 'QUOTA_EXCEEDED') {
+        return {
+          status: 'UNAVAILABLE',
+          providerId: adapter.providerId,
+          dataSourceKind: 'UNAVAILABLE',
+          location: unverifiedLocationFromInput(request.location, nowIso),
+          referenceId: null,
+          warnings: ['QUOTA_EXCEEDED'],
+        };
+      }
+      throw err;
+    }
 
     const cap = adapter.getCapability();
     const dataSourceKind: DataSourceKind = cap.isSyntheticTestOnly ? 'FIXTURE_SYNTHETIC' : 'LIVE_PROVIDER';
@@ -461,11 +479,18 @@ export class TruckRoutingEngine {
     nowIso: string,
     billingHook?: (rec: BillingAttemptRecord) => void | Promise<void>,
     isFallback = false,
+    beforeAttemptHook?: (meta: {
+      providerId: RoutingProviderId;
+      operation: RoutingBillingOperation;
+      units: number;
+      isRetry: boolean;
+      isFallback: boolean;
+    }) => boolean | void | Promise<boolean | void>,
   ): Promise<{ resolved: ResolvedLocation; status: 'RESOLVED' | 'AMBIGUOUS' | 'APPROXIMATE' | 'UNAVAILABLE' }> {
     const r = await this.executor.executeWithResilience(
       adapter.providerId,
       signal => adapter.geocode(loc, signal),
-      { operation: 'GEOCODE', units: 1, isFallback, onAttempt: billingHook },
+      { operation: 'GEOCODE', units: 1, isFallback, beforeAttempt: beforeAttemptHook, onAttempt: billingHook },
     );
     return {
       resolved: {
@@ -1176,6 +1201,9 @@ export class TruckRoutingEngine {
       if (request.includeWeather !== false && this.weatherProvider.configured && sampleSpecs.length > 0) {
         if (iter === 1 || nextWeatherHoursKey !== prevWeatherHoursKey || forecastHorizonCrossed) {
           if (iter > 1) triggeredWeatherRefresh = true;
+          if (this.quota.getRemaining(tenantId, dayUtc, dailyBudget) < 1) {
+            throw new RoutingProviderError('QUOTA_EXCEEDED', 'CUSTOM', 'Daily routing quota exhausted before WEATHER_BATCH attempt', false, 429);
+          }
           const batch = await this.weatherProvider.getBatchForecast(sampleSpecs, {
             nowUtc: nowIso,
             quoteAsOfUtc: request.quoteAsOfUtc,
@@ -1706,12 +1734,20 @@ export class TruckRoutingEngine {
           };
         }
 
-        const attemptHook = async (rec: BillingAttemptRecord) => {
-          addOperationToBreakdown(billingBreakdown, rec.operation, rec.units, {
+        const beforeAttemptHook = (rec: {
+          providerId: RoutingProviderId;
+          operation: RoutingBillingOperation;
+          units: number;
+          isRetry: boolean;
+          isFallback: boolean;
+        }) =>
+          this.quota.consume(options.tenantId, dayUtc, rec.units, options.dailyBudget, rec.operation, {
             isRetry: rec.isRetry,
             isFallback: rec.isFallback,
           });
-          this.quota.consume(options.tenantId, dayUtc, rec.units, undefined, rec.operation, {
+
+        const attemptHook = async (rec: BillingAttemptRecord) => {
+          addOperationToBreakdown(billingBreakdown, rec.operation, rec.units, {
             isRetry: rec.isRetry,
             isFallback: rec.isFallback,
           });
@@ -1722,10 +1758,10 @@ export class TruckRoutingEngine {
           const ambiguousLocations: RouteCalculateResponse['ambiguousLocations'] = [];
           const hasStart = Boolean(request.vehicleStartLocation);
           const [startRes, pickupRes, deliveryRes, ...waypointRes] = await Promise.all([
-            hasStart ? this.resolveEndpoint(request.vehicleStartLocation!, adapter, nowIso, attemptHook, fallbackUsed) : Promise.resolve(null),
-            this.resolveEndpoint(request.pickupLocation, adapter, nowIso, attemptHook, fallbackUsed),
-            this.resolveEndpoint(request.deliveryLocation, adapter, nowIso, attemptHook, fallbackUsed),
-            ...request.waypoints.map(wp => this.resolveEndpoint(wp.location, adapter, nowIso, attemptHook, fallbackUsed)),
+            hasStart ? this.resolveEndpoint(request.vehicleStartLocation!, adapter, nowIso, attemptHook, fallbackUsed, beforeAttemptHook) : Promise.resolve(null),
+            this.resolveEndpoint(request.pickupLocation, adapter, nowIso, attemptHook, fallbackUsed, beforeAttemptHook),
+            this.resolveEndpoint(request.deliveryLocation, adapter, nowIso, attemptHook, fallbackUsed, beforeAttemptHook),
+            ...request.waypoints.map(wp => this.resolveEndpoint(wp.location, adapter, nowIso, attemptHook, fallbackUsed, beforeAttemptHook)),
           ]);
 
           if (startRes?.status === 'AMBIGUOUS') ambiguousLocations.push({ role: 'VEHICLE_START', location: startRes.resolved });
@@ -1859,7 +1895,7 @@ export class TruckRoutingEngine {
                   },
                   signal,
                 ),
-              { operation: 'ROUTE_LEG', units: 1, isFallback: fallbackUsed, onAttempt: attemptHook },
+              { operation: 'ROUTE_LEG', units: 1, isFallback: fallbackUsed, beforeAttempt: beforeAttemptHook, onAttempt: attemptHook },
             );
             legProviderResults.push(r);
           }
@@ -2304,14 +2340,14 @@ export class TruckRoutingEngine {
             err instanceof RoutingProviderError
               ? err
               : new RoutingProviderError('UPSTREAM_ERROR', adapter.providerId, String(err), false);
-          if (!request.allowFallbackProvider || aIdx === adapters.length - 1) {
+          if (lastError.code === 'QUOTA_EXCEEDED' || !request.allowFallbackProvider || aIdx === adapters.length - 1) {
             break;
           }
         }
       }
 
       return {
-        status: 'UNAVAILABLE',
+        status: lastError?.code === 'QUOTA_EXCEEDED' ? 'BUDGET_EXHAUSTED' : 'UNAVAILABLE',
         snapshotId: null,
         requestId: null,
         evaluatedAt: nowIso,
@@ -2410,11 +2446,18 @@ export class TruckRoutingEngine {
       if (this.quota.getRemaining(options.tenantId, dayUtc, options.dailyBudget) < 6) {
         return failResponse('UNAVAILABLE', 'QUOTA_EXCEEDED');
       }
-      const retBillingHook = async (rec: BillingAttemptRecord) => {
-        this.quota.consume(options.tenantId, dayUtc, rec.units, undefined, rec.operation, {
+      const retBeforeAttemptHook = (rec: {
+        providerId: RoutingProviderId;
+        operation: RoutingBillingOperation;
+        units: number;
+        isRetry: boolean;
+        isFallback: boolean;
+      }) =>
+        this.quota.consume(options.tenantId, dayUtc, rec.units, options.dailyBudget, rec.operation, {
           isRetry: rec.isRetry,
           isFallback: rec.isFallback,
         });
+      const retBillingHook = async (rec: BillingAttemptRecord) => {
         await options.onBillableCall?.(rec);
       };
       const [
@@ -2425,12 +2468,12 @@ export class TruckRoutingEngine {
         returnDelivery,
         finalTarget,
       ] = await Promise.all([
-        this.resolveEndpoint(request.outboundStartLocation, adapter, nowIso, retBillingHook),
-        this.resolveEndpoint(request.outboundPickupLocation, adapter, nowIso, retBillingHook),
-        this.resolveEndpoint(request.outboundDeliveryLocation, adapter, nowIso, retBillingHook),
-        this.resolveEndpoint(request.returnPickupLocation, adapter, nowIso, retBillingHook),
-        this.resolveEndpoint(request.returnDeliveryLocation, adapter, nowIso, retBillingHook),
-        this.resolveEndpoint(request.finalTargetLocation, adapter, nowIso, retBillingHook),
+        this.resolveEndpoint(request.outboundStartLocation, adapter, nowIso, retBillingHook, false, retBeforeAttemptHook),
+        this.resolveEndpoint(request.outboundPickupLocation, adapter, nowIso, retBillingHook, false, retBeforeAttemptHook),
+        this.resolveEndpoint(request.outboundDeliveryLocation, adapter, nowIso, retBillingHook, false, retBeforeAttemptHook),
+        this.resolveEndpoint(request.returnPickupLocation, adapter, nowIso, retBillingHook, false, retBeforeAttemptHook),
+        this.resolveEndpoint(request.returnDeliveryLocation, adapter, nowIso, retBillingHook, false, retBeforeAttemptHook),
+        this.resolveEndpoint(request.finalTargetLocation, adapter, nowIso, retBillingHook, false, retBeforeAttemptHook),
       ]);
 
       const outboundDepart = request.outboundDepartureAt ?? nowIso;
@@ -2517,7 +2560,7 @@ export class TruckRoutingEngine {
               },
               signal,
             ),
-          { operation: 'ROUTE_LEG', units: 1, onAttempt: retBillingHook },
+          { operation: 'ROUTE_LEG', units: 1, beforeAttempt: retBeforeAttemptHook, onAttempt: retBillingHook },
         );
         const builtLeg = this.buildLegFromRaw({
           legId,
@@ -2532,7 +2575,8 @@ export class TruckRoutingEngine {
           raw: res.alternatives[0],
           providerId: adapter.providerId,
           providerVersion: res.providerVersion,
-          dataSourceKind,
+          dataSourceKind: res.dataSourceKind,
+          provenanceEvidence: res.provenanceEvidence,
           capability: cap,
           targetCurrency: request.currency,
           day: dayUtc,

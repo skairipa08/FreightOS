@@ -1,6 +1,5 @@
 import { statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
 import type { NextRequest } from 'next/server';
 import {
   checkRateLimit,
@@ -8,6 +7,7 @@ import {
   resolveContainedFile,
   SAFE_PMTILES_NAME_RE,
 } from '../../_lib/map-security';
+import { resolveMapTilesDataDir } from '../../_lib/map-paths';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -40,7 +40,7 @@ export async function GET(req: NextRequest): Promise<Response> {
     );
   }
 
-  const dataRoot = resolve(/*turbopackIgnore: true*/ process.env.MAP_TILES_DATA_DIR || 'D:/FreightOS-map-data');
+  const dataRoot = resolveMapTilesDataDir();
   const terrainUrl = process.env.NEXT_PUBLIC_TERRAIN_TILES_URL || null;
 
   try {

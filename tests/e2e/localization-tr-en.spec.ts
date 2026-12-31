@@ -4,7 +4,7 @@ test('Türkçe varsayılan, İngilizce geçiş, kalıcılık ve tüm yeni preset
   // 1. Ana sayfa varsayılan olarak Türkçe açılır
   await page.goto('/');
   await expect(page.locator('html')).toHaveAttribute('lang', 'tr');
-  await expect(page.locator('h1')).toContainText(/odağında|Karayolu/i);
+  await expect(page.locator('h1')).toContainText(/Her kilometreyi yönetin|Her seferin kârını bilin/i);
 
   // 2. İç tanıtım sayfası (/platform) varsayılan olarak Türkçe açılır
   await page.goto('/platform');

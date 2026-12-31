@@ -1069,12 +1069,35 @@ class GatewayState:
                     weight_tons = opts['weight']
                     leg_tag = f'{weight_tons:.1f}t'
 
-                    if (has_unresolved or osm_tag_missing) and unknown_km <= 0.0:
-                        unknown_km = round(min(km, 0.01), 3)
+                    # FINAL-ACCEPTANCE-01: Separate road-network toll classification (from real OSM edge.toll tags)
+                    # from tariff price completeness (which stays strictly in tollEvents/coverageStatus/completeTotalAmount=null).
+                    # Never fabricate 0.01 km adjustments and NEVER double-count toll_km inside unknownTollKm.
+                    km_rounded = round(km, 3)
+                    if not edges:
+                        # No edge_walk attributes available -> road classification is genuinely unknown.
+                        reconciled_toll_km = 0.0
+                        reconciled_free_km = 0.0
+                        reconciled_unknown_km = km_rounded
+                    else:
+                        raw_toll = max(0.0, toll_km)
+                        raw_free = max(0.0, free_km)
+                        raw_unk = max(0.0, unknown_km)
+                        raw_sum = raw_toll + raw_free + raw_unk
+                        if raw_sum <= 0.0:
+                            reconciled_toll_km = 0.0
+                            reconciled_free_km = 0.0
+                            reconciled_unknown_km = km_rounded
+                        else:
+                            # Reconcile minor floating-point residual strictly inside existing edge proportions
+                            scale = km_rounded / raw_sum if abs(raw_sum - km_rounded) > 0.001 else 1.0
+                            reconciled_toll_km = round(raw_toll * scale, 3)
+                            reconciled_free_km = round(raw_free * scale, 3)
+                            reconciled_unknown_km = round(max(0.0, km_rounded - reconciled_toll_km - reconciled_free_km), 3)
+
                     paths[uid] = {
                         'providerRouteId': uid,
                         'label': f'{region.title()} Valhalla · {len(paths) + 1} ({obj_hint}, {leg_tag})',
-                        'distanceKm': round(km, 3),
+                        'distanceKm': km_rounded,
                         'drivingMinutes': minutes,
                         'geometry': geometry,
                         'segments': segments,
@@ -1085,14 +1108,10 @@ class GatewayState:
                         'objectiveHint': obj_hint if obj_hint in ('FASTEST', 'CHEAPEST', 'SHORTEST') else 'FASTEST',
                         'countryStats': [{
                             'countryCode': 'TR',
-                            'distanceKm': round(km, 3),
-                            'tollRoadKm': toll_km,
-                            'freeRoadKm': free_km,
-                            # AUD-03: Never mark incomplete/unresolved toll coverage as zero unknownTollKm!
-                            'unknownTollKm': round(
-                                unknown_km + (toll_km if (not events or has_unresolved or osm_tag_missing) else 0.0),
-                                3,
-                            ),
+                            'distanceKm': km_rounded,
+                            'tollRoadKm': reconciled_toll_km,
+                            'freeRoadKm': reconciled_free_km,
+                            'unknownTollKm': reconciled_unknown_km,
                         }],
                     }
 

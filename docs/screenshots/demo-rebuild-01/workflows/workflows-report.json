@@ -1,0 +1,75 @@
+{
+  "baseUrl": "http://127.0.0.1:3200",
+  "capturedAt": "2026-12-30T22:49:31.590Z",
+  "existingE2ECoverage": [
+    "tests/e2e/workspace.spec.ts (mobile quote, counter-offer, booking, trip assignment, 3-step load creation, isolation, reset)",
+    "tests/e2e/matching.spec.ts (smart matching, return loads, Gantt planning)",
+    "tests/e2e/routing.spec.ts (truck-aware routing, alternatives, tolls, CPIE transfer, ambiguity)",
+    "tests/e2e/documents.spec.ts (archive, quarantine, OCR review, CMR/e-CMR, 390px ePOD, reconciliation)",
+    "tests/e2e/cpie-presets.spec.ts (P1-P8 presets, live recalculation, missing toll, loss-making)",
+    "tests/e2e/pilot-readiness.spec.ts (pilot decision flow, 390px ePOD)"
+  ],
+  "steps": [
+    {
+      "name": "home-video-and-dedup-route-map",
+      "ok": true,
+      "durationMs": 4222,
+      "videoInfo": {
+        "hasSrc": 2,
+        "muted": true,
+        "loop": true,
+        "poster": "/visuals/highway-aerial-poster.webp"
+      },
+      "pmtiles206": 14,
+      "routePosts": 1
+    },
+    {
+      "name": "fleet-create-vehicle-persists",
+      "ok": true,
+      "durationMs": 5578,
+      "persistedVehicle": "34 QA 2026"
+    },
+    {
+      "name": "cpie-live-scenario-mutations",
+      "ok": true,
+      "durationMs": 2844,
+      "changedOnMissing": true,
+      "showedLoss": true
+    },
+    {
+      "name": "finance-tabs-and-reconciliation",
+      "ok": true,
+      "durationMs": 3002,
+      "tabsSwitched": true
+    },
+    {
+      "name": "documents-keyboard-tablist-navigation",
+      "ok": true,
+      "durationMs": 2194,
+      "initialLabel": "Belge Arşivi & OCR",
+      "nextLabel": "Dijital CMR / e-CMR"
+    },
+    {
+      "name": "routes-interactive-calc-and-map",
+      "ok": true,
+      "durationMs": 5166,
+      "canvasCount": 1,
+      "hasAlt": true,
+      "pmtiles206Delta": 4
+    },
+    {
+      "name": "shipper-role-switch-and-isolation",
+      "ok": true,
+      "durationMs": 3866,
+      "isolated": true
+    },
+    {
+      "name": "demo-reset-clears-persisted-vehicle",
+      "ok": true,
+      "durationMs": 4227,
+      "clearedVehicle": true
+    }
+  ],
+  "consoleErrors": [],
+  "pageErrors": []
+}

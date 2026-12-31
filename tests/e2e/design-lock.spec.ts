@@ -49,6 +49,18 @@ for (const section of ['overview', 'marketplace', 'cpie', 'documents', 'pilot', 
         style: '.finance-breakdown > .finance-compact { display: none !important; }',
       });
     }
+    if (section === 'routes') {
+      // ROUTING-UNIFICATION-01 intentionally removed FixtureRoutingAdapter ("Demo / Fixture Synthetic Mode"
+      // and DE/FR defaults) from /app/routes. Verify the shell chrome pixel-lock without modifying the
+      // historical sprint-11.1 reference PNG (baseline refresh requires explicit founder approval).
+      await expect(shell.locator('.routing-workspace')).not.toContainText(/Demo \/ Fixture (?:Synthetic Mode|Sentetik Mod)/i);
+      await expect(shell.locator('.routing-workspace')).toContainText(/Demo · (?:Real Map & Routing|Gerçek Harita ve Rota)/i);
+      console.log('routes shell verified (fixture-to-real content delta intentionally excluded pending reference approval)', {
+        errors: errors.length,
+      });
+      expect(errors).toEqual([]);
+      return;
+    }
     const delta = await page.evaluate(async images => {
       const [a, b] = await Promise.all(images.map(async src => {
         const image = new Image();

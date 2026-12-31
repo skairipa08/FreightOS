@@ -1,0 +1,366 @@
+{
+  "baseUrl": "http://127.0.0.1:3200",
+  "capturedAt": "2026-12-30T02:31:34.244Z",
+  "pages": [
+    {
+      "name": "home-desktop",
+      "path": "/",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "overflowPx": 0,
+      "canvasCount": 2,
+      "brokenImages": [],
+      "hasAttribution": true,
+      "pmtiles206": 14,
+      "route200": 2,
+      "consoleErrors": 0,
+      "pageErrors": 0
+    },
+    {
+      "name": "home-desktop-full",
+      "path": "/",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "overflowPx": 0,
+      "canvasCount": 2,
+      "brokenImages": [],
+      "hasAttribution": true,
+      "pmtiles206": 14,
+      "route200": 2,
+      "consoleErrors": 0,
+      "pageErrors": 0
+    },
+    {
+      "name": "home-ipad",
+      "path": "/",
+      "viewport": {
+        "width": 768,
+        "height": 1024
+      },
+      "overflowPx": 0,
+      "canvasCount": 2,
+      "brokenImages": [],
+      "hasAttribution": true,
+      "pmtiles206": 12,
+      "route200": 2,
+      "consoleErrors": 0,
+      "pageErrors": 0
+    },
+    {
+      "name": "home-ipad-landscape",
+      "path": "/",
+      "viewport": {
+        "width": 1024,
+        "height": 768
+      },
+      "overflowPx": 0,
+      "canvasCount": 2,
+      "brokenImages": [],
+      "hasAttribution": true,
+      "pmtiles206": 16,
+      "route200": 1,
+      "consoleErrors": 0,
+      "pageErrors": 0
+    },
+    {
+      "name": "home-mobile",
+      "path": "/",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "overflowPx": 0,
+      "canvasCount": 2,
+      "brokenImages": [],
+      "hasAttribution": true,
+      "pmtiles206": 12,
+      "route200": 2,
+      "consoleErrors": 0,
+      "pageErrors": 0
+    },
+    {
+      "name": "home-1920",
+      "path": "/",
+      "viewport": {
+        "width": 1920,
+        "height": 1080
+      },
+      "overflowPx": 0,
+      "canvasCount": 2,
+      "brokenImages": [],
+      "hasAttribution": true,
+      "pmtiles206": 14,
+      "route200": 1,
+      "consoleErrors": 0,
+      "pageErrors": 0
+    },
+    {
+      "name": "map-demo-default",
+      "path": "/map-demo",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "overflowPx": 0,
+      "canvasCount": 1,
+      "brokenImages": [],
+      "hasAttribution": true,
+      "pmtiles206": 30,
+      "route200": 1,
+      "consoleErrors": 0,
+      "pageErrors": 0
+    },
+    {
+      "name": "map-demo-istanbul",
+      "path": "/map-demo",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "overflowPx": 0,
+      "canvasCount": 1,
+      "brokenImages": [],
+      "hasAttribution": true,
+      "pmtiles206": 23,
+      "route200": 1,
+      "consoleErrors": 0,
+      "pageErrors": 0
+    },
+    {
+      "name": "map-demo-ankara",
+      "path": "/map-demo",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "overflowPx": 0,
+      "canvasCount": 1,
+      "brokenImages": [],
+      "hasAttribution": true,
+      "pmtiles206": 27,
+      "route200": 1,
+      "consoleErrors": 0,
+      "pageErrors": 0
+    },
+    {
+      "name": "app-overview",
+      "path": "/app/overview",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "overflowPx": 0,
+      "canvasCount": 1,
+      "brokenImages": [],
+      "hasAttribution": true,
+      "pmtiles206": 6,
+      "route200": 0,
+      "consoleErrors": 0,
+      "pageErrors": 0
+    },
+    {
+      "name": "app-routes",
+      "path": "/app/routes",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "overflowPx": 0,
+      "canvasCount": 0,
+      "brokenImages": [],
+      "hasAttribution": false,
+      "pmtiles206": 0,
+      "route200": 0,
+      "consoleErrors": 0,
+      "pageErrors": 0
+    },
+    {
+      "name": "pricing",
+      "path": "/pricing",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "overflowPx": 0,
+      "canvasCount": 0,
+      "brokenImages": [],
+      "hasAttribution": false,
+      "pmtiles206": 0,
+      "route200": 0,
+      "consoleErrors": 0,
+      "pageErrors": 0
+    },
+    {
+      "name": "platform",
+      "path": "/platform",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "overflowPx": 0,
+      "canvasCount": 0,
+      "brokenImages": [],
+      "hasAttribution": false,
+      "pmtiles206": 0,
+      "route200": 0,
+      "consoleErrors": 0,
+      "pageErrors": 0
+    },
+    {
+      "name": "solutions",
+      "path": "/solutions",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "overflowPx": 0,
+      "canvasCount": 0,
+      "brokenImages": [],
+      "hasAttribution": false,
+      "pmtiles206": 0,
+      "route200": 0,
+      "consoleErrors": 0,
+      "pageErrors": 0
+    },
+    {
+      "name": "trust",
+      "path": "/trust",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "overflowPx": 0,
+      "canvasCount": 0,
+      "brokenImages": [],
+      "hasAttribution": false,
+      "pmtiles206": 0,
+      "route200": 0,
+      "consoleErrors": 0,
+      "pageErrors": 0
+    },
+    {
+      "name": "legal",
+      "path": "/legal",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "overflowPx": 0,
+      "canvasCount": 0,
+      "brokenImages": [],
+      "hasAttribution": false,
+      "pmtiles206": 0,
+      "route200": 0,
+      "consoleErrors": 0,
+      "pageErrors": 0
+    }
+  ],
+  "pmtilesRangeRequests": 168,
+  "valhallaRouteRequests": 13,
+  "consoleErrors": [],
+  "pageErrors": [],
+  "citiesVerified": [
+    {
+      "city": "İstanbul",
+      "ok": true,
+      "name": "İstanbul",
+      "lat": 41.006381,
+      "lng": 28.975872
+    },
+    {
+      "city": "Ankara",
+      "ok": true,
+      "name": "Ankara",
+      "lat": 39.920776,
+      "lng": 32.85405
+    },
+    {
+      "city": "İzmir",
+      "ok": true,
+      "name": "İzmir",
+      "lat": 38.419254,
+      "lng": 27.128469
+    },
+    {
+      "city": "Bursa",
+      "ok": true,
+      "name": "Bursa",
+      "lat": 40.182573,
+      "lng": 29.067504
+    },
+    {
+      "city": "Düzce",
+      "ok": true,
+      "name": "Düzce",
+      "lat": 40.839153,
+      "lng": 31.159536
+    },
+    {
+      "city": "Sakarya",
+      "ok": true,
+      "name": "Sakarya",
+      "lat": 40.772629,
+      "lng": 30.403858
+    },
+    {
+      "city": "Antalya",
+      "ok": true,
+      "name": "Antalya",
+      "lat": 36.886573,
+      "lng": 30.703024
+    },
+    {
+      "city": "Samsun",
+      "ok": true,
+      "name": "Samsun",
+      "lat": 41.294615,
+      "lng": 36.33206
+    },
+    {
+      "city": "Trabzon",
+      "ok": true,
+      "name": "Trabzon",
+      "lat": 41.00546,
+      "lng": 39.730146
+    },
+    {
+      "city": "Erzurum",
+      "ok": true,
+      "name": "Erzurum",
+      "lat": 39.90632,
+      "lng": 41.272771
+    },
+    {
+      "city": "Van",
+      "ok": true,
+      "name": "Van",
+      "lat": 38.500875,
+      "lng": 43.394605
+    },
+    {
+      "city": "Gaziantep",
+      "ok": true,
+      "name": "Gaziantep",
+      "lat": 37.062832,
+      "lng": 37.379262
+    },
+    {
+      "city": "Diyarbakır",
+      "ok": true,
+      "name": "Diyarbakır",
+      "lat": 37.916222,
+      "lng": 40.236354
+    },
+    {
+      "city": "Mardin",
+      "ok": true,
+      "name": "Mardin",
+      "lat": 37.313258,
+      "lng": 40.735438
+    }
+  ]
+}

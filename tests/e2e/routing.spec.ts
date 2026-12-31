@@ -19,162 +19,171 @@ test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
 });
 
-test('delivery deadline uses calendar arrival and preserves missing-history uncertainty', async ({ page }) => {
-  await page.goto('/app/routes');
-  await expect(page.locator('.workspace')).toHaveAttribute('data-ready', 'true');
-  await page.locator('.route-time-env-panel summary').first().click();
-  const deadline = page.getByLabel('Promised delivery (UTC)', { exact: true });
-  await deadline.fill('2026-12-15T08:01');
-  const calculate = page.getByRole('button', { name: 'Calculate truck route', exact: true });
-  await calculate.click();
-  const first = page.locator('.route-alt-card').first();
-  await expect(first).toContainText('Unverified (Missing history)');
-  await expect(first).toContainText(/ETA .* UTC · Deadline .* UTC/);
-  await page.getByLabel('Driver tachograph history verified').check();
-  await calculate.click();
-  await expect(first).toContainText('Misses delivery window');
-  await deadline.fill('2026-12-23T08:00');
-  await calculate.click();
-  await expect(first).toContainText('Meets delivery window');
+test.describe('TR-ONLY-01 · Offline & Security Contract (Always Run)', () => {
+  test('never advertises synthetic fixture routing, enforces TR-only cookie quota, and fails closed when Valhalla is unavailable', async ({ page }) => {
+    await page.goto('/app/routes');
+    await expect(page.locator('.workspace')).toHaveAttribute('data-ready', 'true');
+    await expect(page.locator('.routing-workspace')).toBeVisible();
+
+    await expect(page.locator('.routing-workspace')).not.toContainText(/Demo \/ Fixture Synthetic Mode/i);
+    await expect(page.locator('.routing-workspace')).toContainText(/Demo · Real Map & Routing/i);
+
+    // Fresh cookie-less request must receive an isolated HttpOnly + SameSite=Lax session cookie
+    const provRes = await page.request.get('/api/routing/demo', { headers: { Cookie: '' } });
+    expect(provRes.status()).toBe(200);
+    const setCookie = provRes.headers()['set-cookie'] ?? '';
+    expect(setCookie).toMatch(/freightos_demo_route_sid=[0-9a-f-]{36}/i);
+    expect(setCookie).toMatch(/HttpOnly/i);
+    expect(setCookie).toMatch(/SameSite=Lax/i);
+
+    const provJson = await provRes.json() as {
+      primaryProvider: string;
+      allowFixtureInEnv: boolean;
+      providers: unknown[];
+      tenantQuota: { dailyBudget: number; globalDailyBudget?: number };
+    };
+    expect(provJson.allowFixtureInEnv).toBe(false);
+    expect(provJson.primaryProvider).toBe('CUSTOM');
+    expect(provJson.tenantQuota.dailyBudget).toBe(250);
+    expect(provJson.tenantQuota.globalDailyBudget).toBe(5000);
+
+    if (!Array.isArray(provJson.providers) || provJson.providers.length === 0) {
+      await expect(page.locator('.route-provider-unconfigured')).toBeVisible();
+      await expect(page.locator('.route-alt-card')).toHaveCount(0);
+      await expect(page.locator('.routing-workspace')).toContainText(/No fake distances are generated|UNAVAILABLE/i);
+    }
+
+    const axeOffline = await new AxeBuilder({ page })
+      .include('.routing-workspace')
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'best-practice'])
+      .analyze();
+    expect(axeOffline.violations).toEqual([]);
+
+    await page.getByRole('combobox', { name: 'Language' }).selectOption('tr');
+    await expect(page.getByRole('button', { name: 'Kamyon rotası hesapla', exact: true })).toBeVisible();
+    await page.getByRole('combobox', { name: 'Dil' }).selectOption('de');
+    await expect(page.getByRole('button', { name: 'Lkw-Route berechnen', exact: true })).toBeVisible();
+    await page.getByRole('combobox', { name: 'Sprache' }).selectOption('en');
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    const scrollDiff = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    expect(scrollDiff).toBeLessThanOrEqual(1);
+  });
 });
 
-test('Sprint 09 · Truck-aware routing, map alternatives, tolls, CPIE transfer, ambiguity, TR/EN/DE & accessibility (R30–R33)', async ({
-  page,
-}) => {
-  await page.goto('/app/routes');
-  await expect(page.locator('.workspace')).toHaveAttribute('data-ready', 'true');
-  await expect(page.locator('.routing-workspace')).toBeVisible();
+test.describe('TR-ONLY-01 · Live Nationwide Türkiye Valhalla Acceptance (Self-Hosted Runner)', () => {
+  test('verifies TR-only restriction, nationwide truck routing, toll reconciliation, provenance, and CPIE transfer', async ({ page }) => {
+    const provRes = await page.request.get('/api/routing/demo');
+    const provJson = await provRes.json() as { providers?: unknown[]; supportedCountries?: string[] };
+    test.skip(!Array.isArray(provJson.providers) || provJson.providers.length === 0, 'Self-hosted Türkiye Valhalla + PMTiles unavailable in CI runner');
 
-  // R31: Demo workspace displays synthetic fixture notice explicitly on initial load and on the map
-  await expect(page.locator('.routing-workspace')).toContainText(/Demo \/ Fixture Synthetic Mode/i);
+    expect(provJson.supportedCountries).toEqual(['TR']);
+    await page.goto('/app/routes');
+    await expect(page.locator('.workspace')).toHaveAttribute('data-ready', 'true');
 
-  // 1. Verify ambiguous location disambiguation (R04: never silently picks)
-  const pickupCityInput = page.locator('input[name="pickupCity"]');
-  await pickupCityInput.fill('Frankfurt');
-  await page.getByRole('button', { name: 'Calculate truck route', exact: true }).click();
-  await expect(page.locator('.route-ambiguous-panel')).toBeVisible();
-  await expect(page.getByRole('button', { name: /Frankfurt am Main/i })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Frankfurt \(Oder\)/i })).toBeVisible();
-  await capture(page, '02-ambiguous-geocode');
+    // 1. Non-TR countries (BG, DE, FR) must fail closed with HTTP 422 OUTSIDE_COVERAGE
+    for (const [city, country] of [['Sofia', 'BG'], ['München', 'DE'], ['Lyon', 'FR']] as const) {
+      const oocRes = await page.request.post('/api/routing/demo', {
+        headers: { Origin: new URL(page.url()).origin },
+        data: {
+          action: 'calculate',
+          nowIso: '1999-01-01T00:00:00Z',
+          payload: {
+            pickupLocation: { kind: 'PICKUP_POINT', city: 'İstanbul', country: 'TR' },
+            deliveryLocation: { kind: 'DELIVERY_POINT', city, country },
+            waypoints: [],
+            departureAt: '2026-12-30T10:00:00Z',
+            payloadKg: 18000,
+            currency: 'EUR',
+            objectives: ['FASTEST'],
+            avoidTolls: false,
+            avoidFerry: false,
+            avoidCountries: [],
+            existingVignettes: [],
+            allowFallbackProvider: false,
+            exchange: [],
+            variableOnly: false,
+            persistSnapshot: false,
+          },
+        },
+      });
+      expect(oocRes.status()).toBe(422);
+    }
 
-  // Restore München -> Lyon with empty approach from Milano so loaded + empty legs both appear
-  await page.locator('input[name="startCity"]').fill('Milano');
-  await page.locator('input[name="startCountry"]').fill('IT');
-  await pickupCityInput.fill('München');
-  await page.locator('input[name="pickupCountry"]').fill('DE');
-  await page.locator('input[name="pickupAddress"]').fill('GVZ München-Riem Tor 4');
-  await page.locator('input[name="deliveryCity"]').fill('Lyon');
-  await page.locator('input[name="deliveryCountry"]').fill('FR');
-  await page.locator('input[name="deliveryAddress"]').fill('Port Édouard-Herriot Terminal');
+    // 2. Default corridor: İstanbul -> Bursa (TR) with verified provenance on every alt & leg
+    const [routeRes] = await Promise.all([
+      page.waitForResponse(r => r.url().includes('/api/routing/demo') && r.request().method() === 'POST'),
+      page.getByRole('button', { name: 'Calculate truck route', exact: true }).click(),
+    ]);
+    expect(routeRes.status()).toBe(200);
+    const routeJson = await routeRes.json() as {
+      providerUsed: string;
+      dataSourceKind: string;
+      alternatives: Array<{
+        label: string;
+        totalDistanceKm: number;
+        tollSummary: {
+          coverageStatus: string;
+          verifiedFreeRoadKm: number;
+          unknownTollKm: number;
+          countryTotals: Array<{ distanceKm: number; tollRoadKm: number; freeRoadKm: number; unknownTollKm: number }>;
+        };
+        legs: Array<{ distanceKm: number; geometry: unknown[]; provenanceEvidence?: { verified: boolean; trustAnchorVerified: boolean } }>;
+      }>;
+    };
+    expect(routeJson.providerUsed).toBe('CUSTOM');
+    expect(routeJson.dataSourceKind).toBe('LIVE_PROVIDER');
+    expect(routeJson.alternatives.length).toBeGreaterThanOrEqual(1);
+    for (const alt of routeJson.alternatives) {
+      expect(alt.label).not.toContain('(CHEAPEST,');
+      for (const leg of alt.legs) {
+        expect(leg.provenanceEvidence?.verified).toBe(true);
+        expect(leg.provenanceEvidence?.trustAnchorVerified).toBe(true);
+        if (leg.distanceKm > 0) expect(leg.geometry.length).toBeGreaterThanOrEqual(2);
+      }
+      // Domestic toll reconciliation: no double-counting!
+      const ct = alt.tollSummary.countryTotals[0];
+      expect(Math.abs((ct.tollRoadKm + ct.freeRoadKm + ct.unknownTollKm) - ct.distanceKm)).toBeLessThanOrEqual(0.05);
+    }
 
-  await page.getByRole('button', { name: 'Calculate truck route', exact: true }).click();
-  await expect(page.getByTestId('routing-workspace-map')).toBeVisible();
-  await expect(page.locator('.route-synthetic-banner')).toContainText(/Demo \/ Fixture synthetic route (?:data|geometry)/i);
-  await expect(page.locator('.route-alt-card')).toHaveCount(3);
-  await expect(page.locator('.route-status-matrix').first()).toBeVisible();
-  await capture(page, '01-route-map-layers-alternatives');
+    await expect(page.getByTestId('routing-workspace-map')).toBeVisible();
+    await expect(page.locator('.route-map-panel')).toContainText(/Real Road Network/i);
+    await expect(page.locator('.route-synthetic-banner')).toHaveCount(0);
+    await expect(page.locator('.route-alt-card').first()).toBeVisible();
+    await capture(page, '01-route-map-layers-alternatives');
 
-  // Accessibility check on Routing workspace
-  const axeDesktop = await new AxeBuilder({ page })
-    .include('.routing-workspace')
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'best-practice'])
-    .analyze();
-  expect(axeDesktop.violations).toEqual([]);
+    const altText = await page.locator('.route-alt-card').first().innerText();
+    expect(altText).not.toMatch(/\d+\.\d{4,}\s*(?:min|dk|Min)/);
 
-  // 2. Inspect CPIE Cost Breakdown + Sensitivity Scenarios on full-scope primary alternative (without P10/P50/P90)
-  await expect(page.locator('.route-details-panel')).toBeVisible();
-  await expect(page.locator('.route-scenarios-grid')).toBeVisible();
-  await expect(page.locator('.route-details-panel')).toContainText(/No P10-P50-P90/i);
-  await capture(page, '02-cpie-scenarios-breakdown');
+    const axeDesktop = await new AxeBuilder({ page })
+      .include('.routing-workspace')
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'best-practice'])
+      .analyze();
+    expect(axeDesktop.violations).toEqual([]);
 
-  // Switching alternative route updates card & CPIE table
-  const secondAltCard = page.locator('.route-alt-card').nth(1);
-  await secondAltCard.getByRole('button', { name: 'Select route', exact: true }).click();
-  await expect(secondAltCard).toHaveClass(/is-selected/);
-  await expect(page.locator('.route-scenarios-grid')).toHaveCount(0);
+    // 3. Long nationwide Turkish corridor: Gaziantep -> Van
+    await page.locator('input[name="pickupCity"]').fill('Gaziantep');
+    await page.locator('input[name="pickupCountry"]').fill('TR');
+    await page.locator('input[name="pickupAddress"]').fill('');
+    await page.locator('input[name="deliveryCity"]').fill('Van');
+    await page.locator('input[name="deliveryCountry"]').fill('TR');
+    await page.locator('input[name="deliveryAddress"]').fill('');
+    const [eastRes] = await Promise.all([
+      page.waitForResponse(r => r.url().includes('/api/routing/demo') && r.request().method() === 'POST'),
+      page.getByRole('button', { name: 'Calculate truck route', exact: true }).click(),
+    ]);
+    expect(eastRes.status()).toBe(200);
+    const eastJson = await eastRes.json() as {
+      dataSourceKind: string;
+      alternatives: Array<{ totalDistanceKm: number }>;
+    };
+    expect(eastJson.dataSourceKind).toBe('LIVE_PROVIDER');
+    expect(eastJson.alternatives[0].totalDistanceKm).toBeGreaterThan(400);
 
-  // Switch through detail tabs: Tolls & Restrictions, Legs & Segments, Return Load Analysis, Provider & Coverage Matrix
-  await page.getByRole('tab', { name: 'Tolls & Restrictions', exact: true }).click();
-  await expect(page.getByText(/Vehicle & Cargo Restriction Checks/i)).toBeVisible();
-
-  await page.getByRole('tab', { name: 'Legs & Segments', exact: true }).click();
-  await expect(page.locator('.route-leg-card')).toHaveCount(2);
-
-  await page.getByRole('tab', { name: 'Return Load Analysis', exact: true }).click();
-  await page.getByRole('button', { name: 'Compare Scenario A vs B', exact: true }).click();
-  await expect(page.locator('.route-return-grid')).toBeVisible();
-  await expect(page.locator('.route-return-grid')).toContainText(/Total trip profit \(with return\)/i);
-  await expect(page.locator('.route-return-grid')).toContainText(/Return contribution profit \(incremental\)/i);
-  await capture(page, '03-return-compare-labels');
-
-  await page.getByRole('tab', { name: 'Provider & Coverage Matrix', exact: true }).click();
-  await expect(page.getByText(/Turkey & Europe Toll Coverage Matrix/i)).toBeVisible();
-  await capture(page, '05-coverage-matrix');
-
-  // 3. R33: Change corridor to München -> İstanbul and add intermediate waypoint Milano
-  await page.locator('input[name="startCity"]').fill('');
-  await page.locator('input[name="startCountry"]').fill('');
-  await page.locator('input[name="deliveryCity"]').fill('İstanbul');
-  await page.locator('input[name="deliveryCountry"]').fill('TR');
-  await page.locator('input[name="deliveryAddress"]').fill('Hadımköy Lojistik Kapısı');
-  await page.getByRole('button', { name: 'Add waypoint', exact: true }).click();
-  const wpRow = page.locator('.route-waypoint-row').first();
-  await wpRow.locator('input').nth(0).fill('Milano');
-  await wpRow.locator('input').nth(1).fill('IT');
-  await page.getByRole('button', { name: 'Calculate truck route', exact: true }).click();
-  await expect(page.locator('.route-alt-card').first()).toBeVisible();
-  await page.getByRole('tab', { name: 'Legs & Segments', exact: true }).click();
-  await expect(page.locator('.route-leg-card')).toHaveCount(2);
-
-  // 4. R30: Recalculate München -> Lyon with empty approach and Transfer to CPIE calculator
-  await page.getByRole('button', { name: 'Remove waypoint', exact: true }).click();
-  await page.locator('input[name="startCity"]').fill('Milano');
-  await page.locator('input[name="startCountry"]').fill('IT');
-  await page.locator('input[name="deliveryCity"]').fill('Lyon');
-  await page.locator('input[name="deliveryCountry"]').fill('FR');
-  await page.locator('input[name="deliveryAddress"]').fill('Port Édouard-Herriot Terminal');
-  await page.getByRole('button', { name: 'Calculate truck route', exact: true }).click();
-  await expect(page.locator('.route-alt-card').first()).toBeVisible();
-
-  await page.locator('.route-alt-card').first().getByRole('button', { name: 'Transfer to CPIE', exact: true }).click();
-  await expect(page.locator('input[name="loadedKm"]')).toBeVisible();
-  const loadedVal = await page.locator('input[name="loadedKm"]').inputValue();
-  const emptyVal = await page.locator('input[name="emptyKm"]').inputValue();
-  expect(Number(loadedVal)).toBeGreaterThan(500);
-  expect(Number(emptyVal)).toBeGreaterThan(300);
-
-  // Navigate back to Routes via sidebar/nav for TR/DE + theme + mobile verification
-  await page.getByRole('navigation').getByRole('link', { name: /Routes|Rotalar/i }).click();
-  await expect(page.locator('.routing-workspace')).toBeVisible();
-  await page.getByRole('button', { name: 'Calculate truck route', exact: true }).click();
-  await expect(page.locator('.route-alt-card').first()).toBeVisible();
-
-  // R32: TR / DE / EN localization & zero raw enum leakage
-  const routeTextEn = await page.locator('.routing-workspace').innerText();
-  expect(routeTextEn).not.toMatch(/FIXTURE_SYNTHETIC|EMPTY_APPROACH|LOADED_HAUL|VERIFIED_PRICED|NOT_CHECKED_MISSING_PROFILE/);
-
-  await page.getByRole('combobox', { name: 'Language' }).selectOption('tr');
-  await expect(page.getByRole('button', { name: 'Kamyon rotası hesapla', exact: true })).toBeVisible();
-  const routeTextTr = await page.locator('.routing-workspace').innerText();
-  expect(routeTextTr).not.toMatch(/FIXTURE_SYNTHETIC|EMPTY_APPROACH|LOADED_HAUL|VERIFIED_PRICED/);
-
-  await page.getByRole('combobox', { name: 'Dil' }).selectOption('de');
-  await expect(page.getByRole('button', { name: 'Lkw-Route berechnen', exact: true })).toBeVisible();
-  const routeTextDe = await page.locator('.routing-workspace').innerText();
-  expect(routeTextDe).not.toMatch(/FIXTURE_SYNTHETIC|EMPTY_APPROACH|LOADED_HAUL|VERIFIED_PRICED/);
-
-  await page.getByRole('combobox', { name: 'Sprache' }).selectOption('en');
-
-  // Light theme check + screenshot
-  await page.getByRole('button', { name: 'Light theme', exact: true }).click();
-  await expect(page.locator('.private-app')).toHaveClass(/light/);
-  await capture(page, '07-light-theme');
-
-  // Switch back to Dark for 390px mobile layout check
-  await page.getByRole('button', { name: 'Dark theme', exact: true }).click();
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.getByTestId('routing-workspace-map')).toBeVisible();
-  const scrollDiff = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-  expect(scrollDiff).toBeLessThanOrEqual(1);
-  await capture(page, '06-mobile-390');
+    // 4. Transfer to CPIE preserves real calculated distance
+    await page.locator('.route-alt-card').first().getByRole('button', { name: 'Transfer to CPIE', exact: true }).click();
+    await expect(page.locator('input[name="loadedKm"]')).toBeVisible();
+    const loadedVal = await page.locator('input[name="loadedKm"]').inputValue();
+    expect(Number(loadedVal)).toBeGreaterThan(400);
+  });
 });

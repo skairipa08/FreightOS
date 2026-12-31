@@ -371,7 +371,7 @@
   padding: clamp(24px, 5vw, 72px);
   background:
     linear-gradient(0deg, #081016 4%, #08101614 62%),
-    image-set(url('/visuals/freight-highway-640.webp') 1x, url('/visuals/freight-highway-1024.webp') 2x) 70% center / cover;
+    image-set(url('/visuals/logistics-docks-640.webp') 1x, url('/visuals/logistics-docks-1024.webp') 2x) 70% center / cover;
 }
 
 .access-image p {

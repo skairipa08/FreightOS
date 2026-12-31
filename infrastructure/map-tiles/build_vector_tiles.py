@@ -53,6 +53,14 @@ REGIONS: dict[str, dict[str, Any]] = {
         'recommendedHeapGb': 6.0,
         'geofabrikSource': 'https://download.geofabrik.de/europe/turkey/turkey-latest.osm.pbf',
     },
+    'turkey-bulgaria': {
+        'label': 'Turkey + Bulgaria Cross-Border Corridor (TR + BG)',
+        'bbox': [22.30, 35.80, 44.90, 44.30],
+        'defaultMaxZoom': 14,
+        'minFreeDiskGb': 20.0,
+        'recommendedHeapGb': 6.0,
+        'geofabrikSource': 'https://download.geofabrik.de/europe/turkey.html + https://download.geofabrik.de/europe/bulgaria.html',
+    },
 }
 
 # Pinned exact image digest (Planetiler 0.12.0 verified 2026-12-25) for reproducible builds.
@@ -156,7 +164,7 @@ def build_dataset(args: argparse.Namespace) -> None:
 
     clip_sec = 0.0
     input_pbf = source_pbf
-    if args.region != 'turkey':
+    if args.region not in ('turkey', 'turkey-bulgaria'):
         clipped_pbf = extracts_dir / f'{args.region}.osm.pbf'
         if args.reuse_extract and clipped_pbf.is_file() and clipped_pbf.stat().st_size > 0:
             print(f'[extract] Reusing existing extract: {clipped_pbf}', flush=True)
@@ -196,7 +204,7 @@ def build_dataset(args: argparse.Namespace) -> None:
         '--download-dir', '/cache/sources',
         '--bounds', bbox_arg,
         '--maxzoom', str(max_zoom),
-        '--languages', 'tr,en,de',
+        '--languages', 'tr,en,de,bg',
         '--nodemap-type', nodemap_type,
         '--storage', storage_mode,
         '--force',

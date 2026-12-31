@@ -23,7 +23,7 @@
 .cinema-network { background: #101d22; }
 .corridor-network { display: grid; grid-template-columns: minmax(0, 1fr) minmax(210px, 23%); border: 1px solid #4d6668; }
 .corridor-map { position: relative; overflow: hidden; background: #0e1d23; aspect-ratio: 5 / 3; }
-.corridor-plane { position: absolute; inset: 0; background: url('/visuals/europe-natural-earth.webp') center / 100% 100%; transition: transform 260ms ease-out; }
+.corridor-plane { position: absolute; inset: 0; background: #0c1013; }
 .corridor-lines, .corridor-webgl, .corridor-webgl canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .corridor-lines path { fill: none; stroke: #7cb2ab; stroke-dasharray: 4 5; stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
 .corridor-lines .is-current { stroke: var(--green); stroke-width: 2.5px; stroke-dasharray: none; }

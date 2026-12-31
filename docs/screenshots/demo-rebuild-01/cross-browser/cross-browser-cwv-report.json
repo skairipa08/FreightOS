@@ -1,0 +1,287 @@
+{
+  "baseUrl": "http://127.0.0.1:3200",
+  "capturedAt": "2026-12-30T22:50:07.604Z",
+  "engines": [
+    {
+      "engine": "chromium",
+      "viewport": "mobile-390",
+      "overflowPx": 0,
+      "brokenImages": 0,
+      "hasH1": true,
+      "canvasCount": 2,
+      "hydrationErrors": 0,
+      "pageErrors": 0,
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "viewport": "mobile-430",
+      "overflowPx": 0,
+      "brokenImages": 0,
+      "hasH1": true,
+      "canvasCount": 2,
+      "hydrationErrors": 0,
+      "pageErrors": 0,
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "viewport": "ipad-portrait-768",
+      "overflowPx": 0,
+      "brokenImages": 0,
+      "hasH1": true,
+      "canvasCount": 2,
+      "hydrationErrors": 0,
+      "pageErrors": 0,
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "viewport": "ipad-landscape-1024",
+      "overflowPx": 0,
+      "brokenImages": 0,
+      "hasH1": true,
+      "canvasCount": 2,
+      "hydrationErrors": 0,
+      "pageErrors": 0,
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "viewport": "desktop-1440",
+      "overflowPx": 0,
+      "brokenImages": 0,
+      "hasH1": true,
+      "canvasCount": 2,
+      "hydrationErrors": 0,
+      "pageErrors": 0,
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "viewport": "desktop-1920",
+      "overflowPx": 0,
+      "brokenImages": 0,
+      "hasH1": true,
+      "canvasCount": 2,
+      "hydrationErrors": 0,
+      "pageErrors": 0,
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "viewport": "map-demo-1024x768",
+      "overflowPx": 0,
+      "canvasCount": 1,
+      "errorAlerts": [],
+      "pmtiles206": 6,
+      "route200": 1,
+      "route429": 0,
+      "ok": true
+    },
+    {
+      "engine": "firefox",
+      "viewport": "mobile-390",
+      "overflowPx": 0,
+      "brokenImages": 0,
+      "hasH1": true,
+      "canvasCount": 2,
+      "hydrationErrors": 0,
+      "pageErrors": 0,
+      "ok": true
+    },
+    {
+      "engine": "firefox",
+      "viewport": "mobile-430",
+      "overflowPx": 0,
+      "brokenImages": 0,
+      "hasH1": true,
+      "canvasCount": 2,
+      "hydrationErrors": 0,
+      "pageErrors": 0,
+      "ok": true
+    },
+    {
+      "engine": "firefox",
+      "viewport": "ipad-portrait-768",
+      "overflowPx": 0,
+      "brokenImages": 0,
+      "hasH1": true,
+      "canvasCount": 2,
+      "hydrationErrors": 0,
+      "pageErrors": 0,
+      "ok": true
+    },
+    {
+      "engine": "firefox",
+      "viewport": "ipad-landscape-1024",
+      "overflowPx": 0,
+      "brokenImages": 0,
+      "hasH1": true,
+      "canvasCount": 2,
+      "hydrationErrors": 0,
+      "pageErrors": 0,
+      "ok": true
+    },
+    {
+      "engine": "firefox",
+      "viewport": "desktop-1440",
+      "overflowPx": 0,
+      "brokenImages": 0,
+      "hasH1": true,
+      "canvasCount": 2,
+      "hydrationErrors": 0,
+      "pageErrors": 0,
+      "ok": true
+    },
+    {
+      "engine": "firefox",
+      "viewport": "desktop-1920",
+      "overflowPx": 0,
+      "brokenImages": 0,
+      "hasH1": true,
+      "canvasCount": 2,
+      "hydrationErrors": 0,
+      "pageErrors": 0,
+      "ok": true
+    },
+    {
+      "engine": "firefox",
+      "viewport": "map-demo-1024x768",
+      "overflowPx": 0,
+      "canvasCount": 1,
+      "errorAlerts": [],
+      "pmtiles206": 6,
+      "route200": 1,
+      "route429": 0,
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "viewport": "mobile-390",
+      "overflowPx": 0,
+      "brokenImages": 0,
+      "hasH1": true,
+      "canvasCount": 2,
+      "hydrationErrors": 0,
+      "pageErrors": 0,
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "viewport": "mobile-430",
+      "overflowPx": 0,
+      "brokenImages": 0,
+      "hasH1": true,
+      "canvasCount": 2,
+      "hydrationErrors": 0,
+      "pageErrors": 0,
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "viewport": "ipad-portrait-768",
+      "overflowPx": 0,
+      "brokenImages": 0,
+      "hasH1": true,
+      "canvasCount": 2,
+      "hydrationErrors": 0,
+      "pageErrors": 0,
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "viewport": "ipad-landscape-1024",
+      "overflowPx": 0,
+      "brokenImages": 0,
+      "hasH1": true,
+      "canvasCount": 2,
+      "hydrationErrors": 0,
+      "pageErrors": 0,
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "viewport": "desktop-1440",
+      "overflowPx": 0,
+      "brokenImages": 0,
+      "hasH1": true,
+      "canvasCount": 2,
+      "hydrationErrors": 0,
+      "pageErrors": 0,
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "viewport": "desktop-1920",
+      "overflowPx": 0,
+      "brokenImages": 0,
+      "hasH1": true,
+      "canvasCount": 2,
+      "hydrationErrors": 0,
+      "pageErrors": 0,
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "viewport": "map-demo-1024x768",
+      "overflowPx": 0,
+      "canvasCount": 1,
+      "errorAlerts": [],
+      "pmtiles206": 6,
+      "route200": 1,
+      "route429": 0,
+      "ok": true
+    }
+  ],
+  "cwv": [
+    {
+      "label": "home-desktop",
+      "path": "/",
+      "viewport": "1440x900",
+      "ttfbMs": 6,
+      "dclMs": 152,
+      "loadMs": 242,
+      "fcpMs": 348,
+      "lcpMs": 348,
+      "cls": 0.0056,
+      "jsTransferKb": 670
+    },
+    {
+      "label": "home-mobile",
+      "path": "/",
+      "viewport": "390x844",
+      "ttfbMs": 5,
+      "dclMs": 96,
+      "loadMs": 254,
+      "fcpMs": 104,
+      "lcpMs": 104,
+      "cls": 0.0018,
+      "jsTransferKb": 670
+    },
+    {
+      "label": "map-demo-desktop",
+      "path": "/map-demo",
+      "viewport": "1440x900",
+      "ttfbMs": 6,
+      "dclMs": 25,
+      "loadMs": 87,
+      "fcpMs": 64,
+      "lcpMs": 64,
+      "cls": 0.0351,
+      "jsTransferKb": 627
+    },
+    {
+      "label": "app-overview-desktop",
+      "path": "/app/overview",
+      "viewport": "1440x900",
+      "ttfbMs": 7,
+      "dclMs": 35,
+      "loadMs": 118,
+      "fcpMs": 76,
+      "lcpMs": 636,
+      "cls": 0.0016,
+      "jsTransferKb": 1113
+    }
+  ]
+}

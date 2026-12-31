@@ -1226,6 +1226,112 @@ Base 7f7ca292. RE stack through #65 once, #68, #67, current-shell TR/EN and pres
 ### 2026-12-28T03:20:38+03:00 · PR #89 ADMIN-05 · REVIEW_REQUIRED
 Base 0fcc919c. Unique feasible partial geometry is checked independently of recommendation. F01–F33 passed on migrated freightos_test before push. CI and independent approval required. Production NO-GO.
 
+### 2026-12-30T05:36:00+03:00 · Antigravity · DEMO-REBUILD-01 + MAP-UNIFICATION-01 · REVIEW_REQUIRED
+
+- **Dal / Taban:** `demo-rebuild-01` (PR #92 doğrulanmış HEAD `b1b0886ab8d6ef535f38c49e1f9e18999f2ff321` üzerinde; izole worktree `D:/FreightOS-Worktrees/demo-rebuild-01`, izole web portu `3200`).
+- **Tamamlananlar:** Kalıcı `REAL_MAP_STANDARD.md` ve `scripts/check-real-map-policy.mjs` (`lint` + CI); Türkiye geneli PMTiles (`turkey-omt-a1a01197`, `751,98 MiB`, `387.171` tile, HTTP `206`); Valhalla 3.9.3 loopback `18077` ayağa kaldırıldı (`turkey-probe-a1a01197`); `/api/map-geocoding` (`1.094` yer, `81/81` il); sahte haritalar ve AI görseller kaldırıldı; `admin/maplibre-atlas.tsx`, `corridor-network.tsx`, `DuzceSakaryaDemo.tsx` ortak `FreightOSMap` üzerinde birleştirildi; Industrial Intelligence ana sayfa, 21st.dev `Header 3` (`8971`) + `TransitionPanel` (`1649`) ve gizlilik onaylı Unsplash medyası (`MEDIA_MANIFEST.md`, `21ST_COMPONENT_MANIFEST.md`) entegre edildi.
+- **Doğrulama:** `check:real-map` PASS, `build` PASS, `typecheck` PASS, `lint` PASS (0 hata), `test` `259/259` PASS, Valhalla Python `16/16` OK, Playwright QA `16` sayfa/boyut (`168` PMTiles `206`, `13` Valhalla `200`, `0` konsol/sayfa/taşma hatası), `81/81` il arama PASS.
+- **Açık Engeller:** Ticari sağlayıcılar (`BLOCKED_EXTERNAL_PROVIDER`), BG/AB sınır ötesi Valhalla grafiği, Pexels video indirmeleri (`BLOCKED_EXTERNAL_MEDIA_DOWNLOAD`), fiziksel iPad / uzak Tailscale donanım testi ve üretim kapısı (`LIVE_DATA_PRODUCTION_GATE=false`, **NO-GO**).
+- **PR Hedefi:** PR #92 açık olduğu için stacked PR hedefi `fix/registration-password-ux` dalıdır; bağımsız inceleme ve yeşil CI olmadan birleştirilmez.
+
+### 2026-12-30T10:03:00+03:00 · Antigravity · DEMO-REBUILD-FIX-01 · IN_PROGRESS (CI & TR+BG bekleniyor)
+
+- **Dal / Taban:** `demo-rebuild-01` (PR #94, stacked on open PR #92 `b1b0886ab8d6ef535f38c49e1f9e18999f2ff321`; izole worktree `D:/FreightOS-Worktrees/demo-rebuild-01`, izole web portu `3200`).
+- **Kapatılan denetim bulguları:**
+  - CI Quality koşusu `52664415514` içindeki 5 başarısız E2E spec'in tamamı (`admin.spec.ts`, `localization-tr-en.spec.ts`, `sprint-02.spec.ts`, `sprint-045.spec.ts`, `workspace.spec.ts`) düzeltildi; hero `<Link href="/login">`, `#product` bağlantısı, erişilebilir mobil çekmece seçicileri, WebGL hata kalkanı ve tam TR/EN/DE yerelleştirme geri yüklendi.
+  - `1.094` yerleşimlik JSON yerine **471.913 kayıtlık self-hosted TR+BG OSM SQLite FTS5 + 0.05° uzamsal ızgara** geokodlama dizini (`geocoding.sqlite`, `155,7 MiB`, `infrastructure/geocoding/build_geocoding_index.py`) eklendi; `apps/web/src/app/api/_lib/map-paths.ts` ile sabit Windows yolları kaldırıldı. `10/10` geokodlama sözleşme testi PASS (`scripts/test-geocoding-contracts.mjs`).
+  - `DuzceSakaryaDemo.tsx`: `kind`/`precision`/`ambiguous` etiketleri, seçim sonrası açılır listenin yeniden açılma hatasının düzeltmesi (`suppressSearchRef`) ve `Escape` kapatma desteği.
+  - `scripts/check-real-map-policy.mjs` güçlendirildi (taşınabilirlik, WebGL/tile hata kalkanları, rota kökeni ve FTS5 geokodlama sözleşmeleri).
+  - Wikimedia Commons **CC BY 2.0** gerçek kuşbakışı otoyol videosu (`highway-aerial.{webm,mp4}` + `highway-aerial-poster.webp`, `prefers-reduced-motion` uyumlu, atıf altbilgide ve `MEDIA_MANIFEST.md`'de) hero arka planına eklendi.
+- **Doğrulama:** `pnpm check:real-map` **PASS (0 ihlal)**, `pnpm build` **PASS**, `pnpm typecheck` **12/12**, `pnpm lint` **0 hata** (3 `no-img-element` uyarısı), `pnpm test` **259/259**, Python Valhalla **16/16**, canlı haritalı hedefli E2E **24/24**, tam CI yansıması `pnpm test:e2e` **`68 passed, 0 failed, 1 skipped`**, `verify-81-provinces-tiles.mjs` (**`81/81` il, `12/12` ilçe `z=13` PMTiles, `10/10` Valhalla rota matrisi, tile/routing hata kurtarma**), `verify-demo-workflows.mjs` (**`18/18` PASS**, `/app/routes` canlı hesaplama + rol izolasyonu + sıfırlama), `verify-cross-browser-cwv.mjs` (**`21/21` Chromium/Firefox/WebKit**, ana sayfa masaüstü `LCP 484 ms / CLS 0.0389`, mobil `LCP 336 ms / CLS 0.0001`).
+- **Süren / açık kalemler:** TR+BG sınır ötesi Valhalla grafiği (`tr-bg-a1a01197-b21b0cb7`) arka planda derleniyor (`active.json` henüz `turkey-probe-a1a01197`'de). Ticari sağlayıcı anahtarları, fiziksel iPad testi ve mevcut `3000` kuralına dokunmadan Tailscale `3200` erişimi açık. Üretim kapısı **NO-GO**.
+
+### 2026-12-30T15:29:00+03:00 · Antigravity · DEMO-REBUILD-FIX-02 · REVIEW_REQUIRED
+
+- **Dal / Taban:** `demo-rebuild-01` (PR #94, stacked on open PR #92 `b1b0886ab8d6ef535f38c49e1f9e18999f2ff321`; önceki yeşil HEAD `b401e89`).
+- **Tamamlananlar:**
+  - TR+BG PMTiles (`tr-bg-omt-809e1980`, `967,40 MiB`, `581.197` tile, `sha256: f01ccd1eb14d...`) derlendi ve etkinleştirildi; `map-routing/demo` aktif PMTiles ∩ Valhalla `coverageBbox` kesişimini zorluyor (`422 BASEMAP_COVERAGE_MISMATCH`); `İstanbul → Sofia` ve `Sofia → Plovdiv` gerçek Bulgaristan vektör altlığı üzerinde görsel olarak doğrulandı.
+  - CLS düzeltildi: `home-desktop 0.0041`, `home-mobile 0.0018`, `map-demo-desktop 0.0837`, `app-overview-desktop 0.0016` (hepsi `≤ 0.1`).
+  - `verify-demo-workflows.mjs` `8/8` durum değiştiren senaryo (araç ekleme + reload kalıcılığı, CPIE senaryoları, finans sekmeleri, belge klavye gezintisi, `/app/routes` `R1` hesaplama, `shipper` izolasyonu, sıfırlama).
+  - `verify-cross-browser-cwv.mjs` `21/21` katı Chromium/Firefox/WebKit (`errorAlerts === 0`, `route429 === 0`, `pmtiles206 >= 1`, `route200 >= 1`); `corridor-network.tsx` istek tekilleştirme.
+  - `map-geocoding`: öncelik sıralı `LIMIT 400` kaldırıldı, SQLite uzamsal en-yakın sıralama + hassasiyet eşikleri + `UNSUPPORTED_COUNTRY` (`12/12` PASS).
+  - `verify-81-provinces-tiles.mjs`: gerçek MVT v2 protobuf decode + Chromium `z=13` `gl.readPixels` (`81/81` il, `12/12` ilçe, `3/3` BG şehri, `7/7` TR+BG rota matrisi, `314` HTTP `206`).
+  - İzole Tailscale HTTPS: `https://desktop-n7hg9id.taila343e5.ts.net:8443 -> 127.0.0.1:3200` (`443 -> 3000` dokunulmadı).
+- **Doğrulama:** `check:real-map` PASS (`0` ihlal), `typecheck` `12/12`, `lint` `0` hata, `test` `259/259`, `verify-demo-workflows` `8/8`, `verify-cross-browser-cwv` `21/21` (`CLS ≤ 0.1`), `verify-81-provinces-tiles` `81/81`, `test-geocoding-contracts` `12/12`.
+- **Açık Engeller:** Ticari sağlayıcılar, fiziksel iOS testi (çalıştırılmadı), geniş AB depolama kısıtları, BG Latin-alias yerleşim dizinlemesi. Üretim kapısı **NO-GO**.
+
+### 2026-12-30T16:14:00+03:00 · Antigravity · FINAL MAP CLOSURE · REVIEW_REQUIRED
+
+- **Dal / Taban:** `demo-rebuild-01` (PR #94, önceki yeşil HEAD `9d3ff45`, stacked on PR #92 `b1b0886`).
+- **Kapatılan son 4 bulgu:**
+  - `POST /api/map-routing/demo`: eksik/geçersiz/kesişmeyen PMTiles veya Valhalla `coverageBbox` meta verisinde fail-closed (`503 COVERAGE_METADATA_UNAVAILABLE`); tek bacak, çok duraklı, birleştirilmiş ve önbelleklenmiş tüm rota geometrilerinin **her noktası** aktif kesişim bbox'ına göre doğrulanır (`422 ROUTE_GEOMETRY_OUTSIDE_COVERAGE`).
+  - `FreightOSMap.tsx`: yeniden denemede `/api/map-tiles/health` tekrar sorgulanır, hata eşleştirme genişletildi (`404`/`429`/`5xx`/`Unexpected status`) ve `tileError` durumunda tüm rota katmanları/işaretçiler aktif olarak gizlenir (`visibility: 'none'`, `data-route-overlays-hidden="true"`). `tests/e2e/map-demo.spec.ts` kurtarma testi eklendi.
+  - `/api/map-geocoding`: çift yönlü Bulgarca Latin ↔ Kiril `BG_CITY_ALIASES` araması eklendi (`Sofia ↔ София`, `Plovdiv ↔ Пловдив`, `Svilengrad ↔ Свиленград` vb.).
+  - `docs/REAL_MAP_STANDARD.md`: bağımsız 81 il MapLibre+PMTiles render düzeneği (`verify-81-provinces-tiles.mjs`) ile paylaşılan `FreightOSMap` ürün arayüzü kabulü (`/`, `/map-demo`, `/app/overview`, `/app/fleet`, `/app/routes`, `/admin`) açıkça ayrıştırıldı.
+- **Üretim kapısı:** **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+
+### 2026-12-30T17:10:00+03:00 · Antigravity · ROUTING-UNIFICATION-01 · REVIEW_REQUIRED
+
+- **Dal / Taban:** `demo-rebuild-01` (PR #94, önceki yeşil HEAD `1ab15d9`, stacked on PR #92 `b1b0886`).
+- **Kök Neden Düzeltildi:**
+  - `freightos-valhalla-valhalla-gateway-1` güncel `infrastructure/valhalla/gateway.py` ile yeniden derlenip `127.0.0.1:18077`'de sağlıklı başlatıldı (`/health` artık `datasetVersion` + `artifactSha256` + `coverageBbox` döndürüyor).
+  - `apps/web/src/features/demo-workspace/routing.ts` üzerinden `FixtureRoutingAdapter`, `FixtureTrafficProvider`, `FixtureWeatherAdapter` tamamen kaldırıldı; `scripts/check-real-map-policy.mjs` içine `no-fixture-routing-runtime` kalıcı yasağı eklendi.
+  - Yeni `apps/web/src/app/api/routing/demo/route.ts`, `TruckRoutingEngine` + `CustomRoutingAdapter` + `apps/web/src/app/api/_lib/osm-geocoding-resolve.ts` (`471.913` kayıtlık TR+BG FTS5 SQLite dizini, 27 Bulgar il merkezi için üçlü `Latin ↔ Kiril ↔ OSM name:tr` takma adları) ile kriptografik `trustAnchorVerified: true` doğrulamasıyla çalışır. `Bursa → Munich → Lyon` gibi kapsam dışı ülkeler fail-closed `422 OUTSIDE_COVERAGE` döner.
+  - `route-map.tsx` sahte sentetik etiketi, `routing-workspace.tsx` başlığı (`Demo · Real Map & Routing`), hazır rota ön ayarları (`R1–R6` TR+BG), dönüş varsayılanları (`Bursa → İstanbul`), süre yuvarlama ve `TR`/`BG`/`TR → BG` ülke rozetleri düzeltildi.
+- **Doğrulama:** `check:real-map` (`0` ihlal), `web build` PASS, `typecheck` `12/12`, `lint` `0` hata, `test-map-security.mjs` `5/5`, `test-geocoding-contracts.mjs` `12/12`, canlı Valhalla Playwright (`routing.spec.ts`, `map-demo.spec.ts`, `sprint-045.spec.ts`) `10/10` PASS, 6 canlı `/app/routes` koridoru + `CPIE` aktarımı (`197 km`) + izole Tailscale HTTPS `:8443` (`LIVE_PROVIDER`, `8` PMTiles `206`).
+- **Açık Engeller:** Ticari sağlayıcılar (`HERE_API_KEY`, `PTV_API_KEY`, Open-Meteo), fiziksel iOS/iPad testi (çalıştırılmadı), 17 ülkeli AB depolama/RAM sınırı (`HARDWARE_STORAGE_CONSTRAINED`: ~`70–90+ GiB` SSD / `16–32 GiB` RAM gerekli; mevcut makine `15,2 GB` RAM / `3,83 GiB` Docker WSL2 / `50 GiB` boş `D:`). Üretim kapısı **NO-GO**.
+
+### 2026-12-30T17:40:00+03:00 · Antigravity · ROUTING-UNIFICATION-FIX-01 · REVIEW_REQUIRED
+
+- **Dal / Taban:** `demo-rebuild-01` (PR #94, önceki yeşil HEAD `e5ae701`, stacked on PR #92 `b1b0886`).
+- **Kapatılan denetim bulguları:**
+  - `routing-demo-policy.ts`: `55/45` sınır ötesi bölme ve zorlanmış `0` `unknownTollKm` kaldırıldı (`TR→BG` ve `BG→BG` eksik admin/toll verisi tam `unknownTollKm` + açık uyarı ile korunur; çok ülkeli gateway verisi varsa olduğu gibi korunur ve `±0,05 km` mutabakatı denetlenir).
+  - `CHEAPEST`/`NO_TOLL` → `AVOID_TOLLS`; etiketlerde `(CHEAPEST,` kaldırıldı.
+  - Global `'demo-isolated-session'` → `HttpOnly; SameSite=Lax` CSPRNG `freightos_demo_route_sid` (`250`/gün oturum + `5.000`/gün global tavan) ve sunucu kontrollü `new Date().toISOString()` saati (istemci `nowIso` yok sayılır).
+  - `DatasetScopedRouteCache`: `datasetId`/`artifactSha256`/`coverageBbox` değişiminde önbellek anında temizlenir.
+  - `packages/routing/src/engine.ts` (`compareReturnLoads`): eksik `provenanceEvidence` ve `dataSourceKind` aktarımı düzeltildi.
+  - `route-map.tsx`, `overview.tsx`, `trip-gps.tsx` ve `/api/routing/demo` (`calculate` + `return-compare`): katı `LIVE_PROVIDER` + `verified && trustAnchorVerified` + geçerli sonlu geometri ve bbox doğrulaması zorunlu.
+  - `tests/e2e/routing.spec.ts`: offline fail-closed testi ile canlı TR+BG Valhalla kabul testi ayrı `test.describe` bloklarına ayrıldı.
+  - `scripts/test-routing-demo-policy.mjs`: `6/6` hedefli regresyon testi eklendi.
+- **Üretim kapısı:** **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+
+### 2026-12-30T18:10:00+03:00 · Antigravity · TR-ONLY-01 · REVIEW_REQUIRED
+
+- **Bağlayıcı Kurucu Kararı:** FreightOS aksi açıkça değiştirilene kadar **yalnızca Türkiye (`TR`)** kapsamındadır. Avrupa genişlemesi, geniş AB donanım yükseltmeleri ve yabancı sağlayıcı gereksinimleri aktif engel olmaktan çıkarıldı.
+- **Dal / Taban:** `demo-rebuild-01` (PR #94, önceki yeşil HEAD `aadd5fa`, stacked on PR #92 `b1b0886`).
+- **Aktif Türkiye Veri Setleri (Sıfır İndirme / Sıfır Yeniden Derleme):**
+  - PMTiles: `turkey-omt-a1a01197` (`751,98 MiB`, `387.171` tile, `bbox [25.5, 35.8, 44.9, 42.2]`). Arşiv: `tr-bg-omt-809e1980` (`previous.json`).
+  - Valhalla 3.9.3: `turkey-probe-a1a01197` (`1.816` tile, kanonik SHA-256 `artifactSha256` ve `datasetVersion` ile mühürlendi). Arşiv: `tr-bg-a1a01197-b21b0cb7` (`previous.json`).
+- **Yapılan Kapanış Değişiklikleri:**
+  - `turkey-coverage.ts` poligon kontrolü ile dikdörtgen bbox köşelerindeki komşu ülke alanları reddedilir; `/api/map-geocoding`, `osm-geocoding-resolve.ts`, `/api/map-routing/demo`, `/api/routing/demo` ve `R1–R6` ön ayarları salt `TR` olarak kısıtlandı.
+  - `gateway.py` ve `routing-demo-policy.ts`: uydurma `0,01 km` ve `toll_km` çift sayımı kaldırıldı (`tollRoadKm + freeRoadKm + unknownTollKm == distanceKm`).
+  - `admitAtomicQuota` / `reconcileAtomicQuota`: sağlayıcı çağrısı öncesi atomik oturum (`250`/gün) + global (`5.000`/gün) kota rezervasyonu.
+  - `hasVerifiedCalculateProvenance` + `validateCalculateResponseCoverage` + `validateReturnCompareCoverage`: önbellek ve `return-compare` dâhil tüm alternatif/bacaklarda provenance ve pozitif mesafeli geometrisiz bacak reddi.
+- **Üretim kapısı:** **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+
+
+### 2026-12-31T01:52:00+03:00 · Antigravity · FINAL-ACCEPTANCE-01 (2/3) · REVIEW_REQUIRED
+
+- **Dal / Taban:** `demo-rebuild-01` (PR #94, önceki yeşil HEAD `5ed7c7c`, stacked on PR #92 `b1b0886`). Kapsam: **yalnızca Türkiye (`TR-ONLY-01`)**.
+- **Kapatılan son bağımsız denetim bulguları:**
+  - **Kota eşzamanlılığı (`routing-demo-policy.ts`, `route.ts`):** Eski `seedUsage` / `globalBefore` üzerine yazma deseni kaldırıldı. `AtomicDemoQuotaCoordinator` (`AsyncLocalStorage` + `globalInFlight`/`sessionInFlight` + senkron delta `+=`/`-=`) eklendi; `calculate` `1`, `return-compare` `6` birim ön rezervasyonla çalışır, başarısız/retry çağrılarda harcanan gerçek birim korunur.
+  - **Otoriter OSM Türkiye sınırı (`turkey-coverage.ts`, `turkey-osm-boundary.json`):** Elle çizilmiş poligon yerine `turkey-latest.osm.pbf` (`MD5 a1a0119710114b7ca5b20ec9da4b2c0d`) içindeki OSM `relation/174737` (`ISO3166-1=TR`, `admin_level=2`, `4.570` nokta / `72.929` ham, `eps=0.001°`, `87,7 KiB`, `ODbL-1.0`) kullanıldı. Gökçeada, Bozcaada, Marmara Adası, sınır kapıları ve feribot iskeleleri `true`; Plovdiv, Svilengrad, Alexandroupoli, Batumi, Aleppo, Mosul, Yerevan, Rhodes, Lesvos, Kastellorizo `false`.
+  - **Toll sınıfı vs. tarife tamlığı (`gateway.py`, `routing-demo-policy.ts`):** Gerçek OSM `edge.toll` `tollRoadKm`/`freeRoadKm`/`unknownTollKm` verisi korunur; tarife `PARTIAL`/`UNAVAILABLE` iken `completeTotalAmount: null` kalır. Canlı kanıt: `İstanbul→Ankara` `304.55 / 218.22 / 0 km` (`known=2368.00 TRY`, `complete=null`); `Çanakkale→Gelibolu` `10.77 / 41.68 / 0.01 km` (`known=2925.00 TRY`, `complete=null`).
+  - **Dokümantasyon & UI kapsam uyumu:** `DuzceSakaryaDemo.tsx`, `corridor-network.tsx` (`Adana → Trabzon`), `site-header.tsx`, `README.md`, `AGENTS.md`, `docs/REAL_MAP_STANDARD.md` yalnızca Türkiye kapsamına hizalandı.
+- **Doğrulama:** `check:real-map` (`0`), `web build` PASS, `typecheck` `12/12`, `lint` `0` hata, `test-routing-demo-policy.mjs` `5/5`, `test-map-security.mjs` `5/5`, `test-geocoding-contracts.mjs` `11/11`, 9 canlı TR koridoru + `solo 18t` + `422 OUTSIDE_COVERAGE` + Tailscale HTTPS `:8443` `return-compare` (`200 LIVE_PROVIDER`, `allLegsVerified: true`), `verify-demo-workflows.mjs` `8/8`, `verify-cross-browser-cwv.mjs` `21/21` (`CLS ≤ 0.0351`), Playwright `map-demo.spec.ts` + `routing.spec.ts` `7/7`.
+- **Açık sınırlılıklar / birleştirme öncesi koşullar:** PR #92 (`b1b0886`) bağımlılığı, bağımsız insan incelemesi, fiziksel iOS/iPad testi (çalıştırılmadı), ticari canlı sağlayıcılar (`HERE_API_KEY`, `PTV_API_KEY`, Open-Meteo ticari onayı). Üretim kapısı: **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+
+
+### 2026-12-31T02:20:00+03:00 · Antigravity · MAIN-MERGE-01 (3/3) · REVIEW_REQUIRED
+
+- **Dal / Taban:** `demo-rebuild-01` (PR #94, önceki yeşil HEAD `a713176`, taban PR #92 `b1b0886`). Kapsam: **yalnızca Türkiye (`TR-ONLY-01`)**.
+- **Kapatılan 4 Codex inceleme bulgusu:**
+  1. `PRRT_kwDOWL52rc7KqVpu` (`providerId`): `/api/routing/demo` `geocode` yanıtı `providerUsed` yerine `providerId: 'CUSTOM'` döndürür ve `geocodeResponseSchema.parse(...)` ile doğrulanır.
+  2. `PRRT_kwDOWL52rc7KqVpx` (Varsayılan port `8077`): `resolveLoopbackGatewayCandidates()` / `findHealthyLoopbackGateway()` varsayılan olarak `8077` → `18077` problar (explicit env fallback yapmaz, non-loopback reddeder).
+  3. `PRRT_kwDOWL52rc7KqVp1` (Deneme öncesi atomik kota): `ProviderExecutor.executeWithResilience()` içine `beforeAttempt` eklendi; `TruckRoutingEngine` tüm geocode/route/return-compare denemelerinde ve `WEATHER_BATCH` öncesinde kotayı atomik olarak uygular (`budget=1, maxRetries=2` → tam `1` çağrı, `1` birim kullanım).
+  4. `PRRT_kwDOWL52rc7KqVp6` (Paylaşılan çekirdek): `apps/web/src/app/api/_lib/demo-routing-core.ts` oluşturuldu; `/api/map-routing/demo` doğrudan `/truck-routes` / `callValhallaLeg()` çağrılarından arındırılarak `TruckRoutingEngine`, `CustomRoutingAdapter`, `AtomicDemoQuotaCoordinator` ve provenance doğrulama çekirdeğine bağlandı.
+- **Onay politikası güncellemesi (2026-12-31):** Kurucu yetkisiyle zorunlu insan onayı kalıcı olarak kaldırıldı (`required_approving_review_count: 0`). Kalan tüm dal korumaları (`pull_request`, `non_fast_forward`, `deletion`, zorunlu `quality`/`security` CI) ve Türkiye-only kapsamı korunur. PR #92 `main` dalına birleştirildi (`96ac7ba`); PR #94 `main` ile güncellenip retarget edildi. Üretim kapısı: **NO-GO**.
+
 ## 2026-12-28T18:22:10+03:00 · Skydive · REVIEW_REQUIRED
 
 Base 8e5e817. Inventory a3a0b43, pilot ed8cf5b, setup failure handling 44fc6e8. [Tests and blockers](docs/FINAL_COMPLETION_REPORT.md). Local launcher started from this worktree on ed8cf5b. Preserve isolated pilot and generated Next types. Production NO-GO.

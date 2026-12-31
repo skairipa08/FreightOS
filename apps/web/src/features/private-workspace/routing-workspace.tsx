@@ -98,12 +98,12 @@ export function RoutingWorkspace({
 
   const [startCity, setStartCity] = useState('');
   const [startCountry, setStartCountry] = useState('');
-  const [pickupCity, setPickupCity] = useState(demo ? 'München' : '');
-  const [pickupCountry, setPickupCountry] = useState(demo ? 'DE' : '');
-  const [pickupAddress, setPickupAddress] = useState(demo ? 'GVZ München-Riem Tor 4' : '');
-  const [deliveryCity, setDeliveryCity] = useState(demo ? 'Lyon' : '');
-  const [deliveryCountry, setDeliveryCountry] = useState(demo ? 'FR' : '');
-  const [deliveryAddress, setDeliveryAddress] = useState(demo ? 'Port Édouard-Herriot Terminal' : '');
+  const [pickupCity, setPickupCity] = useState(demo ? 'İstanbul' : '');
+  const [pickupCountry, setPickupCountry] = useState(demo ? 'TR' : '');
+  const [pickupAddress, setPickupAddress] = useState(demo ? 'Tuzla OSB Lojistik Merkezi' : '');
+  const [deliveryCity, setDeliveryCity] = useState(demo ? 'Bursa' : '');
+  const [deliveryCountry, setDeliveryCountry] = useState(demo ? 'TR' : '');
+  const [deliveryAddress, setDeliveryAddress] = useState(demo ? 'DOSAB Depo 2' : '');
 
   const [selectedPickupCandidateId, setSelectedPickupCandidateId] = useState<string | undefined>();
   const [selectedDeliveryCandidateId, setSelectedDeliveryCandidateId] = useState<string | undefined>();
@@ -129,11 +129,11 @@ export function RoutingWorkspace({
   const [returnResult, setReturnResult] = useState<RouteReturnCompareResponse | null>(null);
   const [snapshotNotice, setSnapshotNotice] = useState('');
 
-  // Return comparison inputs
-  const [retPickupCity, setRetPickupCity] = useState(demo ? 'Lyon' : '');
-  const [retPickupCountry, setRetPickupCountry] = useState(demo ? 'FR' : '');
-  const [retDeliveryCity, setRetDeliveryCity] = useState(demo ? 'München' : '');
-  const [retDeliveryCountry, setRetDeliveryCountry] = useState(demo ? 'DE' : '');
+  // Return comparison inputs (aligned with verified TR + BG coverage)
+  const [retPickupCity, setRetPickupCity] = useState(demo ? 'Bursa' : '');
+  const [retPickupCountry, setRetPickupCountry] = useState(demo ? 'TR' : '');
+  const [retDeliveryCity, setRetDeliveryCity] = useState(demo ? 'İstanbul' : '');
+  const [retDeliveryCountry, setRetDeliveryCountry] = useState(demo ? 'TR' : '');
   const [retPayloadKg, setRetPayloadKg] = useState(demo ? '12000' : '');
   const [retRevenue, setRetRevenue] = useState(demo ? '1450.00' : '');
 
@@ -349,8 +349,9 @@ export function RoutingWorkspace({
   };
 
   const formatDuration = (mins: number) => {
-    const h = Math.floor(mins / 60);
-    const m = mins % 60;
+    const rounded = Math.max(0, Math.round(mins));
+    const h = Math.floor(rounded / 60);
+    const m = rounded % 60;
     return `${h} ${tr('sa', 'h', 'Std')} ${m} ${tr('dk', 'min', 'Min')}`;
   };
 
@@ -360,7 +361,7 @@ export function RoutingWorkspace({
         title={tr('Kamyon Rota ve Geçiş Ücreti Motoru', 'Truck Routing & Toll Engine', 'Lkw-Routing & Maut-Engine')}
         description={
           demo
-            ? `${organization.name} · ${tr('Demo / Fixture Sentetik Mod', 'Demo / Fixture Synthetic Mode', 'Demo / Fixture Synthetischer Modus')}`
+            ? `${organization.name} · ${tr('Demo · Gerçek Harita ve Rota', 'Demo · Real Map & Routing', 'Demo · Echte Karte & Routing')}`
             : organization.name
         }
       />
@@ -1623,7 +1624,7 @@ export function RoutingWorkspace({
         <section className="private-panel" aria-label={tr('Hazır rota senaryoları', 'Routing demo presets', 'Routen-Demoprofile')}>
           <details>
             <summary style={{ cursor: 'pointer', fontSize: '0.875rem', fontWeight: 600 }}>
-              {tr('Hazır rota senaryoları (R1–R5 · sentetik demo)', 'Quick routing demo presets (R1–R5 · synthetic)', 'Routen-Demoprofile (R1–R5 · synthetisch)')}
+              {tr('Hazır rota senaryoları (R1–R6 · gerçek Türkiye yol ağı)', 'Quick routing presets (R1–R6 · real Türkiye road network)', 'Routen-Profile (R1–R6 · echtes Türkei-Straßennetz)')}
             </summary>
             <p className="finance-meta" style={{ marginTop: 8 }}>
               {tr(

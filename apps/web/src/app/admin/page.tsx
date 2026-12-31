@@ -27,7 +27,6 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { Atlas } from './map';
 import { MapLibreAtlas } from './maplibre-atlas';
 import { Intelligence } from './intelligence';
 import { ManagementPanel } from './management';
@@ -213,7 +212,6 @@ function UnifiedAdminConsoleInner() {
   const [vehicle, truck] = useState('');
   const [stage, setStage] = useState<StageKey>('');
   const [metricMode, setMetricMode] = useState<MetricMode>('count');
-  const [mapEngine, setMapEngine] = useState<'svg' | 'maplibre'>('svg');
   const [q, search] = useState('');
   const [month, date] = useState('');
   const [page, setPage] = useState(1);
@@ -662,36 +660,22 @@ function UnifiedAdminConsoleInner() {
           <div className="admin-section-header">
             <div>
               <h1>Coğrafya &amp; Yük Zekâsı</h1>
-              <p>MapLibre GL 3D / Şematik SVG Atlas, mevsimsellik, 128 alt kategori ve harici kıyas</p>
+              <p>Gerçek OpenStreetMap PMTiles vektör harita, mevsimsellik, 128 alt kategori ve harici kıyas</p>
             </div>
-            <button type="button" className="admin-action-btn" onClick={() => setMapEngine(mapEngine === 'maplibre' ? 'svg' : 'maplibre')}>
-              {mapEngine === 'maplibre' ? 'Şematik SVG' : 'MapLibre 3D'}
-            </button>
           </div>
           <div className="admin-card-grid">
             <article className="admin-panel-card" style={{ minHeight: 460 }}>
-              <h2>Türkiye · Yönlü Yük Akışları</h2>
-              {mapEngine === 'maplibre' ? (
-                <MapLibreAtlas
-                  rows={rows}
-                  city={city}
-                  org={org}
-                  demo={demo}
-                  metricMode={metricMode}
-                  gpsObservations={gps.observations}
-                  gpsStatus={gps.status}
-                  select={(s) => select(s === city ? '' : s)}
-                />
-              ) : (
-                <Atlas
-                  rows={rows}
-                  city={city}
-                  metricMode={metricMode}
-                  gpsObservations={gps.observations}
-                  gpsStatus={gps.status}
-                  select={(s) => select(s === city ? '' : s)}
-                />
-              )}
+              <h2>Türkiye · Gerçek Vektör Harita ve Yük Zekâsı</h2>
+              <MapLibreAtlas
+                rows={rows}
+                city={city}
+                org={org}
+                demo={demo}
+                metricMode={metricMode}
+                gpsObservations={gps.observations}
+                gpsStatus={gps.status}
+                select={(s) => select(s === city ? '' : s)}
+              />
             </article>
             <article className="admin-panel-card">
               <h2>FIE v2 Yük Zekâsı</h2>
@@ -1076,39 +1060,21 @@ function UnifiedAdminConsoleInner() {
                 <article>
                   <h2>
                     <MapPinned />
-                    Türkiye · Yönlü yük akışları{' '}
-                    <button
-                      className="engine-btn"
-                      aria-pressed={mapEngine === 'maplibre'}
-                      onClick={() => setMapEngine(mapEngine === 'maplibre' ? 'svg' : 'maplibre')}
-                    >
-                      {mapEngine === 'maplibre' ? 'Şematik SVG' : 'MapLibre 3D'}
-                    </button>
+                    Türkiye · Gerçek vektör harita{' '}
                     <span>
                       {city || 'Tüm iller'} / {metricMode === 'tonnes' ? `${fmt(totalTonnes)} t` : `${fmt(total)} ilan`}
                     </span>
                   </h2>
-                  {mapEngine === 'maplibre' ? (
-                    <MapLibreAtlas
-                      rows={rows}
-                      city={city}
-                      org={org}
-                      demo={demo}
-                      metricMode={metricMode}
-                      gpsObservations={gps.observations}
-                      gpsStatus={gps.status}
-                      select={(s) => select(s === city ? '' : s)}
-                    />
-                  ) : (
-                    <Atlas
-                      rows={rows}
-                      city={city}
-                      metricMode={metricMode}
-                      gpsObservations={gps.observations}
-                      gpsStatus={gps.status}
-                      select={(s) => select(s === city ? '' : s)}
-                    />
-                  )}
+                  <MapLibreAtlas
+                    rows={rows}
+                    city={city}
+                    org={org}
+                    demo={demo}
+                    metricMode={metricMode}
+                    gpsObservations={gps.observations}
+                    gpsStatus={gps.status}
+                    select={(s) => select(s === city ? '' : s)}
+                  />
                   {city && (
                     <aside>
                       <button onClick={() => select('')}>×</button>

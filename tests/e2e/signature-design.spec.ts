@@ -52,16 +52,24 @@ test('Sprint 10.5 · Signature Design System: 7 representative screens, dark/lig
   await expect(page.locator('.matching-card-list .matching-card').first()).toBeVisible();
   await capture(page, '03-matching-return-dark', false);
 
-  // 4. Routing & CPIE (Dark)
+  // 4. Routing & CPIE (Dark) — real TR+BG Valhalla when active, honest UNAVAILABLE otherwise
   await page.goto('/app/routes');
   await expect(page.locator('.workspace')).toHaveAttribute('data-ready', 'true', { timeout: 15_000 });
-  await page.locator('input[name="startCity"]').fill('Milano');
-  await page.locator('input[name="startCountry"]').fill('IT');
-  await page.getByRole('button', { name: 'Calculate truck route', exact: true }).click();
-  await expect(page.getByTestId('routing-workspace-map')).toBeVisible();
-  await expect(page.locator('.route-map-summary-strip')).toBeVisible();
-  await expect(page.locator('.route-synthetic-banner')).toBeVisible();
-  await capture(page, '04-routing-cpie-dark', true);
+  const routingProv = await (await page.request.get('/api/routing/demo')).json() as { providers?: unknown[] };
+  if (Array.isArray(routingProv.providers) && routingProv.providers.length > 0) {
+    const [routeRes] = await Promise.all([
+      page.waitForResponse(r => r.url().includes('/api/routing/demo') && r.request().method() === 'POST'),
+      page.getByRole('button', { name: 'Calculate truck route', exact: true }).click(),
+    ]);
+    expect(routeRes.status()).toBe(200);
+    await expect(page.getByTestId('routing-workspace-map')).toBeVisible();
+    await expect(page.locator('.route-map-summary-strip')).toBeVisible();
+    await expect(page.locator('.route-synthetic-banner')).toHaveCount(0);
+    await capture(page, '04-routing-cpie-dark', true);
+  } else {
+    await expect(page.locator('.route-provider-unconfigured')).toBeVisible();
+    await expect(page.locator('.route-alt-card')).toHaveCount(0);
+  }
 
   // 5. Documents / CMR (Dark)
   await page.goto('/app/documents');

@@ -7,7 +7,9 @@ New-Item -ItemType Directory -Force -Path $runtime | Out-Null
 $lock = [IO.File]::Open("$runtime\lock", 'OpenOrCreate', 'ReadWrite', 'None')
 $state = "$runtime\servers.json"
 $servers = @()
-$url = 'http://localhost:3000'
+$webPort = if ($env:FREIGHTOS_WEB_PORT) { [int]$env:FREIGHTOS_WEB_PORT } else { 3000 }
+$apiPort = if ($env:FREIGHTOS_API_PORT) { [int]$env:FREIGHTOS_API_PORT } else { 3001 }
+$url = "http://localhost:$webPort"
 
 function Test-OwnedServer($entry) {
     $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$([int]$entry.id)"
@@ -88,9 +90,9 @@ try {
     $env:NODE_USE_SYSTEM_CA = '1'
     $env:NODE_ENV = 'development'
     $env:FREIGHTOS_VERSION = $version
-    $env:FREIGHTOS_API_URL = 'http://127.0.0.1:3001'
+    $env:FREIGHTOS_API_URL = "http://127.0.0.1:$apiPort"
     $env:API_HOST = '127.0.0.1'
-    $env:API_PORT = '3001'
+    $env:API_PORT = "$apiPort"
     $env:WEB_ORIGINS = $url
     if ($pilot) {
         node scripts/pilot-db.cjs start
@@ -110,7 +112,7 @@ try {
     if (!$reuse) {
         Stop-DevServers
         $busy = [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() |
-            Where-Object { $_.Port -in 3000,3001 }
+            Where-Object { $_.Port -in $webPort,$apiPort }
         if ($busy) { throw "Port(s) occupied: $($busy.Port). No unrelated process stopped." }
         $starting = $true
         pnpm.cmd db:migrate
@@ -137,8 +139,8 @@ try {
         }
         $watch = ($packages | ForEach-Object { "../../packages/$_/dist" }) -join ' '
         Start-DevServer api 'apps\api' "--env-file=../../.env ../../scripts/watch-api.cjs $watch"
-        Wait-DevHttp 'http://127.0.0.1:3001/api/v1/ready' 'ready'
-        Start-DevServer web 'apps\web' 'node_modules/next/dist/bin/next dev --hostname 127.0.0.1 --port 3000'
+        Wait-DevHttp "http://127.0.0.1:$apiPort/api/v1/ready" 'ready'
+        Start-DevServer web 'apps\web' "node_modules/next/dist/bin/next dev --hostname 127.0.0.1 --port $webPort"
     }
     Wait-DevHttp "$url/api/v1/health" '"status":"ok"'
     Wait-DevHttp "$url/api/v1/ready" 'ready'
@@ -176,11 +178,17 @@ try {
     }
     if (!$valhallaUp -and (Get-Command docker.exe -ErrorAction SilentlyContinue)) {
         try {
+            & docker.exe info --format '{{.ServerVersion}}' 2>$null | Out-Null
+            if ($LASTEXITCODE -ne 0 -and (Test-Path "$env:ProgramFiles\Docker\Docker\resources\com.docker.backend.exe")) {
+                Write-Host 'Starting Docker backend for self-hosted Valhalla...'
+                Start-Process -FilePath "$env:ProgramFiles\Docker\Docker\resources\com.docker.backend.exe" -WindowStyle Hidden
+                Start-Sleep -Seconds 6
+            }
             $exists = & docker.exe inspect freightos-valhalla-valhalla-gateway-1 --format '{{.State.Status}}' 2>$null
             if ($LASTEXITCODE -eq 0 -and $exists -and $exists -ne 'running') {
                 Write-Host 'Starting loopback Valhalla container (freightos-valhalla-valhalla-gateway-1)...'
                 & docker.exe start freightos-valhalla-valhalla-gateway-1 | Out-Null
-                Start-Sleep -Seconds 3
+                Start-Sleep -Seconds 4
             }
             $vh = Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:18077/health' -TimeoutSec 5
             if (Test-DevTileReady $vh 'localTilesReady') {
@@ -190,6 +198,16 @@ try {
         } catch {
             Write-Warning "Valhalla container could not be started automatically: $($_.Exception.Message)"
         }
+    }
+    try {
+        $geoHealth = Invoke-WebRequest -UseBasicParsing -Uri "$url/api/map-geocoding?mode=health" -TimeoutSec 5
+        if ($geoHealth.StatusCode -eq 200 -and $geoHealth.Content -match '"geocodingReady":true') {
+            Write-Host "Geocoding OK: $url/api/map-geocoding (FTS5 OSM index)"
+        } else {
+            Write-Warning "Geocoding index unavailable; inspect $url/api/map-geocoding?mode=health"
+        }
+    } catch {
+        Write-Warning "Geocoding endpoint check failed: $($_.Exception.Message)"
     }
     if (!$valhallaUp) {
         Write-Warning 'Valhalla loopback gateway offline; /map-demo route calculation will report UNAVAILABLE (no straight-line fallback).'
