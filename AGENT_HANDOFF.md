@@ -4,6 +4,8 @@
 
 2026-12-31T13:19:05+03:00 · Codex GPT-6 · REVIEW_REQUIRED · D:/FreightOS-Worktrees/zarvekt-edge · feat/zarvekt-public-edge · main 2573e82 → db6f960. Local corporate TLS, layout, denial tests and three closed configurations passed. Cached build 7/7. Browser regression in progress. Check PR CI before review. No live changes. GoDaddy and Cloudflare require authentication. See docs/ZARVEKT_EDGE.md. NO-GO, LIVE_DATA_PRODUCTION_GATE=false.
 
+2026-12-31T13:30:45+03:00 · Draft PR #99 · 66373d4 Quality 52946932163 passed including browser, integration, migration and backend E2E. Local Windows browser run 74 passed, 3 skipped, 1 failed at map-demo.spec.ts:56 (503 /api/map-routing/demo). Test-generated admin screenshots restored. Security 52946932160 flagged canonical link. Follow-up moves canonical to HTTP Link, pins LF/CRLF asset integrity and verifies styles in Chromium. Local layout and TLS checks passed again. Verify latest CI before merge. No production authorization.
+
 ## Previous sprint
 
 | Alan | Değer |

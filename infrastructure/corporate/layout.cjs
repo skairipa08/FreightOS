@@ -23,6 +23,8 @@ async function layout() {
       });
       await page.goto('https://corporate.invalid/');
       assert.equal(await page.locator('h1').count(), 1);
+      assert.equal(await page.evaluate(() => document.styleSheets.length), 2);
+      assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(11, 16, 21)');
       assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
       await page.getByRole('link', {name: /Kapalı demo/}).click();
       assert.ok(await page.locator('footer').evaluate(el => el.getBoundingClientRect().top < innerHeight));

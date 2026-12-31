@@ -22,6 +22,7 @@ https://www.zarvekt.com, https://zarvekt.com {
 	}
 	@www host www.zarvekt.com
 	redir @www https://zarvekt.com{uri} 308
+	header / Link "<https://zarvekt.com/>; rel=canonical"
 	@static {
 		method GET HEAD
 		path / /site.css /tokens.css /icon.svg /docks.webp /robots.txt /sitemap.xml

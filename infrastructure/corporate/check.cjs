@@ -22,6 +22,7 @@ async function check() {
   for (const path of ['/', '/site.css', '/tokens.css', '/icon.svg', '/docks.webp', '/robots.txt', '/sitemap.xml']) {
     const response = await read(path);
     assert.equal(response.statusCode, 200, path);
+    if (path === '/') assert.equal(response.headers.link, '<https://zarvekt.com/>; rel=canonical');
     assert.equal(response.headers['x-robots-tag'], 'noindex');
     assert.match(response.headers['content-security-policy'], /frame-ancestors 'none'/);
     assert.equal(response.headers['x-frame-options'], 'DENY');
