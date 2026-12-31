@@ -15,7 +15,7 @@ api_image = os.environ['DRILL_API_IMAGE']
 web_image = os.environ['DRILL_WEB_IMAGE']
 env = {k: v for k, v in os.environ.items() if k.upper() in
        {'PATH','USERPROFILE','HOME','SYSTEMROOT','TEMP','TMP','APPDATA','LOCALAPPDATA','PROGRAMDATA','PROGRAMFILES','PROGRAMFILES(X86)','PROGRAMW6432','COMSPEC','PATHEXT','SYSTEMDRIVE','WINDIR'}}
-env.update(COMPOSE_PROJECT_NAME=project, FOS_ENV=project, APP_DOMAIN='isolated.example.test',
+env.update(COMPOSE_PROJECT_NAME=project, FOS_ENV=project, FOS_INGRESS_PREFIX='172.30.250', APP_DOMAIN='isolated.example.test',
            POSTGRES_DB='freightos_restore_drill', POSTGRES_USER='bootstrap',
            COMPOSE_DISABLE_ENV_FILE='1', FOS_WRITERS_STOPPED='yes')
 
@@ -55,7 +55,7 @@ def drill(tmp):
         run('docker','image','inspect',image,'--format','{{.Id}}')
     base = DEPLOY / 'compose.production.yaml'
     env['COMPOSE_FILE'] = str(base)
-    config = json.loads(compose('--profile','backup','config','--format','json'))
+    config = json.loads(compose('--profile','backup','--profile','disabled-edge','config','--format','json'))
     services = config['services']
     check(config['name'] == project and all(
         svc.get('user') and not svc['user'].startswith('0') and svc.get('read_only') and

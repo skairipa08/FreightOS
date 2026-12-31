@@ -1,5 +1,9 @@
 # Özellik durumu
 
+## [ZARVEKT-INFRA-CONSOLIDATION-01](ZARVEKT_EDGE.md) · 2026-12-31 (Alt Ağ İzolasyonu, Fail-Closed NO-GO ve E2E Düzeltmesi)
+
+NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). Kapsam **yalnızca Türkiye (`TR-ONLY-01`)**, marka **ZARVEKT**. Taslak PR #99 (`5fe9ddd` → `7add5ed`) ve `fe469b9`, `origin/main` (`f51337b`, `FUEL-INTELLIGENCE-01`) üzerine tekilleştirilmiş kanonik Caddy/Compose mimarisinde birleştirildi. `FOS_INGRESS_PREFIX` zorunlu (`:?`) yapılarak `demo` (`172.30.251`), `staging` (`172.30.252`), `production` (`172.30.253`) ve `recovery-drill.py` (`172.30.250`) alt ağ çakışmaları giderildi. `compose.production.yaml` ve `start-service.sh` yanlış Compose çağrısında dahi fail-closed `NO-GO` (`profiles: ["disabled-edge"]`, `Caddyfile.closed`, loopback bind, sabit `LIVE_DATA_PRODUCTION_GATE: "false"`) zorlar. `tests/e2e/trust.spec.ts` `/api/public-status` (`503`) sözleşmesine güncellendi. Canlı DNS, genel dağıtım, satın alma ve yeni bağımlılık yok.
+
 ## [ZARVEKT-INFRA-CLOSURE](ZARVEKT_EDGE.md) · 2026-12-31 (İzole Kurumsal Tanıtım, Kapalı Ortamlar ve SEO)
 
 NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). Kapsam **yalnızca Türkiye**, marka **ZARVEKT**. İzole Türkçe statik kurumsal tanıtım (`infrastructure/corporate/`), kapalı `compose.no-go.yaml` + üç ayrı ortam katmanı (`production`, `staging`, `demo`), `cloudflare-dns-zarvekt.bind`, sayfa bazlı canonical URL, özel ekranlarda `noindex`/`X-Robots-Tag` ve sterilize edilmiş `/api/public-status` + `/status.json` hazırlandı. Demo/staging erişimi kimlik doğrulama/Access kurulana kadar kapalı tutulur. Canlı GoDaddy/Cloudflare DNS yazımı, e-posta teslimatı ve sunucu satın alımı yapılmadı.

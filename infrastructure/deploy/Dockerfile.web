@@ -18,6 +18,9 @@ RUN --mount=type=secret,id=build_ca \
     pnpm install --frozen-lockfile --ignore-scripts --filter web...
 
 FROM deps AS build
+ARG NEXT_PUBLIC_SITE_URL=https://zarvekt.com
+ARG NEXT_PUBLIC_NOINDEX=true
+ENV NEXT_PUBLIC_SITE_URL=${NEXT_PUBLIC_SITE_URL} NEXT_PUBLIC_NOINDEX=${NEXT_PUBLIC_NOINDEX}
 COPY packages/ packages/
 COPY apps/web/ apps/web/
 COPY docs/legal/policies/tr/ docs/legal/policies/tr/
@@ -30,6 +33,9 @@ FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c
 COPY --from=base /usr/local/bin/node /usr/local/bin/node
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
+ARG NEXT_PUBLIC_SITE_URL=https://zarvekt.com
+ARG NEXT_PUBLIC_NOINDEX=true
+ENV NEXT_PUBLIC_SITE_URL=${NEXT_PUBLIC_SITE_URL} NEXT_PUBLIC_NOINDEX=${NEXT_PUBLIC_NOINDEX}
 RUN --mount=type=secret,id=build_ca \
     if [ -f /run/secrets/build_ca ]; then \
       cat /etc/ssl/certs/ca-certificates.crt /run/secrets/build_ca > /tmp/build-ca.pem; \

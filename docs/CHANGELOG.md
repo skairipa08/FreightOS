@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-31 · [ZARVEKT-INFRA-CONSOLIDATION-01](ZARVEKT_EDGE.md) (Alt Ağ Çakışması, Fail-Closed NO-GO ve E2E 503 Kapanışı)
+
+`FOS_INGRESS_PREFIX` varsayılanı kaldırılıp zorunlu (`:?`) yapıldı; `zarvekt-demo` (`172.30.251`), `zarvekt-staging` (`172.30.252`), `zarvekt-production` (`172.30.253`) ve `recovery-drill.py` (`172.30.250`) benzersiz `/24` alt ağlarına ayrıldı. `compose.production.yaml` (`disabled-edge`, `Caddyfile.closed`, loopback bind, sabit `LIVE_DATA_PRODUCTION_GATE: "false"`, `PILOT_OPERATIONAL_DOCUMENTS_ENABLED: "false"`) ve `start-service.sh` yanlış Compose çağrısında dahi fail-closed `NO-GO` olacak şekilde sertleştirildi. `tests/e2e/trust.spec.ts` `/api/public-status` (`503`) sözleşmesine güncellendi ve `rc03.unit.test.ts` ortam izolasyon testleriyle genişletildi.
+
 ## 2026-12-31 · [ZARVEKT-INFRA-CLOSURE](ZARVEKT_EDGE.md) (Alan Adı, İzole Tanıtım, SEO ve Kapalı Ortam Birleştirmesi)
 
 `fe469b9` ve taslak PR #99 (`5fe9ddd`) güncel `main` (`f51337b`, `FUEL-INTELLIGENCE-01`) ile birleştirildi; çakışan Caddy/env/doküman şablonları tekilleştirildi. İzole Türkçe statik kurumsal tanıtım (`infrastructure/corporate/`), kapalı ortam katmanları (`compose.no-go.yaml` + `Caddyfile.closed` + `zarvekt-{production,staging,demo}.env.example`), Cloudflare DNS BIND şablonu (`infrastructure/deploy/cloudflare-dns-zarvekt.bind`), sayfa bazlı canonical URL (`apps/web/src/lib/seo.ts`, `robots.ts`, `sitemap.ts`, `opengraph-image.tsx`), özel yollar için `noindex`/`X-Robots-Tag` ve sterilize edilmiş `/api/public-status` + `/status.json` eklendi. Repository ruleset `30139330` aktif olarak düzeltildi; savunmasız Caddy imajı (`v2.11.9` HIGH CVE'ler) üretim kapısından (`--release`) engelli kaldı.

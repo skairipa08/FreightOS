@@ -147,4 +147,54 @@ test('Deployment compose and Caddyfile enforce isolation, limits, healthchecks, 
   assert.match(caddy, /X-Content-Type-Options\s+"nosniff"/);
   assert.match(caddy, /X-Frame-Options\s+"DENY"/);
   assert.match(caddy, /max_size\s+25MB/);
+  assert.ok(
+    caddy.indexOf('handle /api/public-status') > -1
+      && caddy.indexOf('handle /api/public-status') < caddy.indexOf('handle /api/*'),
+    'Caddyfile must route /api/public-status to web before /api/* catch-all',
+  );
+
+  // Web build + runtime must forward SEO settings (fail-closed NEXT_PUBLIC_NOINDEX=true default).
+  const webDockerfile = readFileSync(resolve(root, 'infrastructure/deploy/Dockerfile.web'), 'utf8');
+  assert.match(webDockerfile, /ARG NEXT_PUBLIC_NOINDEX=true/);
+  assert.match(webDockerfile, /ARG NEXT_PUBLIC_SITE_URL=/);
+  assert.match(compose, /NEXT_PUBLIC_NOINDEX:\s*\$\{NEXT_PUBLIC_NOINDEX:-true\}/);
+  assert.match(compose, /NEXT_PUBLIC_SITE_URL:\s*\$\{NEXT_PUBLIC_SITE_URL:-/);
+
+  // Fail-closed NO-GO base protection even if compose.no-go.yaml is omitted.
+  assert.match(compose, /profiles:\s*\["disabled-edge"\]/);
+  assert.match(compose, /\.\/Caddyfile\.closed:\/etc\/caddy\/Caddyfile:ro/);
+  assert.match(compose, /"127\.0\.0\.1:\$\{HTTP_PORT:-80\}:80"/);
+  assert.match(compose, /"127\.0\.0\.1:\$\{HTTPS_PORT:-443\}:443"/);
+  assert.match(compose, /LIVE_DATA_PRODUCTION_GATE:\s*"false"/);
+  assert.match(compose, /PILOT_OPERATIONAL_DOCUMENTS_ENABLED:\s*"false"/);
+  assert.match(compose, /\$\{FOS_INGRESS_PREFIX:\?/);
+  assert.doesNotMatch(compose, /\$\{FOS_INGRESS_PREFIX:-/);
+
+  const startScript = readFileSync(resolve(root, 'infrastructure/deploy/start-service.sh'), 'utf8');
+  assert.match(startScript, /LIVE_DATA_PRODUCTION_GATE:-false.*!= "false"/);
+
+  // Environment-specific isolation: demo, staging, and production must NEVER collide.
+  const parseEnvFile = (file: string) => {
+    const out: Record<string, string> = {};
+    for (const line of readFileSync(resolve(root, 'infrastructure/deploy', file), 'utf8').split(/\r?\n/)) {
+      const m = /^([A-Z0-9_]+)=(.*)$/.exec(line.trim());
+      if (m) out[m[1]] = m[2];
+    }
+    return out;
+  };
+  const envs = [
+    parseEnvFile('zarvekt-demo.env.example'),
+    parseEnvFile('zarvekt-staging.env.example'),
+    parseEnvFile('zarvekt-production.env.example'),
+  ];
+  for (const field of ['FOS_ENV', 'FOS_INGRESS_PREFIX', 'TRUSTED_INGRESS_IP', 'APP_DOMAIN', 'FOS_SECRET_DIR', 'CADDY_STATE_DIR', 'POSTGRES_DB']) {
+    const vals = envs.map(e => e[field]);
+    assert.ok(vals.every(Boolean), `Missing ${field} in one of the zarvekt env templates`);
+    assert.equal(new Set(vals).size, envs.length, `Collision detected for ${field}: ${vals.join(', ')}`);
+  }
+  for (const e of envs) {
+    assert.equal(e.LIVE_DATA_PRODUCTION_GATE, 'false');
+    assert.equal(e.PILOT_OPERATIONAL_DOCUMENTS_ENABLED, 'false');
+    assert.equal(e.TRUSTED_INGRESS_IP, `${e.FOS_INGRESS_PREFIX}.254`);
+  }
 });
