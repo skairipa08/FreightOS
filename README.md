@@ -1,6 +1,6 @@
-# FreightOS
+# ZARVEKT
 
-FreightOS, Türkiye karayolu taşımacılığı (`TR-ONLY-01`) için geliştirilen web uygulamasının geçici adıdır. Açık demo, taşıyıcı ve gönderici senaryolarındaki örnek kayıtları tarayıcı oturumunda tutar. Özel çalışma alanı şirket kapsamlı yük, operasyon ve finans kayıtlarını PostgreSQL’de yönetir. Pazaryeri özel alanda pilot şirketlere açıktır.
+ZARVEKT (dahili depo/paket kodu: `FreightOS`), Türkiye karayolu taşımacılığı (`TR-ONLY-01`) için geliştirilen web uygulamasının müşteri odaklı markasıdır. Açık demo, taşıyıcı ve gönderici senaryolarındaki örnek kayıtları tarayıcı oturumunda tutar. Özel çalışma alanı şirket kapsamlı yük, operasyon ve finans kayıtlarını PostgreSQL’de yönetir. Pazaryeri özel alanda pilot şirketlere açıktır.
 
 ## PR-01 · Yerel pilot
 

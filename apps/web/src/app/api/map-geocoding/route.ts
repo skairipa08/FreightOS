@@ -230,7 +230,7 @@ export async function GET(req: NextRequest): Promise<Response> {
       {
         status: 'error',
         error: 'UNSUPPORTED_COUNTRY',
-        message: `Country '${rawCountry}' is outside FreightOS Türkiye (TR) coverage.`,
+        message: `Country '${rawCountry}' is outside ZARVEKT Türkiye (TR) coverage.`,
         supportedCountries: Array.from(SUPPORTED_COUNTRIES),
         results: [],
       },

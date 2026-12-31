@@ -349,7 +349,7 @@ export function FounderAnalyticsView({
               {embedded ? (
                 <h2>Founder Analytics</h2>
               ) : (
-                <h1>FreightOS | Founder Analytics</h1>
+                <h1>ZARVEKT | Founder Analytics</h1>
               )}
               <p>Executive Membership &amp; Financial Command Center</p>
             </div>

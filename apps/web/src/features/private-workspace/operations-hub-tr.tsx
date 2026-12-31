@@ -1239,7 +1239,7 @@ export function OperationsHubTr() {
                     }
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <strong>{msg.role === 'user' ? 'Siz' : 'FreightOS Asistanı'}</strong>
+                      <strong>{msg.role === 'user' ? 'Siz' : 'ZARVEKT Asistanı'}</strong>
                       {msg.meta && (
                         <div className="flex flex-wrap gap-1.5">
                           <span

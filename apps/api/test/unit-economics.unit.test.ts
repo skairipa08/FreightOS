@@ -42,7 +42,7 @@ test('legacy BillingCatalog JSON parses safely with PR-03 defaults and preserves
   assert.equal(termPrice(49900, true, policy.annualDiscount), 479040);
 
   // Centralized brand config preserves commission-free marketplace
-  assert.equal(BRAND_CONFIG.name, 'FreightOS');
+  assert.equal(BRAND_CONFIG.name, 'ZARVEKT');
   assert.equal(BRAND_CONFIG.status, 'provisional_codename');
   assert.equal(BRAND_CONFIG.customAssetsApproved, false);
   assert.equal(BRAND_CONFIG.commission.baseMarketplaceRate, 0);

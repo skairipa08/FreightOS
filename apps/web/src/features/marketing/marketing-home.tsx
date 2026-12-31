@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { BRAND_CONFIG } from '@freightos/contracts';
 import { useState } from 'react';
 import {
   ArrowRight,
@@ -261,7 +262,7 @@ export function MarketingHome() {
                 <div className="fi-preview-bar">
                   <span className="fi-preview-title">
                     <Layers size={13} aria-hidden="true" />
-                    FreightOS · {tr('Gerçek Vektör Harita ve Rota Önizlemesi', 'Real Vector Map & Route Preview', 'Vektorkarte & Routenvorschau')}
+                    ZARVEKT · {tr('Gerçek Vektör Harita ve Rota Önizlemesi', 'Real Vector Map & Route Preview', 'Vektorkarte & Routenvorschau')}
                   </span>
                   <span className="fi-badge-sim">{tr('Demo', 'Demo', 'Demo')}</span>
                 </div>
@@ -400,9 +401,9 @@ export function MarketingHome() {
               <h2>{tr('Eksik maliyeti asla sıfır saymayan hesaplama.', 'Accounting that never turns missing costs into zero.', 'Kalkulation, die fehlende Kosten niemals auf null setzt.')}</h2>
               <p>
                 {tr(
-                  'FreightOS, her seferin sabit ve değişken giderlerini kuruş hassasiyetiyle izler. Eksik gişe, yakıt veya sürücü maliyeti olduğunda sonuç sessizce sıfırlanmak yerine açıkça eksik olarak işaretlenir.',
-                  'FreightOS tracks fixed and variable trip costs with currency precision. Missing toll, fuel or driver inputs are flagged explicitly instead of silently defaulting to zero.',
-                  'FreightOS erfasst fixe und variable Fahrtkosten währungsgenau. Fehlende Maut- oder Kraftstoffdaten werden explizit markiert statt auf null gesetzt.',
+                  'ZARVEKT, her seferin sabit ve değişken giderlerini kuruş hassasiyetiyle izler. Eksik gişe, yakıt veya sürücü maliyeti olduğunda sonuç sessizce sıfırlanmak yerine açıkça eksik olarak işaretlenir.',
+                  'ZARVEKT tracks fixed and variable trip costs with currency precision. Missing toll, fuel or driver inputs are flagged explicitly instead of silently defaulting to zero.',
+                  'ZARVEKT erfasst fixe und variable Fahrtkosten währungsgenau. Fehlende Maut- oder Kraftstoffdaten werden explizit markiert statt auf null gesetzt.',
                 )}
               </p>
               <div className="fi-capability-strip">
@@ -439,7 +440,7 @@ export function MarketingHome() {
                   alt={tr('Yüksek raflı modern lojistik deposu', 'Modern high-bay logistics warehouse', 'Modernes Hochregallager')}
                 />
                 <figcaption>
-                  {tr('Temsili endüstriyel stok görseli (Unsplash License) · Gerçek FreightOS müşterisi değildir.', 'Illustrative stock photo (Unsplash License) · Does not depict FreightOS customers.', 'Symbolfoto (Unsplash License) · Kein FreightOS-Kunde.')}
+                  {tr('Temsili endüstriyel stok görseli (Unsplash License) · Gerçek ZARVEKT müşterisi değildir.', 'Illustrative stock photo (Unsplash License) · Does not depict ZARVEKT customers.', 'Symbolfoto (Unsplash License) · Kein ZARVEKT-Kunde.')}
                 </figcaption>
               </figure>
               <figure className="fi-photo-card fi-photo-card--wide">
@@ -484,8 +485,8 @@ export function MarketingHome() {
         <div className="fi-container fi-footer-inner">
           <div>
             <Link className="fi-brand" href="/">
-              <span className="fi-brand-mark" aria-hidden="true">F<span>O</span></span>
-              <span className="fi-brand-name">FREIGHTOS</span>
+              <span className="fi-brand-mark" aria-hidden="true">{BRAND_CONFIG.monogram}<span>{BRAND_CONFIG.monogramAccent}</span></span>
+              <span className="fi-brand-name">{BRAND_CONFIG.wordmark}</span>
             </Link>
             <p className="fi-footer-note">{t.siteNote}</p>
             <p className="fi-footer-attr">© OpenMapTiles © OpenStreetMap contributors · ODbL-1.0 · {tr('Video', 'Video', 'Video')}: InOldNews / Katherine KY Cheng (CC BY 2.0)</p>

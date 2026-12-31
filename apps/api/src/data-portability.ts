@@ -90,7 +90,7 @@ async function buildSubscriptionPdfBuffer(
     doc.on('end', () => resolvePromise(Buffer.concat(chunks)));
     doc.on('error', rejectPromise);
 
-    doc.fontSize(18).text('FreightOS - Abonelik Gecmisi', { align: 'left' });
+    doc.fontSize(18).text('ZARVEKT - Abonelik Gecmisi', { align: 'left' });
     doc.moveDown(0.4);
     doc.fontSize(11).text(`Sirket: ${organizationName}`);
     doc.text(`Olusturma Tarihi (UTC): ${new Date().toISOString()}`);

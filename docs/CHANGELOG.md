@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-31 · ZARVEKT Customer-Facing Brand
+
+Replaced customer-facing `FreightOS` display branding with centralized `ZARVEKT` (`BRAND_CONFIG` in `packages/contracts/src/brand.ts` and `icon.svg`) across marketing, metadata/Open Graph, navigation/footer, admin, carrier/shipper/Solo/demo workspaces, driver portal, tracking, legal titles, password policy (`zarvekt` added alongside `freightos`), assistant, mail subjects (TR/EN/DE), SMS previews, OpenAPI title, PDF/CMR exports, and Excel templates/workbooks (`ZARVEKT-*.xlsx`). Preserved internal package names, API routes, schemas, cookies, storage keys, headers, env vars, legal document versions, and historical records.
+
 ## 2026-12-30 · Skydive
 
 Configure recurring schedules and country pairs, reject unknown zones and remove the preset approval rate.

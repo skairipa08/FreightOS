@@ -17,7 +17,7 @@ async function documentFor({params}: Props) {
   return policies.find(p => p.slug === policy) ?? notFound();
 }
 export async function generateMetadata(props: Props) {
-  return {title: (await documentFor(props)).title + ' · FreightOS'};
+  return {title: (await documentFor(props)).title};
 }
 
 export default async function Policy(props: Props) {

@@ -19,7 +19,7 @@ const compact = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[^\p{L
 export function screenPassword(password: string, email: string, ...names: (string | null)[]) {
   const folded = password.normalize('NFKC').toLowerCase().trim();
   const plain = compact(folded);
-  const context = ['freightos', email.split('@')[0], ...names].map(v => compact(v ?? ''));
+  const context = ['zarvekt', 'freightos', email.split('@')[0], ...names].map(v => compact(v ?? ''));
   const candidates = [folded, plain, folded.replace(/[0-9\W_]+$/u, '')];
   for (let width = 1; width <= Math.floor(plain.length / 2); width++) {
     if (plain.length % width === 0 && plain.slice(0, width).repeat(plain.length / width) === plain)

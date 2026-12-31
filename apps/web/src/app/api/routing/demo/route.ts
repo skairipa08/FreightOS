@@ -170,7 +170,7 @@ export async function POST(req: NextRequest): Promise<Response> {
         return Response.json(
           {
             error: 'OUTSIDE_COVERAGE',
-            message: `Country '${input.location.country}' is outside FreightOS Türkiye (TR) coverage.`,
+            message: `Country '${input.location.country}' is outside ZARVEKT Türkiye (TR) coverage.`,
             supportedCountries: ['TR'],
           },
           { status: 422, headers: baseHeaders },
@@ -214,7 +214,7 @@ export async function POST(req: NextRequest): Promise<Response> {
         return Response.json(
           {
             error: 'OUTSIDE_COVERAGE',
-            message: `Country '${unsupportedCountry.toUpperCase()}' is outside FreightOS Türkiye (TR) coverage.`,
+            message: `Country '${unsupportedCountry.toUpperCase()}' is outside ZARVEKT Türkiye (TR) coverage.`,
             supportedCountries: ['TR'],
           },
           { status: 422, headers: baseHeaders },
@@ -339,7 +339,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       return Response.json(
         {
           error: 'OUTSIDE_COVERAGE',
-          message: `Country '${retUnsupported.toUpperCase()}' is outside FreightOS Türkiye (TR) coverage.`,
+          message: `Country '${retUnsupported.toUpperCase()}' is outside ZARVEKT Türkiye (TR) coverage.`,
           supportedCountries: ['TR'],
         },
         { status: 422, headers: baseHeaders },

@@ -558,7 +558,7 @@ export function buildFreightOSMapStyle(options: FreightOSStyleOptions): StyleSpe
 
   return {
     version: 8,
-    name: `FreightOS ${theme === 'dark' ? 'Dark' : 'Daylight'} Vector`,
+    name: `ZARVEKT ${theme === 'dark' ? 'Dark' : 'Daylight'} Vector`,
     glyphs: MAP_CONFIG.glyphsUrl,
     sources,
     layers,

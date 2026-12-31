@@ -13,9 +13,9 @@ import {
 
 type MailKind = 'verify' | 'reset' | 'invite';
 const translations = {
-  tr: { verify: 'E-posta adresinizi doğrulayın', reset: 'Parolanızı yenileyin', invite: 'FreightOS ekip daveti' },
-  en: { verify: 'Verify your email address', reset: 'Reset your password', invite: 'FreightOS team invitation' },
-  de: { verify: 'E-Mail-Adresse bestätigen', reset: 'Passwort zurücksetzen', invite: 'FreightOS-Teameinladung' },
+  tr: { verify: 'E-posta adresinizi doğrulayın', reset: 'Parolanızı yenileyin', invite: 'ZARVEKT ekip daveti' },
+  en: { verify: 'Verify your email address', reset: 'Reset your password', invite: 'ZARVEKT team invitation' },
+  de: { verify: 'E-Mail-Adresse bestätigen', reset: 'Passwort zurücksetzen', invite: 'ZARVEKT-Teameinladung' },
 };
 const routes: Record<MailKind, string> = { verify: '/verify-email', reset: '/reset-password', invite: '/accept-invitation' };
 

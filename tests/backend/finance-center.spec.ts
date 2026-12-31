@@ -304,7 +304,7 @@ test('authenticated FinanceWorkspace: live APIs, org currency, payment ledger re
   const roiPromise = page.waitForResponse(
     r => r.url().includes('/api/v1/finance/value-ledger/monthly-roi') && r.request().method() === 'GET',
   );
-  await main.getByRole('navigation', { name: 'Finans' }).getByRole('button', { name: 'FreightOS Tasarruf / ROI', exact: true }).click();
+  await main.getByRole('navigation', { name: 'Finans' }).getByRole('button', { name: 'ZARVEKT Tasarruf / ROI', exact: true }).click();
   expect((await roiPromise).status()).toBe(200);
   await expect(main.getByText('Tahmini etkiler doğrulanmış tasarruf ve faaliyet kârına ASLA dahil edilmez', { exact: false })).toBeVisible();
   await shot(page, 'value-ledger-dark-1440x900');

@@ -1446,7 +1446,7 @@ export class FinanceValueLedgerService {
     const roi = await this.monthlyRoi(request, { period, currency });
 
     const table = {
-      title: 'FreightOS Value Ledger & Aylık ROI Raporu',
+      title: 'ZARVEKT Value Ledger & Aylık ROI Raporu',
       organizationName: org.name,
       periodLabel: period,
       currency,

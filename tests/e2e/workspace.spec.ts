@@ -42,7 +42,7 @@ test('ana sayfa, demosuz giriş ayrımı ve filo, sürücü, planlama, finans', 
   await capture(page, 'ana-sayfa');
   await expect(page.getByRole('main').getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
   await page.getByRole('link', { name: 'Explore the demo' }).first().click();
-  await expect(page.getByRole('heading', { name: 'FreightOS public demo' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'ZARVEKT public demo' })).toBeVisible();
   await capture(page, 'demo-giris');
   await page.getByRole('link', { name: /Open carrier demo/ }).click();
   await expect(page.locator('.workspace')).toHaveAttribute('data-ready', 'true');

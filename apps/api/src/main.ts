@@ -13,7 +13,7 @@ async function main() {
     httpServer.headersTimeout = 66_000;
     httpServer.requestTimeout = 120_000;
   }
-  logger.info({ port: config.port }, 'FreightOS API dinliyor');
+  logger.info({ port: config.port }, 'ZARVEKT API dinliyor');
 }
 
 void main().catch(error => {

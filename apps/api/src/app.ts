@@ -233,7 +233,7 @@ export async function createApp() {
 
   if (config.swagger) {
     const options = new DocumentBuilder()
-      .setTitle('FreightOS Özel Operasyon API')
+      .setTitle('ZARVEKT Özel Operasyon API')
       .setVersion('1.0.0')
       .setDescription('Geliştirme hesabıyla giriş yaptıktan sonra korumalı uç noktaları bu sekmede kullanabilirsiniz.')
       .addCookieAuth(sessionCookie, { type: 'apiKey' }, 'session')

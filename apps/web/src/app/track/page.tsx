@@ -4,7 +4,7 @@ import '@/app/private-workspace/private-workspace.css';
 import { TrackingClient } from './tracking-client';
 
 export const metadata: Metadata = {
-  title: 'Tracking | FreightOS',
+  title: 'Tracking',
   robots: { index: false, follow: false },
 };
 

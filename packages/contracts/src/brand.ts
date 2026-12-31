@@ -1,5 +1,5 @@
 export interface BrandConfig {
-  /** Approved display name. FreightOS is a provisional codename until formal approval. */
+  /** Active customer-facing brand display name (clean text wordmark until official logo approval). */
   readonly name: string;
   readonly wordmark: string;
   readonly monogram: string;
@@ -20,12 +20,12 @@ export interface BrandConfig {
 }
 
 export const BRAND_CONFIG: BrandConfig = {
-  name: 'FreightOS',
-  wordmark: 'FREIGHTOS',
-  monogram: 'F',
+  name: 'ZARVEKT',
+  wordmark: 'ZARVEKT',
+  monogram: 'Z',
   monogramAccent: '.',
-  taglineEn: 'EUROPEAN ROAD FREIGHT',
-  taglineTr: 'AVRUPA KARAYOLU YÜK',
+  taglineEn: 'TÜRKİYE ROAD FREIGHT',
+  taglineTr: 'TÜRKİYE KARAYOLU TAŞIMACILIĞI',
   status: 'provisional_codename',
   customAssetsApproved: false,
   commission: {

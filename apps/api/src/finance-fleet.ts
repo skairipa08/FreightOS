@@ -1300,7 +1300,7 @@ export class FinanceFleetService {
     const coveredTrips = ds.trips.filter(t => t.covered).length;
 
     const table = {
-      title: `FreightOS Filo Kârlılık Raporu (${query.groupBy.toUpperCase()})`,
+      title: `ZARVEKT Filo Kârlılık Raporu (${query.groupBy.toUpperCase()})`,
       organizationName: org.name,
       periodLabel: `${from} .. ${to}`,
       currency,

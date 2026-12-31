@@ -26,7 +26,7 @@ const contentByLocale: Record<'tr' | 'en', Record<string, LocalizedPageContent>>
     },
     solutions: {
       title: 'Operasyon masasındaki kararlar etrafında tasarlandı.',
-      intro: 'Farklı lojistik ekipleri aynı taşıma hareketinin ortak görüntüsüne ihtiyaç duyar. FreightOS bu akışı odaklı bir tarayıcı demosu ve özel çalışma alanıyla sunar.',
+      intro: 'Farklı lojistik ekipleri aynı taşıma hareketinin ortak görüntüsüne ihtiyaç duyar. ZARVEKT bu akışı odaklı bir tarayıcı demosu ve özel çalışma alanıyla sunar.',
       status: 'Rol bazlı özel iş akışları geliştirilmektedir.',
       kind: 'solutions',
     },
@@ -50,7 +50,7 @@ const contentByLocale: Record<'tr' | 'en', Record<string, LocalizedPageContent>>
     },
     'financial-intelligence': {
       title: 'Bir taşımanın gerçek maliyetini bilin.',
-      intro: 'Navlun tutarını yakıt, geçiş ücreti, sürücü ve sabit giderlerle ilişkilendirin. FreightOS, decimal hassasiyetli CPIE motoruyla eksik maliyetleri gizlemeden raporlar.',
+      intro: 'Navlun tutarını yakıt, geçiş ücreti, sürücü ve sabit giderlerle ilişkilendirin. ZARVEKT, decimal hassasiyetli CPIE motoruyla eksik maliyetleri gizlemeden raporlar.',
       status: 'CPIE hesaplama motoru demoda çalışıyor; canlı yakıt/otoyol veri beslemeleri planlanıyor.',
       kind: 'finance',
     },
@@ -61,7 +61,7 @@ const contentByLocale: Record<'tr' | 'en', Record<string, LocalizedPageContent>>
     },
     about: {
       title: 'Avrupa ve Türkiye karayolu taşımacılığı için inşa ediliyor.',
-      intro: 'FreightOS, erken aşama bir karayolu taşımacılığı web ürününün geçici adıdır. Kapsamı araştırma, pilot ve doğrulama çalışmalarıyla şekillenmektedir.',
+      intro: 'ZARVEKT, erken aşama bir karayolu taşımacılığı web ürününün aktif müşteri markasıdır. Kapsamı araştırma, pilot ve doğrulama çalışmalarıyla şekillenmektedir.',
       status: 'Şirket bilgileri ve resmî marka kimliği henüz yayımlanmamıştır.',
     },
     contact: {
@@ -79,7 +79,7 @@ const contentByLocale: Record<'tr' | 'en', Record<string, LocalizedPageContent>>
     },
     solutions: {
       title: 'Built around decisions on the dispatch desk.',
-      intro: 'Different freight teams need a shared view of the same movement. FreightOS brings that workflow into a focused browser demo and private workspace.',
+      intro: 'Different freight teams need a shared view of the same movement. ZARVEKT brings that workflow into a focused browser demo and private workspace.',
       status: 'Role-specific workflows are evolving.',
       kind: 'solutions',
     },
@@ -103,7 +103,7 @@ const contentByLocale: Record<'tr' | 'en', Record<string, LocalizedPageContent>>
     },
     'financial-intelligence': {
       title: 'Know what a move might cost.',
-      intro: 'Connect freight rates to fuel, tolls, driver and fixed costs. FreightOS uses the decimal CPIE engine without fabricating missing costs.',
+      intro: 'Connect freight rates to fuel, tolls, driver and fixed costs. ZARVEKT uses the decimal CPIE engine without fabricating missing costs.',
       status: 'CPIE engine works in demo; live fuel and toll feeds planned.',
       kind: 'finance',
     },
@@ -114,7 +114,7 @@ const contentByLocale: Record<'tr' | 'en', Record<string, LocalizedPageContent>>
     },
     about: {
       title: 'Built for the movement of Europe.',
-      intro: 'FreightOS is a provisional name for an early road freight web product. Its scope is being refined through research and pilot work.',
+      intro: 'ZARVEKT is the customer-facing brand of an early road freight web product. Its scope is being refined through research and pilot work.',
       status: 'Company details and formal branding are not yet published.',
     },
     contact: {
@@ -195,7 +195,7 @@ export function InteriorPage({ slug }: { slug: string }) {
             <Image
               src={marketplacePreview}
               loading="eager"
-              alt={isTr ? 'FreightOS yerel demo pazaryeri arayüzü' : 'FreightOS local demo marketplace interface'}
+              alt={isTr ? 'ZARVEKT yerel demo pazaryeri arayüzü' : 'ZARVEKT local demo marketplace interface'}
               width={1440}
               height={900}
               sizes="(max-width: 760px) 90vw, 55vw"
@@ -223,7 +223,7 @@ export function InteriorPage({ slug }: { slug: string }) {
           <section className="s2-interior-body s2-finance-page">
             <div>
               <h2>{isTr ? 'Navlun tutarını kârlılıktan ayırın.' : 'Separate rate from margin.'}</h2>
-              <p>{isTr ? 'Yakıt, geçiş ücreti, sürücü ve diğer gider kalemleri eksik olduğunda FreightOS uydurma toplam üretmez.' : 'When fuel, tolls, labour or other costs are missing, FreightOS never fabricates a complete profit total.'}</p>
+              <p>{isTr ? 'Yakıt, geçiş ücreti, sürücü ve diğer gider kalemleri eksik olduğunda ZARVEKT uydurma toplam üretmez.' : 'When fuel, tolls, labour or other costs are missing, ZARVEKT never fabricates a complete profit total.'}</p>
             </div>
             <div className="s2-finance-formula">
               <span>{isTr ? 'NAVLUN TUTARI' : 'LISTED RATE'}</span>
@@ -244,7 +244,7 @@ export function InteriorPage({ slug }: { slug: string }) {
       </main>
       <footer className="s2-footer">
         <div>
-          <Link className="s2-brand" href="/">FREIGHTOS</Link>
+          <Link className="s2-brand" href="/">ZARVEKT</Link>
           <small>{isTr ? 'Geçici kod adı · Web ürün önizlemesi' : 'Provisional codename · Web product preview'}</small>
         </div>
         <nav aria-label={isTr ? 'Alt bilgi gezinme' : 'Footer navigation'}>
@@ -254,7 +254,7 @@ export function InteriorPage({ slug }: { slug: string }) {
           <Link href="/about">{isTr ? 'Hakkında' : 'About'}</Link>
           <Link href="/contact">{isTr ? 'İletişim bilgisi' : 'Contact information'}</Link>
         </nav>
-        <p>{isTr ? 'Canlı navlun, ödeme veya takip içermez. © 2026 FreightOS projesi.' : 'No live freight, payments or tracking. © 2026 FreightOS project.'}</p>
+        <p>{isTr ? 'Canlı navlun, ödeme veya takip içermez. © 2026 ZARVEKT.' : 'No live freight, payments or tracking. © 2026 ZARVEKT.'}</p>
       </footer>
     </div>
   );

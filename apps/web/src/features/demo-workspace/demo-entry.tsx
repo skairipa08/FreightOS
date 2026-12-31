@@ -15,7 +15,7 @@ export function DemoEntry() {
       <div className="private-actions"><LanguageSelect /><Link href="/login">{t.login}</Link></div>
     </header>
     <main>
-      <h1>{tr('FreightOS açık demo', 'FreightOS public demo', 'Öffentliche FreightOS-Demo')}</h1>
+      <h1>{tr('ZARVEKT açık demo', 'ZARVEKT public demo', 'Öffentliche ZARVEKT-Demo')}</h1>
       <p>{tr('Bir rol seçerek kurgusal şirketlerle çalışmaya başlayın. Demo işlemleri bu tarayıcı oturumunda saklanır.',
         'Choose a role to work with fictional companies. Demo changes stay in this browser session.',
         'Wählen Sie eine Rolle und arbeiten Sie mit fiktiven Unternehmen. Demo-Änderungen bleiben in dieser Browsersitzung.')}</p>

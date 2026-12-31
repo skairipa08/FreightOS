@@ -1,5 +1,13 @@
 # FreightOS project status
 
+## [BRAND-ZARVEKT](CHANGELOG.md) · 2026-12-31 (Customer-Facing Brand Implementation)
+
+Implemented **ZARVEKT** as the sole customer-facing brand from latest `main` (`51d562622e1a8b43cc70d862db6b963ccf8b8903`) in isolated worktree `D:/FreightOS-Worktrees/brand-zarvekt` (`feat/brand-zarvekt`). Scope remains **Türkiye (`TR-ONLY-01`)** and production remains **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+
+- **Centralized Branding:** Updated `BRAND_CONFIG` (`packages/contracts/src/brand.ts`) to `name: 'ZARVEKT'`, `wordmark: 'ZARVEKT'`, `monogram: 'Z'`, `monogramAccent: '.'`, and Türkiye-aligned taglines. Updated `icon.svg` to a minimal `Z.` mark using existing palette tokens (`#10191e`, `#f4f8f7`, `#32d6a0`). Preserved clean text wordmark without inventing slogans, domains, email addresses, legal entities, or trademark claims.
+- **Customer-Facing Surfaces Updated:** Public landing/marketing (`marketing-home.tsx`, `home-copy.ts`, `interior-page.tsx`, `product-story.tsx`), metadata & Open Graph (`layout.tsx`, `map-demo`, `private-workspace`, `driver`, `track`, `legal`), shared workspace shell (`app-shell.tsx`), admin console & analytics, demo entry & map labels (`DuzceSakaryaDemo.tsx`, `FreightOSMap` aria-label, map style name), accounts password rule copy + server deny-list (`zarvekt` added alongside `freightos`), finance center & operations hub assistant, driver SMS/message previews, local mail invite subjects (TR/EN/DE), OpenAPI/Swagger title, PDF/CMR author & subscription PDF, Excel templates (`ZARVEKT-*.xlsx`) and workbook creator, and TR coverage error messages.
+- **Intentional Legacy Internal References Preserved:** Package scopes (`@freightos/*`), TypeScript identifiers (`FreightOSMap`, etc.), HTTP headers (`X-FreightOS-*`), cookies (`freightos_session`, `freightos_device`, `freightos_demo_route_sid`), localStorage keys (`freightos-theme`, etc.), env vars (`FREIGHTOS_VERSION`, `FREIGHTOS_E2E_SHARED_ORIGIN`), GitHub repo URL, `kaynaklar/FreightOS_MultiVehicle_Database_v1_0` path, `FREIGHTOS_DOCS_CORPUS` / `FREIGHTOS_GROUNDED_CONTEXT`, `FREIGHTOS_INTERNAL_AUTH` / `FREIGHTOS_DRAWN_PAD`, historical curve label `P02 · FreightOS · 0.2 · C`, legal document versions/consents, and historical sprint records.
+
 ## [MAIN-MERGE-01 · Final Closure 3/3](REAL_MAP_STANDARD.md) · 2026-12-31 (Türkiye Only — Codex Findings Resolved)
 
 Resolved all 4 open Codex review findings on PR #94 (`demo-rebuild-01`, previous green HEAD `a713176`). Preserves PR #92 dependency (`b1b0886`), branch protections, security controls, and production **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).

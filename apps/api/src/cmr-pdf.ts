@@ -176,7 +176,7 @@ export async function generateCmrPdf(options: GenerateCmrPdfOptions): Promise<Bu
       margin: 36,
       info: {
         Title: `CMR ${cmr.cmrNumber} (rev ${revision.revisionNumber})`,
-        Author: 'FreightOS',
+        Author: 'ZARVEKT',
         Subject: 'UNECE CMR / e-CMR Consignment Note',
       },
     });

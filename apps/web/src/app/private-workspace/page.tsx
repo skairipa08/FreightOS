@@ -5,7 +5,7 @@ import '@/components/workspace-sprint-02.css';
 import './private-workspace.css';
 
 export const metadata: Metadata = {
-  title: 'Özel çalışma alanı | FreightOS',
+  title: 'Özel çalışma alanı',
   robots: { index: false, follow: false },
 };
 

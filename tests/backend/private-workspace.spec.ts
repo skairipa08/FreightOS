@@ -59,7 +59,7 @@ test('özel çalışma alanı PostgreSQL kaydını oluşturur, düzenler ve şir
     await page.screenshot({ path: artifacts + '/private-freight-mobile.png' });
     const swagger = await page.context().newPage();
     await swagger.goto('http://127.0.0.1:' + (process.env.FREIGHTOS_E2E_API_PORT ?? '3001') + '/docs');
-    await expect(swagger.getByRole('heading', { name: /FreightOS Özel Operasyon API/ })).toBeVisible();
+    await expect(swagger.getByRole('heading', { name: /ZARVEKT Özel Operasyon API/ })).toBeVisible();
     await swagger.screenshot({ path: artifacts + '/swagger.png' });
     await swagger.close();
   }

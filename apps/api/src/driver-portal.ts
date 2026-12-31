@@ -366,7 +366,7 @@ export class DriverPortalService {
             provider: this.smsProvider.providerId,
             status: smsStatus,
             errorDetail: smsStatus === 'BLOCKED_PROVIDER' ? 'SMS_PROVIDER_NOT_CONFIGURED' : null,
-            messagePreview: `FreightOS sefer ${trip.reference} sürücü bağlantı daveti (${this.smsProvider.isSandbox ? 'sandbox' : this.smsProvider.providerId}, jeton gizlendi). Geçerlilik: ${ttlHours} sa.`,
+            messagePreview: `ZARVEKT sefer ${trip.reference} sürücü bağlantı daveti (${this.smsProvider.isSandbox ? 'sandbox' : this.smsProvider.providerId}, jeton gizlendi). Geçerlilik: ${ttlHours} sa.`,
           },
         });
         await recordMeterEvent(tx, {
@@ -419,7 +419,7 @@ export class DriverPortalService {
       const smsKey = input.idempotencyKey ? `sms:${input.idempotencyKey}` : `sms:${created.link.id}`;
       const dispatched = await this.dispatchSmsWithFallback(
         input.recipientPhone,
-        `FreightOS sürücü bağlantısı: ${origin}${created.portalPath}`,
+        `ZARVEKT sürücü bağlantısı: ${origin}${created.portalPath}`,
         smsKey,
       );
       await this.db.smsDispatchLog.update({
@@ -492,7 +492,7 @@ export class DriverPortalService {
           provider: this.smsProvider.providerId,
           status: initialStatus,
           errorDetail: initialStatus === 'BLOCKED_PROVIDER' ? 'SMS_PROVIDER_NOT_CONFIGURED' : null,
-          messagePreview: `FreightOS belge paylaşım bildirimi (${doc.category}) - ${this.smsProvider.isSandbox ? 'sandbox modu, gerçek SMS gönderilmedi' : this.smsProvider.providerId}.`,
+          messagePreview: `ZARVEKT belge paylaşım bildirimi (${doc.category}) - ${this.smsProvider.isSandbox ? 'sandbox modu, gerçek SMS gönderilmedi' : this.smsProvider.providerId}.`,
         },
       });
       await recordMeterEvent(tx, {
@@ -521,7 +521,7 @@ export class DriverPortalService {
     if (!created.dedup && !this.smsProvider.isSandbox && this.smsProvider.configured) {
       const dispatched = await this.dispatchSmsWithFallback(
         input.recipientPhone,
-        `FreightOS belge bildirimi (${created.category ?? 'BELGE'}).`,
+        `ZARVEKT belge bildirimi (${created.category ?? 'BELGE'}).`,
         input.idempotencyKey,
       );
       const updated = await this.db.smsDispatchLog.update({
