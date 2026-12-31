@@ -13,7 +13,7 @@ function RedirectInner() {
 
   return (
     <main style={{ minHeight: '60vh', display: 'grid', placeContent: 'center', fontFamily: 'monospace', color: '#93a8b4' }}>
-      Birleşik FreightOS Admin Konsoluna yönlendiriliyor…
+      Birleşik ZARVEKT Admin Konsoluna yönlendiriliyor…
     </main>
   );
 }

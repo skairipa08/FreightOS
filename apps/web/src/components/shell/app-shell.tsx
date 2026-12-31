@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
+import { BRAND_CONFIG } from '@freightos/contracts';
 
 export function AppShell({ theme, sidebar, header, children, className = '', ready, navigationOpen }: {
   theme: string; sidebar: ReactNode; header: ReactNode; children: ReactNode; className?: string; ready?: boolean; navigationOpen?: boolean;
@@ -27,8 +28,8 @@ export function HeaderBar({ leading, children, actions }: { leading?: ReactNode;
 }
 
 export function WorkspaceBrand({ compact = false }: { compact?: boolean }) {
-  return <Link className="side-brand" href="/" aria-label="FreightOS">
-    <span aria-hidden="true">F<span>.</span></span>{!compact && <b>FREIGHTOS</b>}
+  return <Link className="side-brand" href="/" aria-label={BRAND_CONFIG.name}>
+    <span aria-hidden="true">{BRAND_CONFIG.monogram}<span>{BRAND_CONFIG.monogramAccent}</span></span>{!compact && <b>{BRAND_CONFIG.wordmark}</b>}
   </Link>;
 }
 

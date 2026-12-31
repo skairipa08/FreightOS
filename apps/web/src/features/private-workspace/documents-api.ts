@@ -510,7 +510,7 @@ export async function downloadDocumentByToken(params: {
   demoContent?: string;
 }) {
   if (params.demo) {
-    const text = params.demoContent ?? `FreightOS Demo Document\nFile: ${params.fileName}\nDownload URL: ${params.downloadUrl}`;
+    const text = params.demoContent ?? `ZARVEKT Demo Document\nFile: ${params.fileName}\nDownload URL: ${params.downloadUrl}`;
     triggerBlobDownload(new Blob([text], { type: 'text/plain;charset=utf-8' }), params.fileName);
     return;
   }
@@ -545,7 +545,7 @@ export async function downloadCmrPdf(params: {
   if (params.demo) {
     const body = [
       '%PDF-1.4',
-      `% FreightOS Demo Synthetic CMR (${params.cmrNumber})`,
+      `% ZARVEKT Demo Synthetic CMR (${params.cmrNumber})`,
       params.demoSummary ?? 'Demo CMR preview (non-binding fictional fixture).',
     ].join('\n');
     triggerBlobDownload(new Blob([body], { type: 'application/pdf' }), fileName);

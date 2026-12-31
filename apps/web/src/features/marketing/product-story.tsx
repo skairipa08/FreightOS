@@ -67,7 +67,7 @@ export function ProductStory({ copy }: { copy: HomeCopy }) {
       <Link className="s2-subtle-link" href={selected.href}>{copy.previewLink}<ArrowUpRight size={17} /></Link>
     </div>
     <figure className="story-screen">
-      <div className="story-chrome"><span>FREIGHTOS</span><span>{selected.title} / {copy.demoLabel}</span></div>
+      <div className="story-chrome"><span>ZARVEKT</span><span>{selected.title} / {copy.demoLabel}</span></div>
       <div className="story-track" aria-hidden="true"><span className="story-progress" /></div>
       <Image src={selected.image} alt={selected.title} width={1440} height={900} sizes="(max-width: 820px) 92vw, 62vw" />
     </figure>

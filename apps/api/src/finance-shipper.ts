@@ -1521,7 +1521,7 @@ export class FinanceShipperService {
     const invoicedCount = comparableRows.filter(r => r.commitmentStatus === 'ACTUAL_INVOICED').length;
 
     const table = {
-      title: 'FreightOS Gönderici Lojistik Harcama Raporu',
+      title: 'ZARVEKT Gönderici Lojistik Harcama Raporu',
       organizationName: org.name,
       periodLabel: `${from} .. ${to} (${taxBasis})`,
       currency,

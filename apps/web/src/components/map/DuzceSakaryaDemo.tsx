@@ -361,7 +361,7 @@ export function DuzceSakaryaDemo() {
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12, opacity: 0.8 }}>
               <Link href="/app/routes" style={{ color: '#34d399', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                 <ArrowLeft size={14} aria-hidden="true" />
-                FreightOS Çalışma Alanı
+                ZARVEKT Çalışma Alanı
               </Link>
               <span>·</span>
               <span>Gerçek Harita &amp; Kamyon Rota Simülasyonu</span>

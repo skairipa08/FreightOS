@@ -59,7 +59,7 @@ export interface TemplateColumn {
 export const IMPORT_TEMPLATES: Record<ImportDatasetKind, { sheetName: string; fileName: string; columns: TemplateColumn[] }> = {
   VEHICLES: {
     sheetName: 'Araclar',
-    fileName: 'FreightOS-Araclar-Sablonu.xlsx',
+    fileName: 'ZARVEKT-Araclar-Sablonu.xlsx',
     columns: [
       { key: 'plate', header: 'Plaka', required: true, example: '34 ABC 123', aliases: ['plaka', 'plate'] },
       { key: 'kind', header: 'Tur', required: true, example: 'TRACTOR', aliases: ['tur', 'tür', 'kind', 'type'] },
@@ -72,7 +72,7 @@ export const IMPORT_TEMPLATES: Record<ImportDatasetKind, { sheetName: string; fi
   },
   DRIVERS: {
     sheetName: 'Suruculer',
-    fileName: 'FreightOS-Suruculer-Sablonu.xlsx',
+    fileName: 'ZARVEKT-Suruculer-Sablonu.xlsx',
     columns: [
       { key: 'firstName', header: 'Ad', required: true, example: 'Ahmet', aliases: ['ad', 'firstname', 'first_name'] },
       { key: 'lastName', header: 'Soyad', required: true, example: 'Yilmaz', aliases: ['soyad', 'lastname', 'last_name'] },
@@ -84,7 +84,7 @@ export const IMPORT_TEMPLATES: Record<ImportDatasetKind, { sheetName: string; fi
   },
   FREIGHT: {
     sheetName: 'Yukler',
-    fileName: 'FreightOS-Yukler-Sablonu.xlsx',
+    fileName: 'ZARVEKT-Yukler-Sablonu.xlsx',
     columns: [
       { key: 'originCity', header: 'Cikis Sehri', required: true, example: 'Bursa', aliases: ['cikis sehri', 'origincity'] },
       { key: 'originCountry', header: 'Cikis Ulke', required: true, example: 'TR', aliases: ['cikis ulke', 'origincountry'] },
@@ -99,7 +99,7 @@ export const IMPORT_TEMPLATES: Record<ImportDatasetKind, { sheetName: string; fi
   },
   TRIPS: {
     sheetName: 'Seferler',
-    fileName: 'FreightOS-Seferler-Sablonu.xlsx',
+    fileName: 'ZARVEKT-Seferler-Sablonu.xlsx',
     columns: [
       { key: 'reference', header: 'Referans', required: true, example: 'SFR-2026-001', aliases: ['referans', 'reference', 'sefer no'] },
       { key: 'vehiclePlate', header: 'Plaka', required: true, example: '34 ABC 123', aliases: ['plaka', 'vehicleplate', 'plate'] },
@@ -112,7 +112,7 @@ export const IMPORT_TEMPLATES: Record<ImportDatasetKind, { sheetName: string; fi
   },
   CUSTOMERS: {
     sheetName: 'Musteriler',
-    fileName: 'FreightOS-Musteriler-Sablonu.xlsx',
+    fileName: 'ZARVEKT-Musteriler-Sablonu.xlsx',
     columns: [
       { key: 'name', header: 'Unvan', required: true, example: 'Marmara Lojistik A.S.', aliases: ['unvan', 'ünvan', 'firma', 'name'] },
       { key: 'taxNumber', header: 'Vergi No', example: '1234567890', aliases: ['vergi no', 'vkn', 'taxnumber'] },
@@ -127,7 +127,7 @@ export const IMPORT_TEMPLATES: Record<ImportDatasetKind, { sheetName: string; fi
   },
   FINANCE: {
     sheetName: 'Gelir-Gider',
-    fileName: 'FreightOS-Gelir-Gider-Sablonu.xlsx',
+    fileName: 'ZARVEKT-Gelir-Gider-Sablonu.xlsx',
     columns: [
       { key: 'type', header: 'Tur (REVENUE/EXPENSE)', required: true, example: 'EXPENSE', aliases: ['tur', 'tür', 'type'] },
       { key: 'category', header: 'Kategori', required: true, example: 'FUEL', aliases: ['kategori', 'category'] },
@@ -243,7 +243,7 @@ function isValidCalendarDate(year: number, month: number, day: number): boolean 
 export async function buildTemplateWorkbookBuffer(dataset: ImportDatasetKind): Promise<Buffer> {
   const tpl = IMPORT_TEMPLATES[dataset];
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'FreightOS';
+  wb.creator = 'ZARVEKT';
   wb.created = new Date();
   const sheet = wb.addWorksheet(tpl.sheetName);
   sheet.columns = tpl.columns.map(c => ({ header: c.header, key: c.key, width: Math.max(18, c.header.length + 6) }));
@@ -264,7 +264,7 @@ export async function buildXlsxBuffer(
   rows: Array<Record<string, unknown>>,
 ): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'FreightOS';
+  wb.creator = 'ZARVEKT';
   wb.created = new Date();
   const sheet = wb.addWorksheet(sheetName.slice(0, 31));
   sheet.columns = headers.map(h => ({ header: h.header, key: h.key, width: h.width ?? 20 }));

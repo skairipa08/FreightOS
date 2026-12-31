@@ -1253,7 +1253,7 @@ export function FreightOSMap({
         className="fos-map-viewport"
         style={{ height: isFullscreen ? 'calc(100vh - 180px)' : height }}
         role="region"
-        aria-label={ariaLabel ?? 'FreightOS interactive vector map'}
+        aria-label={ariaLabel ?? 'ZARVEKT interactive vector map'}
       >
         <div
           ref={hostRef}

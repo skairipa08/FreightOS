@@ -29,7 +29,7 @@ export function useFinanceCenterCopy() {
     budgets: tr('Bütçeler', 'Budgets', 'Budgets'),
     invoices: tr('Faturalar & Mutabakat', 'Invoices & Reconciliation', 'Rechnungen & Abstimmung'),
     cashFlow: tr('Nakit Akışı', 'Cash Flow', 'Cashflow'),
-    valueLedger: tr('FreightOS Tasarruf / ROI', 'FreightOS Savings / ROI', 'FreightOS Einsparung / ROI'),
+    valueLedger: tr('ZARVEKT Tasarruf / ROI', 'ZARVEKT Savings / ROI', 'ZARVEKT Einsparung / ROI'),
     cpie: tr('CPIE Hesap', 'CPIE Calculator', 'CPIE-Rechner'),
     profiles: tr('Maliyet Profilleri', 'Cost Profiles', 'Kostenprofile'),
     scenarios: tr('Senaryolar', 'Scenarios', 'Szenarien'),
@@ -38,9 +38,9 @@ export function useFinanceCenterCopy() {
   const labels = {
     title: tr('Finans İstihbarat Merkezi', 'Finance Intelligence Center', 'Finanz-Intelligenzzentrum'),
     subtitle: tr(
-      'Filo kârlılığı, gönderici harcamaları, nakit akışı ve doğrulanmış FreightOS tasarruf defteri.',
-      'Fleet profitability, shipper spending, cash flow, and verified FreightOS value ledger.',
-      'Flottenrentabilität, Verladerkosten, Cashflow und verifiziertes FreightOS-Wertbuch.',
+      'Filo kârlılığı, gönderici harcamaları, nakit akışı ve doğrulanmış ZARVEKT tasarruf defteri.',
+      'Fleet profitability, shipper spending, cash flow, and verified ZARVEKT value ledger.',
+      'Flottenrentabilität, Verladerkosten, Cashflow und verifiziertes ZARVEKT-Wertbuch.',
     ),
     fleetMode: tr('Filo Finansı', 'Fleet Finance', 'Flottenfinanzen'),
     shipperMode: tr('Gönderici Finansı', 'Shipper Finance', 'Verladerfinanzen'),

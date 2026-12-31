@@ -143,7 +143,7 @@ export function ManagementPanel({
     const closing = summary.closingBalances as Record<string, string> | undefined;
     return (
       <>
-        <p className="subhead">FreightOS Kurumsal Defter (Kiracı GMV&apos;den ayrı · TRY)</p>
+        <p className="subhead">ZARVEKT Kurumsal Defter (Kiracı GMV&apos;den ayrı · TRY)</p>
         <p>Açılış nakit / Ertelenmiş gelir <b>{opening?.cashBalance ?? '0.00'} / {opening?.deferredAnnualPrepayments ?? '0.00'}</b></p>
         <p>Dönem gelir / gider (tahakkuk) <b>{period?.revenue ?? '0.00'} / {period?.expenses ?? '0.00'}</b></p>
         <p>Dönem net nakit hareketi <b>{period?.netCashFlow ?? '0.00'}</b></p>

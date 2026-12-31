@@ -357,7 +357,7 @@ function UnifiedAdminConsoleInner() {
           <Boxes size={17} />
         </span>
         <div>
-          <strong>FreightOS</strong>
+          <strong>ZARVEKT</strong>
           <small>Admin Console</small>
         </div>
       </div>
@@ -445,11 +445,11 @@ function UnifiedAdminConsoleInner() {
               {drawerOpen ? <X size={15} /> : <Menu size={15} />}
               Menü
             </button>
-            <span className="admin-mobile-title">FreightOS Admin</span>
+            <span className="admin-mobile-title">ZARVEKT Admin</span>
           </div>
           <main className="command locked">
             <ShieldCheck />
-            <h1>FreightOS / Komuta merkezi</h1>
+            <h1>ZARVEKT / Komuta merkezi</h1>
             {error ? (
               <>
                 <p>
@@ -887,7 +887,7 @@ function UnifiedAdminConsoleInner() {
             <header>
               <strong>
                 <Boxes />
-                FreightOS
+                ZARVEKT
               </strong>
               <b>Komuta merkezi</b>
               <span className={demo ? 'amber' : data.scope === 'PLATFORM_AGGREGATED' ? 'cyan' : 'mint'}>
@@ -1040,7 +1040,7 @@ function UnifiedAdminConsoleInner() {
                       const url = URL.createObjectURL(await response.blob());
                       const link = document.createElement('a');
                       link.href = url;
-                      link.download = 'freightos-fie-v2.xlsx';
+                      link.download = 'zarvekt-fie-v2.xlsx';
                       link.click();
                       setTimeout(() => URL.revokeObjectURL(url), 1000);
                     } catch {
@@ -1275,7 +1275,7 @@ function UnifiedAdminConsoleInner() {
             </div>
 
             <footer>
-              FreightOS · {demo ? 'Sentetik veri' : data.scope === 'PLATFORM_AGGREGATED' ? 'Platform geneli (k≥5)' : 'Seçili kurum'}{' '}
+              ZARVEKT · {demo ? 'Sentetik veri' : data.scope === 'PLATFORM_AGGREGATED' ? 'Platform geneli (k≥5)' : 'Seçili kurum'}{' '}
               · FIE v2 ({data.taxonomy?.subcategoryCount ?? 128} alt kategori) ·{' '}
               {data.coverage
                 ? `${data.coverage.hasSuppressedData ? 'Bastırılmış veri mevcut' : 'Bastırma yok'}${data.coverage.truncated ? ' · Kısaltıldı (TRUNCATED)' : ''} · Kapsam %${data.coverage.weightCoveragePct ?? '—'}`

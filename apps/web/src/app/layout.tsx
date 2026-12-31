@@ -12,7 +12,12 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   title: version
     ? { default: `${BRAND_CONFIG.name} ${version}`, template: `%s · ${version}` }
-    : `${BRAND_CONFIG.name} — Avrupa karayolu taşımacılığı zekâsı`,
-  description: 'Avrupa karayolu taşımacılığı için daha net operasyon resmi. Erken erişim demosu.',
+    : { default: `${BRAND_CONFIG.name} — Türkiye karayolu taşımacılığı`, template: `%s · ${BRAND_CONFIG.name}` },
+  description: 'Türkiye karayolu taşımacılığı operasyon ve rota zekâsı. Erken erişim demosu.',
+  openGraph: {
+    title: `${BRAND_CONFIG.name} — Türkiye karayolu taşımacılığı`,
+    description: 'Türkiye karayolu taşımacılığı operasyon ve rota zekâsı. Erken erişim demosu.',
+    siteName: BRAND_CONFIG.name,
+  },
 };
 export default function RootLayout({children}:{children:React.ReactNode}) { return <html lang="tr" data-scroll-behavior="smooth"><body>{children}</body></html>; }

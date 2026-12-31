@@ -1,6 +1,6 @@
 import { Library } from './library';
 
-export const metadata = { title: 'Yasal belgeler · FreightOS' };
+export const metadata = { title: 'Yasal belgeler' };
 export default function Legal() {
   return <>
     <div className="law-banner">

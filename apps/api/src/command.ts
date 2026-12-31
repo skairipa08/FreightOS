@@ -237,7 +237,7 @@ export class CommandController {
       'minutes',
     ];
     const buffer = await buildXlsxBuffer(
-      'FreightOS FIE v2',
+      'ZARVEKT FIE v2',
       headers.map((key) => ({ key, header: key })),
       rows as unknown as Array<Record<string, unknown>>,
     );

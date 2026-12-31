@@ -1387,3 +1387,10 @@ Targeted checks covered consent-gated driver offers, temporary availability, tri
 Through 8c3f743 the [tracker](docs/MASTER_COMPLETION_TRACKER.md) records 118 pilot verifications, no partial core rows and three [external dependencies](docs/SKYDIVE_EXTERNAL_BLOCKERS.md). Production remains on hold. The previous PR head 0ea195f passed [quality](https://github.com/skairipa08/FreightOS/actions/runs/52856122887), [security](https://github.com/skairipa08/FreightOS/actions/runs/52856122914) and [offline](https://github.com/skairipa08/FreightOS/actions/runs/52856122915). New head checks and independent approval are required.
 
 Local migrations 59–61 applied to the isolated test and pilot databases. Targeted checks passed for driver marketplace (4), operations integration (9), matching (3), freight import (1), lane estimates and dispatch (5), manual verification scope, runtime SEC03 matrix, TypeScript and lint on changed paths. GPS and scanner checks used fixtures. No physical device, full browser suite, performance benchmark or production deployment. Existing HTTPS edits remain outside this branch history.
+
+
+### 2026-12-31T02:45:00+03:00 · Antigravity · BRAND-ZARVEKT · IN_PROGRESS
+
+- **Worktree / Dal:** `D:/FreightOS-Worktrees/brand-zarvekt` (`feat/brand-zarvekt`, taban: `main` `51d562622e1a8b43cc70d862db6b963ccf8b8903`).
+- **Yapılan değişiklikler:** `BRAND_CONFIG` (`packages/contracts/src/brand.ts`) ve `icon.svg` üzerinden `ZARVEKT` tek müşteri markası olarak uygulandı; tüm aktif müşteri yüzleri, metadata/Open Graph, e-posta/SMS şablonları, PDF/Excel dışa aktarımları ve ilgili testler güncellendi. Dahili kimlikler (`@freightos/*`, çerezler, `localStorage`, HTTP başlıkları, env var'lar, şema, tarihsel kayıtlar, yasal sürümler) kasıtlı olarak korundu.
+- **Üretim kapısı:** **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`). Kapsam: **yalnızca Türkiye (`TR-ONLY-01`)**.

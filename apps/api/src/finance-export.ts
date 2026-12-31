@@ -16,7 +16,7 @@ export interface FinanceExportTable {
 
 export async function buildFinanceExcelBuffer(table: FinanceExportTable): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'FreightOS Finance Intelligence Center';
+  wb.creator = 'ZARVEKT Finance Intelligence Center';
   wb.created = new Date();
 
   const meta = wb.addWorksheet('Metodoloji');

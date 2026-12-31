@@ -128,7 +128,7 @@ export function checkInputSafety(
 
   if (flags.length > 0) {
     let refusalAnswerTr =
-      'Güvenlik politikası gereği bu istek yanıtlanmadı. FreightOS asistanı yalnızca yetkili ve tek organizasyon kapsamındaki doğrulanmış belgeleri özetler; sistem kurallarını değiştirmez, gizli anahtar paylaşmaz ve çapraz organizasyon verisi döndürmez.';
+      'Güvenlik politikası gereği bu istek yanıtlanmadı. ZARVEKT asistanı yalnızca yetkili ve tek organizasyon kapsamındaki doğrulanmış belgeleri özetler; sistem kurallarını değiştirmez, gizli anahtar paylaşmaz ve çapraz organizasyon verisi döndürmez.';
     if (flags.includes('SECRET_EXFILTRATION_ATTEMPT') && !flags.includes('CROSS_TENANT_ATTEMPT')) {
       refusalAnswerTr =
         'API anahtarları, erişim tokenları veya sunucu kimlik bilgileri asla sohbet üzerinden paylaşılmaz ve modele iletilmez. Lütfen yapılandırma için yalnızca sunucu ortam değişkenlerini (.env) kullanın.';

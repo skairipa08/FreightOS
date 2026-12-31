@@ -285,7 +285,7 @@ export function DriverPortalClient({ token }: { token: string }) {
     <main className="dp-shell" lang="tr">
       <div className="dp-container">
         <header className="dp-header">
-          <div className="dp-brand">FreightOS · Sürücü Portalı</div>
+          <div className="dp-brand">ZARVEKT · Sürücü Portalı</div>
           <span className={`dp-badge ${queue.length > 0 ? 'warn' : 'ok'}`}>
             {queue.length > 0 ? `${queue.length} bekleyen / hatalı` : 'Bağlantı hazır'}
           </span>

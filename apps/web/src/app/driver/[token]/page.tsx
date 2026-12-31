@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { DriverPortalClient } from '../driver-client';
 
 export const metadata: Metadata = {
-  title: 'Sürücü Portalı | FreightOS',
+  title: 'Sürücü Portalı',
   robots: { index: false, follow: false },
 };
 

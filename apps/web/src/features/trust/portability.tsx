@@ -152,7 +152,7 @@ export function TrustPortability({ organizationId, userId, admin }: { organizati
               key={ds.key}
               type="button"
               className="secondary"
-              onClick={() => void downloadWithAuth(`/data-portability/templates/${ds.key}`, `FreightOS-${ds.key}.xlsx`)}
+              onClick={() => void downloadWithAuth(`/data-portability/templates/${ds.key}`, `ZARVEKT-${ds.key}.xlsx`)}
             >
               {ds.label} Şablonu (.xlsx)
             </Button>

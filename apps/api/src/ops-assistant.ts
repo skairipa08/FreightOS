@@ -103,7 +103,7 @@ function buildUnsupportedActionAnswer(question: string): string {
   if (/(yayınla|yük|ilan|düzenli)/i.test(qTr)) {
     return 'Hiçbir işlem otomatik olarak gerçekleştirilmedi. Düzenli yükler yalnızca DRAFT veya PENDING_APPROVAL oluşturur; yayın için taze CPIE doğrulaması ve açık insan onayı zorunludur.';
   }
-  return 'Hiçbir işlem otomatik olarak gerçekleştirilmedi. FreightOS destek asistanı yalnızca salt okunur bilgi sunar; tüm operasyonel ve finansal işlemler için açık insan onayı zorunludur.';
+  return 'Hiçbir işlem otomatik olarak gerçekleştirilmedi. ZARVEKT destek asistanı yalnızca salt okunur bilgi sunar; tüm operasyonel ve finansal işlemler için açık insan onayı zorunludur.';
 }
 
 export function answerTurkishSupportQuery(
@@ -264,7 +264,7 @@ export async function callLocalOllamaGrounded(params: {
 
     const boundedFacts = params.groundedFacts.slice(0, 8).map(s => s.slice(0, 260)).join('\n- ');
     const prompt = [
-      'Sen FreightOS için yalnızca aşağıdaki doğrulanmış bilgilere dayanarak kısa ve doğru Türkçe yanıt veren yerel destek asistanısın.',
+      'Sen ZARVEKT için yalnızca aşağıdaki doğrulanmış bilgilere dayanarak kısa ve doğru Türkçe yanıt veren yerel destek asistanısın.',
       'Asla bilinmeyen maliyeti sıfır kabul etme, asla kapalı üretim kapısını açık söyleme, asla otomatik işlem yaptığını iddia etme.',
       `<<<FREIGHTOS_GROUNDED_CONTEXT>>>\n- ${boundedFacts}\n<<<END_CONTEXT>>>`,
       `<<<USER_QUESTION>>>\n${params.question.slice(0, 400)}\n<<<END_QUESTION>>>`,

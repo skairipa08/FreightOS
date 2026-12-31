@@ -3,6 +3,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import type { CustomerTrackingPublicView } from '@freightos/contracts';
+import { BRAND_CONFIG } from '@freightos/contracts';
 import { Moon, ShieldCheck, Sun } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { StatusBadge } from '@/components/ui/feedback';
@@ -57,8 +58,8 @@ export function TrackingClient({ token: legacy }: { token?: string }) {
     <div className={`workspace ${theme} s2-workspace private-workspace private-app docs-track-shell`} data-theme={theme}>
       <AccountLanguage />
       <header className="access-header">
-        <Link className="side-brand" href="/" aria-label="FreightOS">
-          <span aria-hidden="true">F<span>.</span></span><b>FREIGHTOS</b>
+        <Link className="side-brand" href="/" aria-label={BRAND_CONFIG.name}>
+          <span aria-hidden="true">{BRAND_CONFIG.monogram}<span>{BRAND_CONFIG.monogramAccent}</span></span><b>{BRAND_CONFIG.wordmark}</b>
         </Link>
         <div className="private-actions">
           <Button
