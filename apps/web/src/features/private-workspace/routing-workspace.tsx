@@ -1235,12 +1235,14 @@ export function RoutingWorkspace({
               alternatives={routeResult.alternatives}
               selectedAlternativeId={selectedAlt?.alternativeId ?? null}
               onSelectAlternative={id => setSelectedAltId(id)}
-              departureAtIso={departureDate ? (demo ? `${departureDate}:00Z` : new Date(departureDate).toISOString()) : undefined}
+              departureAtIso={departureDate ? (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(departureDate) ? new Date(`${departureDate}:00+03:00`).toISOString() : new Date(departureDate).toISOString()) : undefined}
               smartRestPlanByAlt={smartRestPlanByAlt}
               revenueTry={!isViewer && revenue.trim() ? revenue.trim() : null}
               isViewer={isViewer}
               demo={demo}
               organizationId={orgId}
+              parentDataSourceKind={routeResult.dataSourceKind}
+              provenanceVerified={routeResult.provenanceEvidence?.verified === true}
             />
           )}
 
@@ -1529,7 +1531,7 @@ export function RoutingWorkspace({
                   )}
                   <SmartRestPanel
                     alternative={selectedAlt}
-                    departureAtUtc={departureDate ? (demo ? `${departureDate}:00Z` : new Date(departureDate).toISOString()) : '2026-12-15T08:00:00Z'}
+                    departureAtUtc={departureDate ? (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(departureDate) ? new Date(`${departureDate}:00+03:00`).toISOString() : new Date(departureDate).toISOString()) : '2026-12-15T05:00:00.000Z'}
                     promisedDeliveryAtUtc={promisedDeliveryAt ? `${promisedDeliveryAt}:00Z` : null}
                     regime={driverRegime}
                     historyKnown={driverHistoryKnown}
@@ -1557,7 +1559,7 @@ export function RoutingWorkspace({
                   />
                   <FuelIntelligencePanel
                     alternative={selectedAlt}
-                    departureAtUtc={departureDate ? (demo ? `${departureDate}:00Z` : new Date(departureDate).toISOString()) : '2026-12-15T08:00:00Z'}
+                    departureAtUtc={departureDate ? (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(departureDate) ? new Date(`${departureDate}:00+03:00`).toISOString() : new Date(departureDate).toISOString()) : '2026-12-15T05:00:00.000Z'}
                     smartRestPlan={smartRestPlanByAlt[selectedAlt.alternativeId] ?? null}
                     vehicle={
                       activeVehicle

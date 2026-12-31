@@ -96,10 +96,15 @@ import {
   queryTrRestFacilities,
   compareRouteEconomics,
   evaluateTurkishTariffValidity,
+  resolveTurkishTariffDateIstanbul,
+  RouteEconomicsValidationError,
   planFuelStops,
   queryTrFuelStations,
   reconcileFuelExpenses,
   TURKISH_AUTHORIZED_TARIFF_SOURCES_2026,
+  TURKISH_AUTHORIZED_TARIFF_SOURCES_2027,
+  TURKISH_TARIFF_2027_CHECKED_UNTIL,
+  TURKISH_TARIFF_2027_VERIFIED_EFFECTIVE_FROM,
   TURKISH_TARIFF_VERIFIED_UNTIL,
   TURKISH_TOLL_DEFAULT_VAT_RATE,
   PtvRoutingAdapter,
@@ -1991,27 +1996,102 @@ export class RoutingService {
     }
   }
 
-  compareEconomics(request: ApiRequest, input: RouteEconomicsCompareRequest): RouteEconomicsCompareResponse {
+  async compareEconomics(request: ApiRequest, input: RouteEconomicsCompareRequest): Promise<RouteEconomicsCompareResponse> {
     const isViewer = request.scope!.role === 'VIEWER';
-    return compareRouteEconomics({
-      ...input,
-      redactFinancials: isViewer || input.redactFinancials,
-    });
+    const organizationId = request.scope!.organizationId;
+    const trustedProvenanceByAltId = new Set<string>();
+    let sanitizedAlternatives = input.alternatives;
+
+    if (input.snapshotId) {
+      const snap = await this.db.routeSnapshot.findFirst({
+        where: { id: input.snapshotId, organizationId },
+      });
+      if (!snap) throw new NotFoundException();
+      const parsed = routeCalculateResponseSchema.safeParse(snap.responseSnapshot);
+      const prov = parsed.success ? parsed.data.provenanceEvidence : undefined;
+      const customVerified =
+        !parsed.success
+        || parsed.data.providerUsed !== 'CUSTOM'
+        || (
+          prov?.verified === true
+          && prov.trustAnchorVerified === true
+          && prov.checksumVerifiedByComparison === true
+          && prov.checksumAlgorithm === 'SHA256'
+        );
+      const isLiveSnapshot =
+        snap.dataSourceKind === 'LIVE_PROVIDER'
+        && parsed.success
+        && parsed.data.dataSourceKind === 'LIVE_PROVIDER'
+        && customVerified;
+
+      if (parsed.success) {
+        const snapAltsById = new Map(parsed.data.alternatives.map(a => [a.alternativeId, a]));
+        sanitizedAlternatives = input.alternatives.map(alt => {
+          const snapAlt = snapAltsById.get(alt.alternativeId);
+          if (!snapAlt) return alt;
+          if (isLiveSnapshot && snapAlt.dataSourceKind === 'LIVE_PROVIDER') {
+            trustedProvenanceByAltId.add(alt.alternativeId);
+          }
+          const events = snapAlt.tollSummary?.events ?? [];
+          const crossingTimes = events
+            .map(e => e.crossingAt)
+            .filter((t): t is string => typeof t === 'string' && t.trim().length > 0);
+          const versions = Array.from(
+            new Set(events.map(e => e.tariffVersion).filter((v): v is string => typeof v === 'string' && v.trim().length > 0)),
+          );
+          return {
+            ...alt,
+            tollCrossingTimesIso: crossingTimes.length > 0 ? crossingTimes : alt.tollCrossingTimesIso,
+            tariffVersion: versions.length === 1 ? versions[0] : (versions.length === 0 ? alt.tariffVersion : null),
+          };
+        });
+      }
+    }
+
+    try {
+      return compareRouteEconomics(
+        {
+          ...input,
+          alternatives: sanitizedAlternatives,
+          redactFinancials: isViewer || input.redactFinancials,
+        },
+        {
+          trustedProvenanceByAltId,
+          rejectConflictingTariffClaims: true,
+        },
+      );
+    } catch (err) {
+      if (err instanceof RouteEconomicsValidationError) {
+        throw new BadRequestException({ code: err.code, message: err.message, details: err.details });
+      }
+      throw err;
+    }
   }
 
   getTurkishTariffs(request: ApiRequest, dateIso?: string) {
     void request;
-    const effectiveDateIso = dateIso && /^\d{4}-\d{2}-\d{2}$/.test(dateIso)
-      ? dateIso
-      : new Date().toISOString().slice(0, 10);
+    const effectiveDateIso = dateIso
+      ? resolveTurkishTariffDateIstanbul(dateIso)
+      : resolveTurkishTariffDateIstanbul(new Date().toISOString());
+    if (!effectiveDateIso) {
+      throw new BadRequestException({
+        code: 'INVALID_DATE',
+        message: 'Geçersiz tarih parametresi (YYYY-MM-DD veya açık saat dilimli ISO zamanı bekleniyor).',
+      });
+    }
     return {
       countryScope: 'TR' as const,
       verifiedUntil: TURKISH_TARIFF_VERIFIED_UNTIL,
+      tariff2027VerifiedEffectiveFrom: TURKISH_TARIFF_2027_VERIFIED_EFFECTIVE_FROM,
+      tariff2027CheckedUntil: TURKISH_TARIFF_2027_CHECKED_UNTIL,
+      published2027Status: 'SOURCES_VERIFIED_MATRIX_PENDING' as const,
       defaultVatRate: TURKISH_TOLL_DEFAULT_VAT_RATE,
       taxBasis: 'KDV_INCLUSIVE' as const,
       effectiveDateIso,
       validityOnDate: evaluateTurkishTariffValidity(effectiveDateIso),
+      validity2027OnDate: evaluateTurkishTariffValidity(effectiveDateIso, 'KGM_2027_01'),
       sources: TURKISH_AUTHORIZED_TARIFF_SOURCES_2026,
+      sources2027: TURKISH_AUTHORIZED_TARIFF_SOURCES_2027,
     };
   }
 
@@ -2255,15 +2335,20 @@ class RoutingController {
   @Get('tariffs/tr')
   @OrganizationAccess('read')
   @Contract({
-    query: z.strictObject({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }),
+    query: z.strictObject({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2}))?$/).optional() }),
     result: z.object({
       countryScope: z.literal('TR'),
       verifiedUntil: z.string(),
+      tariff2027VerifiedEffectiveFrom: z.string(),
+      tariff2027CheckedUntil: z.string(),
+      published2027Status: z.enum(['SOURCES_VERIFIED_MATRIX_PENDING', 'INGESTED', 'UNAVAILABLE']),
       defaultVatRate: z.string(),
       taxBasis: z.literal('KDV_INCLUSIVE'),
       effectiveDateIso: z.string(),
       validityOnDate: turkishTariffValidityStatusSchema,
+      validity2027OnDate: turkishTariffValidityStatusSchema,
       sources: z.array(turkishAuthorizedTariffSourceSchema),
+      sources2027: z.array(turkishAuthorizedTariffSourceSchema),
     }),
     errors: [400, 401, 403],
   })
