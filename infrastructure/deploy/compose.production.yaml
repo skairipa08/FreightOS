@@ -211,10 +211,15 @@ services:
     build:
       context: ../..
       dockerfile: infrastructure/deploy/Dockerfile.web
+      args:
+        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-https://zarvekt.com}
+        NEXT_PUBLIC_NOINDEX: ${NEXT_PUBLIC_NOINDEX:-true}
     restart: unless-stopped
     environment:
       NODE_ENV: production
       LIVE_DATA_PRODUCTION_GATE: "false"
+      NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-https://zarvekt.com}
+      NEXT_PUBLIC_NOINDEX: ${NEXT_PUBLIC_NOINDEX:-true}
     depends_on:
       api:
         condition: service_healthy

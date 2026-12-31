@@ -147,6 +147,18 @@ test('Deployment compose and Caddyfile enforce isolation, limits, healthchecks, 
   assert.match(caddy, /X-Content-Type-Options\s+"nosniff"/);
   assert.match(caddy, /X-Frame-Options\s+"DENY"/);
   assert.match(caddy, /max_size\s+25MB/);
+  assert.ok(
+    caddy.indexOf('handle /api/public-status') > -1
+      && caddy.indexOf('handle /api/public-status') < caddy.indexOf('handle /api/*'),
+    'Caddyfile must route /api/public-status to web before /api/* catch-all',
+  );
+
+  // Web build + runtime must forward SEO settings (fail-closed NEXT_PUBLIC_NOINDEX=true default).
+  const webDockerfile = readFileSync(resolve(root, 'infrastructure/deploy/Dockerfile.web'), 'utf8');
+  assert.match(webDockerfile, /ARG NEXT_PUBLIC_NOINDEX=true/);
+  assert.match(webDockerfile, /ARG NEXT_PUBLIC_SITE_URL=/);
+  assert.match(compose, /NEXT_PUBLIC_NOINDEX:\s*\$\{NEXT_PUBLIC_NOINDEX:-true\}/);
+  assert.match(compose, /NEXT_PUBLIC_SITE_URL:\s*\$\{NEXT_PUBLIC_SITE_URL:-/);
 
   // Fail-closed NO-GO base protection even if compose.no-go.yaml is omitted.
   assert.match(compose, /profiles:\s*\["disabled-edge"\]/);
