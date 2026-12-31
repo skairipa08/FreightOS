@@ -9,7 +9,6 @@ OWNER_LABEL = "org.freightos.sec01.smoke"
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SIGNATURES = ROOT / ".sec00/audit/clam"
 CLAM_IMAGE = "freightos-security-clamav:local"
-CADDY_IMAGE = "caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0"
 
 
 def run(*args, check=True):
@@ -37,6 +36,7 @@ def main():
     owned = []
     context = ROOT / "infrastructure/deploy"
     db_image = run("build", "-q", "-f", str(context / "Dockerfile.postgis"), str(context)).stdout.strip()
+    caddy_image = run("build", "-q", "-f", str(context / "Dockerfile.caddy"), str(context)).stdout.strip()
     config = ROOT / f".sec00/sec01/clamd-smoke-{tag}.conf"
     config.parent.mkdir(parents=True, exist_ok=True)
     config.write_text(
@@ -57,7 +57,7 @@ def main():
     try:
         run("run", "--rm", "--network", "none", "-e", "APP_DOMAIN=localhost",
             "--mount", f"type=bind,src={ROOT / 'infrastructure/deploy/Caddyfile'},dst=/etc/caddy/Caddyfile,readonly",
-            "--entrypoint", "caddy", CADDY_IMAGE, "validate", "--config", "/etc/caddy/Caddyfile")
+            "--entrypoint", "caddy", caddy_image, "validate", "--config", "/etc/caddy/Caddyfile")
         db = start("db", "--network", "none", "-e", f"POSTGRES_PASSWORD={password}",
                    "-e", "POSTGRES_DB=sec01", db_image)
         wait_for(lambda: run("exec", db, "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "sec01", check=False), "PostGIS")

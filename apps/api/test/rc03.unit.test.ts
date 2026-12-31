@@ -130,6 +130,11 @@ test('Deployment compose and Caddyfile enforce isolation, limits, healthchecks, 
   assert.match(compose, /dockerfile: Dockerfile\.postgis/);
   assert.match(readFileSync(resolve(root, 'infrastructure/deploy/Dockerfile.postgis'), 'utf8'),
     /^FROM postgis\/postgis:17-3\.6-alpine@sha256:[a-f0-9]{64}$/m);
+  assert.match(compose, /dockerfile: Dockerfile\.caddy/);
+  const caddyDockerfile = readFileSync(resolve(root, 'infrastructure/deploy/Dockerfile.caddy'), 'utf8');
+  assert.match(caddyDockerfile, /^FROM golang:1\.27\.5-alpine3\.25@sha256:[a-f0-9]{64} AS builder$/m);
+  assert.match(caddyDockerfile, /^FROM alpine:3\.25\.1@sha256:[a-f0-9]{64}$/m);
+  assert.match(caddyDockerfile, /ARG CADDY_TARBALL_SHA256=[a-f0-9]{64}/);
   assert.match(compose, /dockerfile: Dockerfile\.clamav/);
   assert.match(readFileSync(resolve(root, 'infrastructure/deploy/Dockerfile.clamav'), 'utf8'),
     /^FROM clamav\/clamav:1\.5\.5@sha256:[a-f0-9]{64}$/m);

@@ -14,6 +14,10 @@ def gateway_identity():
     return "sha256:" + hashlib.sha256(b"".join(digests)).hexdigest()
 
 
+def recipe_identity(path: Path):
+    return "sha256:" + hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
 def disposition(report, policy, identity, today, release=False):
     if report.get("SchemaVersion") != 2 or not isinstance(report.get("Results"), list):
         raise ValueError("Invalid Trivy image report")
@@ -24,24 +28,33 @@ def disposition(report, policy, identity, today, release=False):
     results = report["Results"]
     if not os_family or not any(r.get("Class") == "os-pkgs" and r.get("Type") == os_family for r in results):
         raise ValueError("Missing operating system coverage")
+    artifact = report["ArtifactName"]
     for result in results:
         packages = result.get("Packages")
         if (not result.get("Target") or not result.get("Type") or not isinstance(packages, list)
                 or not packages or any(not p.get("Name") or (not p.get("Version") and not (
-                    result["Type"] == "gobinary" and p["Name"] == "caddy"
-                    and report["ArtifactName"].startswith("caddy:"))) for p in packages)):
+                    result["Type"] == "gobinary" and result.get("Target") == "usr/bin/caddy"
+                    and p["Name"] in {"caddy", "github.com/caddyserver/caddy/v2"}
+                    and (artifact.startswith("caddy:") or artifact.startswith("freightos-security-caddy:"))))
+                    for p in packages)):
             raise ValueError("Incomplete package inventory")
     for prefix, kind in (("freightos-security-valhalla:", "python-pkg"), ("freightos-security-api:", "node-pkg"),
                          ("freightos-security-web:", "node-pkg"), ("caddy:", "gobinary"),
-                         ("freightos-security-postgis:", "gobinary"), ("postgis/postgis:", "gobinary")):
-        if report["ArtifactName"].startswith(prefix) and not any(
+                         ("freightos-security-caddy:", "gobinary"), ("freightos-security-postgis:", "gobinary"),
+                         ("postgis/postgis:", "gobinary")):
+        if artifact.startswith(prefix) and not any(
                 r.get("Class") == "lang-pkgs" and r["Type"] == kind for r in results):
             raise ValueError("Missing application coverage")
-    if report["ArtifactName"].startswith("freightos-security-postgis:") and not any(
+    if artifact.startswith("freightos-security-postgis:") and not any(
             r["Type"] == "gobinary" and r["Target"] == "usr/local/bin/gosu"
             and {"github.com/tianon/gosu", "stdlib"} <= {p["Name"] for p in r["Packages"]}
             for r in results):
         raise ValueError("Missing PostGIS gosu inventory")
+    if artifact.startswith("freightos-security-caddy:") and not any(
+            r["Type"] == "gobinary" and r["Target"] == "usr/bin/caddy"
+            and "stdlib" in {p["Name"] for p in r["Packages"]}
+            for r in results):
+        raise ValueError("Missing Caddy binary inventory")
     reviews = [entry for entry in policy["scopes"].values() if entry["identity"] == identity]
     if len(reviews) > 1:
         raise ValueError("Ambiguous image disposition scope")
@@ -52,11 +65,12 @@ def disposition(report, policy, identity, today, release=False):
         for result in report["Results"] for item in result.get("Vulnerabilities", []) or []
         if item["Severity"] in {"HIGH", "CRITICAL"}
     }
-    expired = today >= policy["expires_utc"]
+    # Zero active exceptions means zero findings are waived on any date.
+    expired = bool(approved) and today >= policy["expires_utc"]
     known = matches & approved
     blocking = matches if release or expired else matches - known
     return {
-        "image": report["ArtifactName"],
+        "image": artifact,
         "image_id": metadata["ImageID"],
         "coverage": [[r["Type"], len(r["Packages"])] for r in results],
         "scope_identity": identity,
@@ -77,6 +91,7 @@ def main():
     role.add_argument("--valhalla", action="store_true")
     role.add_argument("--clamav", action="store_true")
     role.add_argument("--postgis", action="store_true")
+    role.add_argument("--caddy", action="store_true")
     parser.add_argument("--release", action="store_true")
     parser.add_argument("--expected-id")
     parser.add_argument("--source")
@@ -85,14 +100,21 @@ def main():
     if report.get("ArtifactName") != args.image:
         raise ValueError("Trivy report image does not match the requested image")
     policy = json.loads(Path(__file__).with_name("image-dispositions.json").read_bytes())
-    identity = gateway_identity() if args.valhalla else args.image
-    if args.postgis:
-        recipe = Path("infrastructure/deploy/Dockerfile.postgis").read_bytes().replace(b"\r\n", b"\n")
-        identity = "sha256:" + hashlib.sha256(recipe).hexdigest()
+    tracked = args.valhalla or args.postgis or args.clamav or args.caddy
+    if args.valhalla:
+        identity = gateway_identity()
+    elif args.postgis:
+        identity = recipe_identity(Path("infrastructure/deploy/Dockerfile.postgis"))
+    elif args.clamav:
+        identity = recipe_identity(Path("infrastructure/deploy/Dockerfile.clamav"))
+    elif args.caddy:
+        identity = recipe_identity(Path("infrastructure/deploy/Dockerfile.caddy"))
+    else:
+        identity = args.image
     result = disposition(report, policy, identity, datetime.now(timezone.utc).date().isoformat(), args.release)
-    if (args.valhalla or args.postgis or args.clamav) and result["image_id"] != args.expected_id:
+    if tracked and result["image_id"] != args.expected_id:
         raise ValueError("Runtime build and scan identities differ")
-    if args.valhalla or args.postgis or args.clamav:
+    if tracked:
         if not re.fullmatch(r"[a-f0-9]{40}", args.source or ""):
             raise ValueError("Missing runtime build revision")
         result["build_revision"] = args.source

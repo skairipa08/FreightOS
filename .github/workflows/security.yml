@@ -44,7 +44,7 @@ jobs:
           DRILL_WEB_IMAGE: freightos-security-web:${{ github.sha }}
           DRILL_POSTGIS_IMAGE: freightos-security-postgis:${{ github.sha }}
         run: python3 scripts/security/recovery-drill.py
-      - name: Publish SBOMs and image dispositions
+      - name: Publish SBOMs, image dispositions, and provenance manifest
         if: ${{ !cancelled() && steps.tools.conclusion == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -52,5 +52,46 @@ jobs:
           path: |
             ${{ runner.temp }}/freightos-security/sbom/*.cdx.json
             ${{ runner.temp }}/freightos-security/image-dispositions/*.json
+            ${{ runner.temp }}/freightos-security/provenance/*.json
           if-no-files-found: error
           retention-days: 14
+  attest-provenance:
+    needs: security
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download verified SBOM and provenance bundle
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: freightos-workspace-sbom
+          path: ${{ runner.temp }}/provenance-bundle
+      - name: Verify clean provenance manifest before signing
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+          BUNDLE_DIR: ${{ runner.temp }}/provenance-bundle
+        run: |
+          python3 -c '
+          import hashlib, json, os, pathlib
+          bundle = pathlib.Path(os.environ["BUNDLE_DIR"])
+          manifest = json.loads((bundle / "provenance/release-provenance.json").read_bytes())
+          assert manifest["build_revision"] == os.environ["EXPECTED_SHA"], "revision mismatch"
+          assert set(manifest["artifacts"]) == {"api", "web", "valhalla", "postgis", "clamav", "caddy"}
+          for name, item in manifest["artifacts"].items():
+              assert item["blocking_count"] == 0, f"{name} blocking"
+              assert item["known_unresolved_count"] == 0, f"{name} unresolved"
+              actual = hashlib.sha256((bundle / item["sbom_file"]).read_bytes()).hexdigest()
+              assert actual == item["sbom_sha256"], f"{name} sbom hash mismatch"
+          print("Verified clean provenance manifest for all 6 images")
+          '
+      - name: Attest release provenance manifest and Valhalla SBOM
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/provenance-bundle/provenance/release-provenance.json
+            ${{ runner.temp }}/provenance-bundle/sbom/valhalla.cdx.json
+          push-to-registry: false

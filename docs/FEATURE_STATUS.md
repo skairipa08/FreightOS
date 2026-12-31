@@ -1,5 +1,9 @@
 # Özellik durumu
 
+## [SEC-IMAGE-CLOSURE-01](security/SEC09_RELEASE_BLOCKERS.md) · 2026-12-31 (İmaj Güvenliği Kapanışı ve CI Provenance)
+
+NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`, `PILOT_OPERATIONAL_DOCUMENTS_ENABLED=false`). Kapsam **yalnızca Türkiye (`TR-ONLY-01`)**, marka **ZARVEKT**. Caddy (`Dockerfile.caddy`: 22 HIGH CVE kaynakta giderildi), PostGIS/gosu (`sqlite-libs>=3.54.1-r2` + Go `1.27.5` `gosu`: `CVE-2025-68121` dahil `0` HIGH/CRITICAL), ClamAV (`busybox`/`ssl_client` `1.38.0-r13`: `0` HIGH/CRITICAL) ve Valhalla (`0` HIGH/CRITICAL) yerel Trivy `0.77.0` `--release` kapısından geçti. `image-dispositions.json` sıfır aktif istisna (`matches: []`) ile temizlendi; `expires_utc: 2027-01-15` değiştirilmedi. `security.yml` içine `write-provenance-manifest.py` ve `actions/attest-build-provenance` (least-privilege `attest-provenance` işi, `push-to-registry: false`) eklendi. Yetkili OCI registry manifest digest imzalama ve üretim dağıtım onayı açık dış engel (`SEC05-07`) olarak korunur.
+
 ## [ZARVEKT-INFRA-CONSOLIDATION-01](ZARVEKT_EDGE.md) · 2026-12-31 (Alt Ağ İzolasyonu, Fail-Closed NO-GO ve E2E Düzeltmesi)
 
 NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). Kapsam **yalnızca Türkiye (`TR-ONLY-01`)**, marka **ZARVEKT**. Taslak PR #99 (`5fe9ddd` → `7add5ed`) ve `fe469b9`, `origin/main` (`f51337b`, `FUEL-INTELLIGENCE-01`) üzerine tekilleştirilmiş kanonik Caddy/Compose mimarisinde birleştirildi. `FOS_INGRESS_PREFIX` zorunlu (`:?`) yapılarak `demo` (`172.30.251`), `staging` (`172.30.252`), `production` (`172.30.253`) ve `recovery-drill.py` (`172.30.250`) alt ağ çakışmaları giderildi. `compose.production.yaml` ve `start-service.sh` yanlış Compose çağrısında dahi fail-closed `NO-GO` (`profiles: ["disabled-edge"]`, `Caddyfile.closed`, loopback bind, sabit `LIVE_DATA_PRODUCTION_GATE: "false"`) zorlar. `tests/e2e/trust.spec.ts` `/api/public-status` (`503`) sözleşmesine güncellendi. Canlı DNS, genel dağıtım, satın alma ve yeni bağımlılık yok.

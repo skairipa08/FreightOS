@@ -7,7 +7,7 @@ FROM postgis/postgis:17-3.6-alpine@sha256:cd2ae468934722d6f61691198ab29d4d2fd94f
 # Start the upstream PostgreSQL entrypoint as postgres. Fail closed
 # before chown or startup if an existing glibc cluster is mounted.
 RUN apk upgrade --no-cache \
-    && apk add --no-cache 'krb5-libs>=1.22.5-r0' \
+    && apk add --no-cache 'krb5-libs>=1.22.5-r0' 'sqlite-libs>=3.54.1-r2' \
     && echo '52c8749d0142edd234e9d6bd5237dff2d81e71f43537e2f4f66f75dd4b243dd0  /usr/local/bin/gosu' | sha256sum -c -
 
 COPY --from=rebuilt --chmod=755 /go/bin/gosu /usr/local/bin/gosu
