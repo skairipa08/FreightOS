@@ -1,0 +1,26 @@
+name: zarvekt-corporate
+services:
+  site:
+    image: caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: "no"
+    ports: ["127.0.0.1:18443:443", "127.0.0.1:18080:80"]
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/config, /data, /tmp]
+    environment:
+      LIVE_DATA_PRODUCTION_GATE: "false"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./public/index.html:/srv/index.html:ro
+      - ./public/site.css:/srv/site.css:ro
+      - ./public/robots.txt:/srv/robots.txt:ro
+      - ./public/sitemap.xml:/srv/sitemap.xml:ro
+      - ./public/status.json:/srv/status.json:ro
+      - ../../apps/web/src/app/icon.svg:/srv/icon.svg:ro
+      - ../../packages/design-tokens/tokens.css:/srv/tokens.css:ro
+      - ../../apps/web/public/visuals/logistics-docks-1536.webp:/srv/docks.webp:ro
+    logging:
+      options:
+        max-size: 5m
+        max-file: "2"
+    pids_limit: 100

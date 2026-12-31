@@ -1,5 +1,9 @@
 # Özellik durumu
 
+## [ZARVEKT-INFRA-CLOSURE](ZARVEKT_EDGE.md) · 2026-12-31 (İzole Kurumsal Tanıtım, Kapalı Ortamlar ve SEO)
+
+NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). Kapsam **yalnızca Türkiye**, marka **ZARVEKT**. İzole Türkçe statik kurumsal tanıtım (`infrastructure/corporate/`), kapalı `compose.no-go.yaml` + üç ayrı ortam katmanı (`production`, `staging`, `demo`), `cloudflare-dns-zarvekt.bind`, sayfa bazlı canonical URL, özel ekranlarda `noindex`/`X-Robots-Tag` ve sterilize edilmiş `/api/public-status` + `/status.json` hazırlandı. Demo/staging erişimi kimlik doğrulama/Access kurulana kadar kapalı tutulur. Canlı GoDaddy/Cloudflare DNS yazımı, e-posta teslimatı ve sunucu satın alımı yapılmadı.
+
 ## [FUEL-INTELLIGENCE-01](CHANGELOG.md) · 2026-12-31 (Türkiye Yakıt Zekâsı ve Denetim Kapanışı)
 
 NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). Kapsam **yalnızca Türkiye (`TR-ONLY-01`)**, müşteri markası **ZARVEKT**. Taban: `main` `2573e82` (PR #98, `Quality` `52945056287` ve `Security` `52945056335` PASS).

@@ -2,6 +2,10 @@
 
 ## Güncel çalışma durumu
 
+2026-12-31T15:05:00+03:00 · Antigravity · ZARVEKT-INFRA-CLOSURE · D:/FreightOS-Worktrees/zarvekt-edge · feat/zarvekt-public-edge (PR #99). Reconciled local fe469b9 + draft PR #99 (5fe9ddd) onto latest main f51337b (FUEL-INTELLIGENCE-01 preserved). Removed conflicting Caddyfile.zarvekt / .env.zarvekt.example / duplicate doc. Corrected branch-protection finding: repository ruleset 30139330 is active. Added per-page canonical URLs, private noindex layouts + proxy X-Robots-Tag, sanitized /api/public-status and /status.json, and cloudflare-dns-zarvekt.bind. Vulnerable Caddy v2.11.9 stays blocked from production release gate. Production NO-GO, LIVE_DATA_PRODUCTION_GATE=false, TR-ONLY-01, ZARVEKT.
+
+## Previous sprint
+
 | Alan | Değer |
 |---|---|
 | Aktif ajan | Antigravity |

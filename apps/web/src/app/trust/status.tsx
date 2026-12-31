@@ -1,6 +1,5 @@
 'use client';
 
-import { apiFetch } from '@/lib/api-fetch';
 import {useEffect,useState} from 'react';
 import {Activity} from 'lucide-react';
 
@@ -10,11 +9,20 @@ export function ServiceStatus(){
     const controller=new AbortController();
     const timeout=setTimeout(()=>controller.abort(),8000);
     let active=true;
-    apiFetch('/api/v1/ready',{cache:'no-store',credentials:'omit',signal:controller.signal})
-      .then(async response=>response.ok && (await response.json()).status==='ready')
-      .catch(()=>false)
-      .then(ok=>{
-        if(active)setStatus((ok?'API hazır':'API durumu doğrulanamadı')+' · '+new Date().toLocaleTimeString('tr-TR'));
+    fetch('/api/public-status',{cache:'no-store',credentials:'omit',mode:'same-origin',redirect:'error',signal:controller.signal})
+      .then(async response=>{
+        if(!response.ok) return null;
+        return await response.json() as { status?: string; productionStatus?: string };
+      })
+      .catch(()=>null)
+      .then(payload=>{
+        if(!active) return;
+        const label = payload?.status === 'operational'
+          ? 'Hizmet aktif (kontrollü)'
+          : payload?.status === 'preview'
+            ? `Önizleme modu · Üretim: ${payload.productionStatus === 'NO-GO' ? 'NO-GO' : 'kapalı'}`
+            : 'Hizmet durumu doğrulanamadı';
+        setStatus(label+' · '+new Date().toLocaleTimeString('tr-TR'));
       });
     return ()=>{active=false; clearTimeout(timeout);controller.abort();};
   },[]);

@@ -150,14 +150,14 @@ test('SEC-04 private documents use a per-response CSP and keep an anonymous brow
 
 test('SEC-04 browser API requests stop on a same-origin redirect', async ({ page }) => {
   let followed = false;
-  await page.route('**/api/v1/ready', route => route.fulfill({
+  await page.route('**/api/public-status', route => route.fulfill({
     status: 302, headers: { Location: '/api/v1/fixture-destination' },
   }));
   await page.route('**/api/v1/fixture-destination', route => {
     followed = true;
-    return route.fulfill({ status: 200, json: { status: 'ready' } });
+    return route.fulfill({ status: 200, json: { status: 'preview', productionStatus: 'NO-GO' } });
   });
   await page.goto('/trust');
-  await expect(page.getByText(/API durumu doğrulanamadı/)).toBeVisible();
+  await expect(page.getByText(/Hizmet durumu doğrulanamadı/)).toBeVisible();
   expect(followed).toBe(false);
 });

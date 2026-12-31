@@ -1,5 +1,9 @@
 # FreightOS project status
 
+## [ZARVEKT-INFRA-CLOSURE](ZARVEKT_EDGE.md) · 2026-12-31 (Tekilleştirilmiş Altyapı Hazırlığı)
+
+NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). `fe469b9` ve PR #99 (`5fe9ddd`) güncel `main` (`f51337b`, `FUEL-INTELLIGENCE-01`) üzerine birleştirildi. GitHub repository ruleset `30139330` (`FreightOS main review and CI`) aktiftir; savunmasız Caddy `v2.11.9` imajı (`image-dispositions.json`, bitiş `2027-01-15`) üretim `--release` kapısında engelli tutulur. DNS, e-posta teslimatı ve sağlayıcı kurulumları kurucu kimlik doğrulaması ve bütçe onayı bekliyor.
+
 ## [FUEL-INTELLIGENCE-01](CHANGELOG.md) · 2026-12-31 (Türkiye Yakıt Zekâsı ve Denetim Kapanışı)
 
 `origin/main` (`2573e82`, `Quality` `52945056287` ve `Security` `52945056335` PASS) üzerinden izole `D:/FreightOS-Worktrees/fuel-intelligence-01` (`feat/fuel-intelligence-01`) ağacında tamamlandı. **ZARVEKT** müşteri markası, **yalnızca Türkiye (`TR-ONLY-01`)** kapsamı ve üretim **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`) korundu.

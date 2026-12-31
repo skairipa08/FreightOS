@@ -1,0 +1,25 @@
+* { box-sizing: border-box }
+body { margin: 0; background: var(--carbon); color: var(--white); font: 1.1rem/1.55 system-ui,sans-serif }
+header, section, footer { padding: clamp(2rem,6vw,6rem) 7vw }
+header, strong, nav { display: flex; align-items: center; gap: .7rem }
+header { justify-content: space-between; padding-block: 1.2rem }
+strong, small { letter-spacing: .08em }
+nav { gap: 2vw }
+a { color: var(--green); text-underline-offset: .35em }
+a:focus-visible { outline: 3px solid var(--amber); outline-offset: 6px }
+.hero { background: linear-gradient(90deg,rgba(11,16,21,.98),rgba(11,16,21,.82) 50%,rgba(11,16,21,.2)),url(/docks.webp) center/cover }
+small { font-size: .8rem; color: var(--green); font-weight: 700 }
+h1,h2 { margin: 1.5rem 0; line-height: 1.06; letter-spacing: -.04em }
+h1 { font-size: clamp(2.55rem,6vw,6.3rem); max-width: 15ch }
+h2 { font-size: clamp(2rem,3vw,3.5rem) }
+p { max-width: 54ch; margin: 1rem 0 2rem }
+ol { padding: 0; display: grid; grid-template-columns: repeat(3,1fr); gap: 3vw; list-style: decimal-leading-zero inside }
+li { border-top: 1px solid var(--green); padding-top: 1rem }
+li::marker { color: var(--green) }
+li b { display: block; font-size: 1.3rem; margin: .5rem 0 }
+footer { background: var(--steel) }
+@media(max-width: 760px) {
+  header { font-size: .9rem; padding-inline: 4vw }
+  ol { grid-template-columns: 1fr; gap: 2rem }
+  .hero { background-color: var(--steel); background-blend-mode: multiply }
+}

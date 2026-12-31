@@ -1,0 +1,35 @@
+{
+	admin off
+	auto_https disable_redirects
+	skip_install_trust
+}
+
+http://zarvekt.com, http://www.zarvekt.com {
+	redir https://zarvekt.com{uri} 308
+}
+
+https://www.zarvekt.com, https://zarvekt.com {
+	tls internal
+	header {
+		-Server
+		Strict-Transport-Security "max-age=300"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Content-Security-Policy "default-src 'none'; style-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+		X-Robots-Tag noindex
+	}
+	@www host www.zarvekt.com
+	redir @www https://zarvekt.com{uri} 308
+	header / Link "<https://zarvekt.com/>; rel=canonical"
+	@static {
+		method GET HEAD
+		path / /site.css /tokens.css /icon.svg /docks.webp /robots.txt /sitemap.xml /status.json
+	}
+	handle @static {
+		root * /srv
+		file_server
+	}
+	respond 404
+}
