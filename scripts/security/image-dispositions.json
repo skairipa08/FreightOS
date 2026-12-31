@@ -1,84 +1,26 @@
 {
   "expires_utc": "2027-01-15",
-  "disposition": "Existing scanner matches only. Review-time baseline, unresolved release blockers.",
+  "disposition": "Zero active image CVE exceptions. All prior Caddy, PostGIS/gosu, ClamAV, and Valhalla HIGH/CRITICAL matches were remediated at source. Expiry applies strictly to any future exception added here.",
   "owner": "FreightOS repository owner and independent security reviewer",
   "scopes": {
     "caddy": {
-      "identity": "caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0",
-      "reason": "Edge binary and OS matches remain under vendor and reachability review.",
-      "matches": [
-        ["CVE-2026-107494", "libcrypto3", "3.5.9-r0", "pkg:apk/alpine/libcrypto3@3.5.9-r0?arch=x86_64&distro=3.24.4", "HIGH"],
-        ["CVE-2026-107494", "libssl3", "3.5.9-r0", "pkg:apk/alpine/libssl3@3.5.9-r0?arch=x86_64&distro=3.24.4", "HIGH"],
-        ["CVE-2026-116587", "github.com/go-jose/go-jose/v3", "v3.0.5", "pkg:golang/github.com/go-jose/go-jose/v3@v3.0.5", "HIGH"],
-        ["CVE-2026-116591", "github.com/klauspost/compress", "v1.20.1", "pkg:golang/github.com/klauspost/compress@v1.20.1", "HIGH"],
-        ["CVE-2026-124709", "libcrypto3", "3.5.9-r0", "pkg:apk/alpine/libcrypto3@3.5.9-r0?arch=x86_64&distro=3.24.4", "HIGH"],
-        ["CVE-2026-124709", "libssl3", "3.5.9-r0", "pkg:apk/alpine/libssl3@3.5.9-r0?arch=x86_64&distro=3.24.4", "HIGH"],
-        ["CVE-2026-124747", "busybox", "1.37.0-r31", "pkg:apk/alpine/busybox@1.37.0-r31?arch=x86_64&distro=3.24.4", "HIGH"],
-        ["CVE-2026-124747", "busybox-binsh", "1.37.0-r31", "pkg:apk/alpine/busybox-binsh@1.37.0-r31?arch=x86_64&distro=3.24.4", "HIGH"],
-        ["CVE-2026-124747", "ssl_client", "1.37.0-r31", "pkg:apk/alpine/ssl_client@1.37.0-r31?arch=x86_64&distro=3.24.4", "HIGH"],
-        ["CVE-2026-140044", "busybox", "1.37.0-r31", "pkg:apk/alpine/busybox@1.37.0-r31?arch=x86_64&distro=3.24.4", "HIGH"],
-        ["CVE-2026-140044", "busybox-binsh", "1.37.0-r31", "pkg:apk/alpine/busybox-binsh@1.37.0-r31?arch=x86_64&distro=3.24.4", "HIGH"],
-        ["CVE-2026-140044", "ssl_client", "1.37.0-r31", "pkg:apk/alpine/ssl_client@1.37.0-r31?arch=x86_64&distro=3.24.4", "HIGH"],
-        ["CVE-2026-38754", "busybox", "1.37.0-r31", "pkg:apk/alpine/busybox@1.37.0-r31?arch=x86_64&distro=3.24.4", "HIGH"],
-        ["CVE-2026-38754", "busybox-binsh", "1.37.0-r31", "pkg:apk/alpine/busybox-binsh@1.37.0-r31?arch=x86_64&distro=3.24.4", "HIGH"],
-        ["CVE-2026-38754", "ssl_client", "1.37.0-r31", "pkg:apk/alpine/ssl_client@1.37.0-r31?arch=x86_64&distro=3.24.4", "HIGH"],
-        ["CVE-2026-78661", "golang.org/x/net", "v0.60.0", "pkg:golang/golang.org/x/net@v0.60.0", "HIGH"],
-        ["CVE-2026-97044", "golang.org/x/net", "v0.60.0", "pkg:golang/golang.org/x/net@v0.60.0", "HIGH"],
-        ["CVE-2026-97044", "stdlib", "v1.27.3", "pkg:golang/stdlib@v1.27.3", "HIGH"],
-        ["CVE-2026-97048", "stdlib", "v1.27.3", "pkg:golang/stdlib@v1.27.3", "HIGH"],
-        ["CVE-2026-97049", "stdlib", "v1.27.3", "pkg:golang/stdlib@v1.27.3", "HIGH"],
-        ["CVE-2026-97050", "stdlib", "v1.27.3", "pkg:golang/stdlib@v1.27.3", "HIGH"],
-        ["CVE-2026-97053", "stdlib", "v1.27.3", "pkg:golang/stdlib@v1.27.3", "HIGH"]
-      ]
+      "identity": "sha256:45d9a451c78505e141e5934bff3ac0f9daa88bceb251d00217df7705fb1a36bd",
+      "reason": "Rebuilt from pinned Caddy v2.11.9 commit with Go 1.27.5, Alpine 3.25.1, smallstep/certificates v0.31.0 (removes go-jose/v3), klauspost/compress v1.21.0, and golang.org/x/net v0.65.0. Zero reviewed exceptions.",
+      "matches": []
     },
     "postgis": {
-      "identity": "sha256:a9cb775ded350dafe5243a8e499ae90d806cbefe29dac79c0e1ac00a73c77629",
-      "reason": "Unchanged gosu binary only. SHA-256 checked at build. Release remains blocked.",
-      "matches": [
-        ["CVE-2025-61726", "stdlib", "v1.24.6", "pkg:golang/stdlib@v1.24.6", "HIGH"],
-        ["CVE-2025-61729", "stdlib", "v1.24.6", "pkg:golang/stdlib@v1.24.6", "HIGH"],
-        ["CVE-2025-68121", "stdlib", "v1.24.6", "pkg:golang/stdlib@v1.24.6", "CRITICAL"],
-        ["CVE-2026-111943", "stdlib", "v1.24.6", "pkg:golang/stdlib@v1.24.6", "HIGH"],
-        ["CVE-2026-25679", "stdlib", "v1.24.6", "pkg:golang/stdlib@v1.24.6", "HIGH"],
-        ["CVE-2026-27145", "stdlib", "v1.24.6", "pkg:golang/stdlib@v1.24.6", "HIGH"],
-        ["CVE-2026-32280", "stdlib", "v1.24.6", "pkg:golang/stdlib@v1.24.6", "HIGH"],
-        ["CVE-2026-32281", "stdlib", "v1.24.6", "pkg:golang/stdlib@v1.24.6", "HIGH"],
-        ["CVE-2026-32283", "stdlib", "v1.24.6", "pkg:golang/stdlib@v1.24.6", "HIGH"],
-        ["CVE-2026-33811", "stdlib", "v1.24.6", "pkg:golang/stdlib@v1.24.6", "HIGH"],
-        ["CVE-2026-33814", "stdlib", "v1.24.6", "pkg:golang/stdlib@v1.24.6", "HIGH"],
-        ["CVE-2026-33818", "stdlib", "v1.24.6", "pkg:golang/stdlib@v1.24.6", "HIGH"],
-        ["CVE-2026-39820", "stdlib", "v1.24.6", "pkg:golang/stdlib@v1.24.6", "HIGH"],
-        ["CVE-2026-39821", "stdlib", "v1.24.6", "pkg:golang/stdlib@v1.24.6", "HIGH"],
-        ["CVE-2026-39822", "stdlib", "v1.24.6", "pkg:golang/stdlib@v1.24.6", "HIGH"],
-        ["CVE-2026-39836", "stdlib", "v1.24.6", "pkg:golang/stdlib@v1.24.6", "HIGH"],
-        ["CVE-2026-42499", "stdlib", "v1.24.6", "pkg:golang/stdlib@v1.24.6", "HIGH"],
-        ["CVE-2026-42504", "stdlib", "v1.24.6", "pkg:golang/stdlib@v1.24.6", "HIGH"],
-        ["CVE-2026-56853", "stdlib", "v1.24.6", "pkg:golang/stdlib@v1.24.6", "HIGH"],
-        ["CVE-2026-56858", "stdlib", "v1.24.6", "pkg:golang/stdlib@v1.24.6", "HIGH"],
-        ["CVE-2026-56859", "stdlib", "v1.24.6", "pkg:golang/stdlib@v1.24.6", "HIGH"],
-        ["CVE-2026-56860", "stdlib", "v1.24.6", "pkg:golang/stdlib@v1.24.6", "HIGH"],
-        ["CVE-2026-56862", "stdlib", "v1.24.6", "pkg:golang/stdlib@v1.24.6", "HIGH"],
-        ["CVE-2026-78667", "stdlib", "v1.24.6", "pkg:golang/stdlib@v1.24.6", "HIGH"],
-        ["CVE-2026-78669", "stdlib", "v1.24.6", "pkg:golang/stdlib@v1.24.6", "HIGH"],
-        ["CVE-2026-97031", "stdlib", "v1.24.6", "pkg:golang/stdlib@v1.24.6", "HIGH"],
-        ["CVE-2026-97044", "stdlib", "v1.24.6", "pkg:golang/stdlib@v1.24.6", "HIGH"],
-        ["CVE-2026-97048", "stdlib", "v1.24.6", "pkg:golang/stdlib@v1.24.6", "HIGH"],
-        ["CVE-2026-97049", "stdlib", "v1.24.6", "pkg:golang/stdlib@v1.24.6", "HIGH"],
-        ["CVE-2026-97053", "stdlib", "v1.24.6", "pkg:golang/stdlib@v1.24.6", "HIGH"]
-      ]
+      "identity": "sha256:8352ef3ce71d70afefccc627d9abb888109c906bc85a826ab86836e8d4435dcf",
+      "reason": "Alpine PostGIS 17-3.6 with gosu rebuilt via Go 1.27.5 (eliminates CVE-2025-68121 and all stdlib v1.24.6 matches), krb5-libs>=1.22.5-r0, and sqlite-libs>=3.54.1-r2. Zero reviewed exceptions.",
+      "matches": []
     },
     "clamav": {
-      "identity": "clamav/clamav:1.5.5@sha256:46eb6eaa5c37f92e472b9347090a5bb09f6d2ed57a0fce36af0843ddea98eddd",
-      "reason": "Internal daemon and image OS library matches remain under vendor review.",
-      "matches": [
-        ["CVE-2026-124747", "busybox", "1.38.0-r9", "pkg:apk/alpine/busybox@1.38.0-r9?arch=x86_64&distro=3.25.0", "HIGH"],
-        ["CVE-2026-124747", "busybox-binsh", "1.38.0-r9", "pkg:apk/alpine/busybox-binsh@1.38.0-r9?arch=x86_64&distro=3.25.0", "HIGH"],
-        ["CVE-2026-124747", "ssl_client", "1.38.0-r9", "pkg:apk/alpine/ssl_client@1.38.0-r9?arch=x86_64&distro=3.25.0", "HIGH"]
-      ]
+      "identity": "sha256:7ffb2998f9faac0434e075cebada2fb3aad8e1f6dfbbfedabac6690170519282",
+      "reason": "Pinned clamav/clamav:1.5.5 with Alpine busybox, busybox-binsh, and ssl_client upgraded to 1.38.0-r13 (eliminates CVE-2026-124747). Zero reviewed exceptions.",
+      "matches": []
     },
     "valhalla": {
-      "identity": "sha256:67002d73cb9dfe4940135eaee0d3fa1a50a708d66c99c82953057586f86e112f",
-      "reason": "No reviewed exceptions. Signed final artifact provenance required before release.",
+      "identity": "sha256:066cdfd6b28d5828f9c82b80c4997af3b4796f0c862e7b9b9d8f576cef2d38a9",
+      "reason": "No reviewed exceptions. CI attests provenance manifest and CycloneDX SBOM via GitHub Artifact Attestations; signed OCI registry manifest digest remains required before production release.",
       "matches": []
     }
   }

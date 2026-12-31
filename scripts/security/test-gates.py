@@ -12,6 +12,7 @@ import unittest
 
 HERE = Path(__file__).resolve().parent
 image_gate = runpy.run_path(str(HERE / "image-gate.py"))["disposition"]
+build_manifest = runpy.run_path(str(HERE / "write-provenance-manifest.py"))["build_manifest"]
 semgrep_gate = runpy.run_path(str(HERE / "semgrep-gate.py"))["validate"]
 fetch_rules = runpy.run_path(str(HERE / "fetch-semgrep-rules.py"))["run"]
 
@@ -80,6 +81,62 @@ class ImageDispositionTests(unittest.TestCase):
     def test_unreported_image_cannot_pass(self):
         with self.assertRaises(ValueError):
             image_gate({"SchemaVersion": 2}, self.policy, "fixture-digest", self.today)
+
+    def test_caddy_requires_binary_inventory_and_allows_main_module_version(self):
+        os_clean = dict(self.report["Results"][0], Vulnerabilities=[])
+        report = dict(self.report, ArtifactName="freightos-security-caddy:test", Results=[os_clean])
+        with self.assertRaisesRegex(ValueError, "application coverage"):
+            image_gate(report, self.policy, "caddy-recipe", self.today)
+        binary = {"Target": "usr/bin/caddy", "Class": "lang-pkgs", "Type": "gobinary",
+                  "Packages": [{"Name": "github.com/caddyserver/caddy/v2", "Version": ""},
+                               {"Name": "stdlib", "Version": "v1.27.5"}]}
+        report["Results"].append(binary)
+        clean = image_gate(report, {"expires_utc": "2027-01-15", "scopes": {"caddy": {"identity": "caddy-recipe", "matches": []}}},
+                           "caddy-recipe", "2027-02-01")
+        self.assertFalse(clean["expired"])
+        self.assertEqual(clean["blocking"], [])
+
+    def test_empty_exceptions_block_any_match_even_after_expiry(self):
+        empty_policy = {"expires_utc": "2027-01-15", "scopes": {"fixture": {"identity": "fixture-digest", "matches": []}}}
+        result = image_gate(self.report, empty_policy, "fixture-digest", "2027-02-01")
+        self.assertFalse(result["expired"])
+        self.assertEqual(len(result["blocking"]), 1)
+
+    def test_provenance_manifest_fails_closed_on_blocking_or_mismatch(self):
+        sha = "a" * 40
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "image-dispositions").mkdir()
+            (root / "sbom").mkdir()
+            for svc in ("api", "web", "valhalla", "postgis", "clamav", "caddy"):
+                (root / "sbom" / f"{svc}.cdx.json").write_text("{}", encoding="utf-8")
+                (root / f"{svc}-image.json").write_text("{}", encoding="utf-8")
+                (root / "image-dispositions" / f"{svc}.json").write_text(json.dumps({
+                    "image": f"freightos-security-{svc}:{sha}",
+                    "image_id": "sha256:" + "b" * 64,
+                    "scope_identity": "sha256:" + "c" * 64,
+                    "coverage": [["alpine", 1]],
+                    "known_unresolved": [],
+                    "blocking": [],
+                    "expired": False,
+                    "build_revision": sha,
+                }), encoding="utf-8")
+            manifest = build_manifest(root, sha, True)
+            self.assertEqual(manifest["release_state"], "NO-GO")
+            self.assertFalse(manifest["registry_manifest_signed"])
+            self.assertEqual(set(manifest["artifacts"]), {"api", "web", "valhalla", "postgis", "clamav", "caddy"})
+            (root / "image-dispositions" / "valhalla.json").write_text(json.dumps({
+                "image": f"freightos-security-valhalla:{sha}",
+                "image_id": "sha256:" + "b" * 64,
+                "scope_identity": "sha256:" + "c" * 64,
+                "coverage": [["ubuntu", 1]],
+                "known_unresolved": [["CVE-1"]],
+                "blocking": [],
+                "expired": False,
+                "build_revision": sha,
+            }), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "unresolved"):
+                build_manifest(root, sha, True)
 
 
 class SemgrepDiagnosticTests(unittest.TestCase):

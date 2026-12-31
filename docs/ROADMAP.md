@@ -1,5 +1,9 @@
 # Yol haritası
 
+## [SEC-IMAGE-CLOSURE-01](security/SEC09_RELEASE_BLOCKERS.md) · 2026-12-31
+
+Caddy (22 HIGH), PostGIS/gosu (`CVE-2025-68121` + `sqlite-libs` 2 HIGH) ve ClamAV (3 HIGH) imaj bulguları kaynakta kapatıldı; `image-dispositions.json` sıfır aktif istisnaya (`matches: []`) indirildi (`expires_utc: 2027-01-15` uzatılmadı) ve CI'da `actions/attest-build-provenance` ile Valhalla SBOM/provenance manifest imzalama eklendi. Açık üretim engelleri: kurucu onaylı DNS/Cloudflare geçişi, kurumsal e-posta doğrulaması, barındırma seçimi, yetkili OCI registry manifest digest imzalama (`SEC05-07`) ve `LIVE_DATA_PRODUCTION_GATE=false` / `PILOT_OPERATIONAL_DOCUMENTS_ENABLED=false` kapıları.
+
 ## [ZARVEKT-INFRA-CONSOLIDATION-01](ZARVEKT_EDGE.md) · 2026-12-31
 
 Tek kanonik Caddy/Compose mimarisi, benzersiz `/24` alt ağ izolasyonu, yanlış Compose çağrısında dahi fail-closed `NO-GO` koruması ve `trust.spec.ts` E2E düzeltmesi tamamlandı. Açık engeller: kurucu onaylı DNS/Cloudflare geçişi, kurumsal e-posta doğrulaması, barındırma seçimi ve Caddy `v2.11.9` HIGH CVE'leri (`image-dispositions.json`, bitiş `2027-01-15`).

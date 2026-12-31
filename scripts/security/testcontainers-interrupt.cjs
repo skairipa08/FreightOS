@@ -6,7 +6,7 @@ const { resolve } = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 
 const label = 'org.freightos.sec01.owner';
-const image = 'postgis/postgis@sha256:01a6a70e41e6c4467c8f55f6063555ed72db2d6662cd0d571040d42eadaeb6f6';
+const image = 'postgis/postgis:17-3.6-alpine@sha256:cd2ae468934722d6f61691198ab29d4d2fd94f3a8684bc3ee6f79459e374c1b0';
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', timeout: 30000 }).trim();
 
 async function provision(owner) {
