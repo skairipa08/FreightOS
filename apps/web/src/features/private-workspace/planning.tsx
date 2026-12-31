@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
+import Link from 'next/link';
 import { CalendarDays, GanttChart } from 'lucide-react';
 import { PageHeader } from '@/components/shell/app-shell';
 import { Button } from '@/components/ui/button';
@@ -148,6 +149,18 @@ function Calendar({ context, timeZone }: { context: OperationContext; timeZone: 
       />
     )}
     {trip && <TripDialog key={trip} context={context} id={trip} timeZone={timeZone} close={() => setTrip(null)} saved={() => {}} />}
+    <div className="private-panel" style={{ marginTop: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+      <span style={{ fontSize: '0.84rem' }}>
+        <strong>Akıllı Mola &amp; Dinlenme Planlama (TR KTY Md. 98):</strong> Gerçek karayolu rotası ve statik OSM park alanlarıyla (canlı doluluk: UNAVAILABLE) mola önerisi oluşturun.
+      </span>
+      <Link
+        href={context.demo ? '/app/routes' : `/private-workspace?view=routes&organization=${encodeURIComponent(context.organization.id)}`}
+        className="secondary button"
+        data-testid="planning-open-smart-rest"
+      >
+        Rota &amp; Mola Planlayıcıyı Aç
+      </Link>
+    </div>
   </>;
 }
 

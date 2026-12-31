@@ -26,6 +26,7 @@ export function RouteMap({
   dataSourceKind,
   demo,
   providerUnconfigured,
+  extraWaypoints = [],
 }: {
   alternatives: readonly RouteAlternative[];
   selectedAlternativeId: string | null;
@@ -33,6 +34,7 @@ export function RouteMap({
   dataSourceKind: DataSourceKind;
   demo?: boolean;
   providerUnconfigured?: boolean;
+  extraWaypoints?: readonly FreightOSMapWaypoint[];
 }) {
   const { tr, locale, enumText } = useRoutingCopy();
 
@@ -107,8 +109,11 @@ export function RouteMap({
         });
       }
     });
+    for (const wp of extraWaypoints) {
+      if (isValidLngLat(wp.coord)) pts.push(wp);
+    }
     return pts;
-  }, [selectedAlt]);
+  }, [selectedAlt, extraWaypoints]);
 
   const weatherPoints = useMemo<FreightOSMapWeatherPoint[]>(() => {
     if (!selectedAlt?.weatherSummary?.samples) return [];

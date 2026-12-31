@@ -145,6 +145,7 @@ GET	/api/v1/receivables/fleet-maintenance	ReceivablesController.maintenance	Sess
 GET	/api/v1/recurring-loads	RecurringLoadsController.list	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
 GET	/api/v1/recurring-loads/:id/occurrences	RecurringLoadsController.occurrences	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
 GET	/api/v1/routing/providers	RoutingController.providers	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
+GET	/api/v1/routing/rest-facilities	RoutingController.restFacilities	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
 GET	/api/v1/routing/snapshots	RoutingController.snapshots	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
 GET	/api/v1/routing/snapshots/:id	RoutingController.snapshot	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
 GET	/api/v1/security/status	SecurityController.status	SessionGuard+OrganizationGuard	trust-self	live-membership	allow	allow	allow	allow	allow	allow
@@ -349,6 +350,7 @@ POST	/api/v1/recurring-loads/occurrences/:occurrenceId/publish-freight	Recurring
 POST	/api/v1/recurring-loads/scheduler/run	RecurringLoadsController.runScheduler	SessionGuard+OrganizationGuard	write	live-membership	allow	allow	allow	deny	deny	deny
 POST	/api/v1/routing/calculate	RoutingController.calculate	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
 POST	/api/v1/routing/geocode	RoutingController.geocode	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
+POST	/api/v1/routing/rest-plan	RoutingController.restPlan	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
 POST	/api/v1/routing/return-compare	RoutingController.returnCompare	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
 POST	/api/v1/routing/tomtom-compare	RoutingController.tomtomCompare	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
 POST	/api/v1/routing/tomtom-pair	RoutingController.tomtomPair	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow

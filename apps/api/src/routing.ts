@@ -17,6 +17,7 @@ import {
   Post,
   Query,
   Req,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
@@ -40,7 +41,15 @@ import {
   routeReturnCompareResponseSchema,
   routeSnapshotSummarySchema,
   tollChargeEventSchema,
+  restFacilityQuerySchema,
+  smartRestPlanRequestSchema,
+  smartRestPlanResponseSchema,
+  trRestFacilityRecordSchema,
+  restAmenityCodeSchema,
   type CostInput,
+  type RestFacilityQuery,
+  type SmartRestPlanRequest,
+  type SmartRestPlanResponse,
   type Curve,
   type FinanceProfileInput,
   type GeocodeRequest,
@@ -63,6 +72,10 @@ import {
   MetNorwayAdapter,
   OpenMeteoWeatherAdapter,
   ProviderExecutor,
+  OutsideTurkeyCoverageError,
+  createValhallaDetourMeasurer,
+  planSmartRestStops,
+  queryTrRestFacilities,
   PtvRoutingAdapter,
   QuotaTracker,
   TruckRoutingEngine,
@@ -1882,6 +1895,52 @@ export class RoutingService {
     });
   }
 
+  async listRestFacilities(request: ApiRequest, query: RestFacilityQuery) {
+    // Catalog is Türkiye-wide read-only ODbL static OSM data (no private tenant records exposed).
+    void request;
+    return queryTrRestFacilities(query);
+  }
+
+  async calculateRestPlan(request: ApiRequest, input: SmartRestPlanRequest): Promise<SmartRestPlanResponse> {
+    const isViewer = request.scope!.role === 'VIEWER';
+    // Prevent VIEWER role from submitting or inferring private carrier cost inputs.
+    const sanitizedInput: SmartRestPlanRequest = isViewer
+      ? {
+          ...input,
+          fuelPriceTryPerLitre: null,
+          driverCostPerHourTry: null,
+          baseDrivingCpieTry: null,
+        }
+      : input;
+
+    let measureDetours = undefined;
+    if (sanitizedInput.measureRoadDetours) {
+      const configuredBase = this.config.routing.customBaseUrl?.trim();
+      const gwUrl =
+        configuredBase
+        || (this.config.nodeEnv !== 'production' ? (process.env.VALHALLA_GATEWAY_URL?.trim() || 'http://127.0.0.1:8077') : '');
+      if (gwUrl) {
+        measureDetours = createValhallaDetourMeasurer({
+          gatewayBaseUrl: gwUrl,
+          apiKey: process.env.CUSTOM_ROUTING_API_KEY,
+          vehicle: sanitizedInput.vehicle,
+          departureAtIso: sanitizedInput.departureAtUtc,
+          maxCandidatesPerStop: 4,
+          timeoutMs: 3500,
+        });
+      }
+    }
+
+    try {
+      return await planSmartRestStops(sanitizedInput, { measureDetours });
+    } catch (err) {
+      if (err instanceof OutsideTurkeyCoverageError) {
+        throw new UnprocessableEntityException({ code: 'OUTSIDE_COVERAGE', message: err.message });
+      }
+      throw err;
+    }
+  }
+
   private async recordProviderLog(
     organizationId: string,
     providerId: RoutingProviderId,
@@ -2011,6 +2070,29 @@ class RoutingController {
   @Contract({ body: routeReturnCompareRequestSchema, result: routeReturnCompareResponseSchema, errors: [400, 401, 403, 404] })
   returnCompare(@Req() request: ApiRequest, @Body(new SchemaPipe(routeReturnCompareRequestSchema)) body: RouteReturnCompareRequest) {
     return this.service.returnCompare(request, body);
+  }
+
+  @Get('rest-facilities')
+  @OrganizationAccess('read')
+  @Contract({
+    query: restFacilityQuerySchema,
+    result: z.object({
+      items: z.array(trRestFacilityRecordSchema.extend({ unknownAmenities: z.array(restAmenityCodeSchema) })),
+      totalMatched: z.number().int().nonnegative(),
+      meta: z.record(z.string(), z.unknown()),
+    }),
+    errors: [400, 401, 403],
+  })
+  restFacilities(@Req() request: ApiRequest, @Query(new SchemaPipe(restFacilityQuerySchema)) query: RestFacilityQuery) {
+    return this.service.listRestFacilities(request, query);
+  }
+
+  @Post('rest-plan')
+  @HttpCode(200)
+  @OrganizationAccess('read')
+  @Contract({ body: smartRestPlanRequestSchema, result: smartRestPlanResponseSchema, errors: [400, 401, 403] })
+  restPlan(@Req() request: ApiRequest, @Body(new SchemaPipe(smartRestPlanRequestSchema)) body: SmartRestPlanRequest) {
+    return this.service.calculateRestPlan(request, body);
   }
 
   @Get('snapshots')

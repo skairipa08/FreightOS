@@ -71,6 +71,7 @@ function DriverDialog({ context, id, canManage, close, saved }: {
   context: OperationContext; id?: string; canManage: boolean; close: () => void; saved: (id?: string) => void;
 }) {
   const request = useWorkspaceRequest();
+  const router = useRouter();
   const { t, label, locale, errorText } = useOperationsCopy();
   const [mode, setMode] = useState<'detail' | 'edit' | 'archive'>(id ? 'detail' : 'edit');
   const [invalid, setInvalid] = useState(false);
@@ -143,6 +144,22 @@ function DriverDialog({ context, id, canManage, close, saved }: {
         <Button className="secondary" onClick={() => change('edit')}>{t.edit}</Button>
         <Button className="secondary" onClick={() => change('archive')}>{t.archive}</Button>
       </div>}
+      <div className="private-actions">
+        <Button
+          type="button"
+          className="secondary"
+          data-testid="driver-open-smart-rest"
+          onClick={() =>
+            router.push(
+              context.demo
+                ? '/app/routes'
+                : `/private-workspace?view=routes&organization=${encodeURIComponent(organizationId)}`,
+            )
+          }
+        >
+          Akıllı Mola Planla (TR KTY Md. 98)
+        </Button>
+      </div>
       <AssetAssignments context={context} filter={{ driverId: driver.id }} />
       <DriverDocumentCompliance context={context} driverId={driver.id} />
     </section>}

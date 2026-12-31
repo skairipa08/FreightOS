@@ -237,6 +237,19 @@ function VehicleDialog({ context, id, close, saved }: { context: OperationContex
           <Button className="secondary" onClick={() => change('km')}>{label('recordKm')}</Button>
           <Button className="secondary" onClick={() => change('correction')}>{label('correctKm')}</Button>
         </>}
+        <Button
+          type="button"
+          className="secondary"
+          data-testid="fleet-open-smart-rest"
+          onClick={() => {
+            const href = context.demo
+              ? '/app/routes'
+              : `/private-workspace?view=routes&organization=${encodeURIComponent(organizationId)}`;
+            window.location.assign(href);
+          }}
+        >
+          Araç Kısıtlarıyla Mola Planla
+        </Button>
       </div>}
       {!context.demo && <details className="operations-history">
         <summary>Bakım planı ve servis geçmişi</summary>

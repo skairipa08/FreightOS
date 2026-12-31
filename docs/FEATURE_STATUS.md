@@ -1,5 +1,17 @@
 # Özellik durumu
 
+## [SMART-REST-01](CHANGELOG.md) · 2026-12-31 (Türkiye Ulusal Akıllı Mola ve Dinlenme Planlama)
+
+NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). Kapsam **yalnızca Türkiye (`TR-ONLY-01`)**, müşteri markası **ZARVEKT**. Taban: `main` `0fdb3d0` (PR #96).
+
+- **Tamamlanan (`TESTED` / `STATİK OSM`):**
+  - **Gerçek OSM Türkiye tır parkı/dinlenme kataloğu:** `infrastructure/valhalla/extract_tr_rest_facilities.py` ile `turkey-latest.osm.pbf` (`MD5: a1a0119710114b7ca5b20ec9da4b2c0d`, `ODbL-1.0`) verisinden **`895` tesis (`71` il)** çıkarılıp `packages/routing/src/data/tr-rest-facilities-data.ts` olarak eklendi (`49` `VERIFIED_OSM_HGV`, `20` açık kapasiteli, `95` etiketli olanaklı, `4` sınır dışı sızıntı ve `1.610` özel/`hgv=no` kayıt elendi).
+  - **Doğrulanmış Türkiye kural seti (`TR_KTY_M98`):** `driverRuleRegimeSchema` ve `getDriverRuleset()`/`simulateDriverHours()` içine Karayolları Trafik Yönetmeliği Md. 98 muhafazakâr yurt içi tavanları eklendi (`4,5s / 45 dk` mola, **`9s` günlük tavan — 10s uzatma yok**, `54s` 6 günlük / `90s` 2 haftalık, `11s / 9s` günlük dinlenme, `24s` haftalık dinlenme).
+  - **Akıllı mola planlama motoru (`@freightos/routing`):** `planSmartRestStops()`, `createValhallaDetourMeasurer()`, `@freightos/contracts/src/smart-rest.ts` ile rota geometrisi boyunca durak keşfi (Haversine/düz çizgi mesafesi **yasak**), araç kısıtı ve ADR uyarıları, kalkış/rota/sürücü uygunluğu değişiminde yeniden hesaplama, manuel sapma/süre ayarı + uyum uyarıları, ETA ve CPIE ek yakıt/süre hesabı (`parkingFeeStatus: UNKNOWN_NOT_ASSUMED_ZERO`, `doubleCountPrevented: true`).
+  - **API ve UI entegrasyonu:** `POST /api/rest-plan`, `GET /api/rest-plan`, `POST /api/v1/routing/rest-plan`, `GET /api/v1/routing/rest-facilities` (`VIEWER` maliyet redaksiyonu dâhil), `FreightOSMap` üzerinde önerilen (`rest_recommended`) ve alternatif (`rest_alternative`) gerçek harita işaretçileri, `SmartRestPanel`, yönlendirme (`routing-workspace.tsx`), sürücüler (`drivers.tsx`), filo (`fleet.tsx`), planlama (`planning.tsx`), seferler (`trips.tsx`) ve sürücü portalı (`/driver/[token]`) entegrasyonları.
+- **Dışarıdan engellenen (`UNAVAILABLE` / `BLOCKED_EXTERNAL`):** Türkiye genelinde ulusal canlı tır parkı doluluk / rezervasyon API'si yoktur (`liveParkingFeedAvailable: false`, tüm statik OSM tesisleri `availabilityStatus: UNAVAILABLE`). Park ücret tarifeleri `UNKNOWN` olarak işaretlenir.
+- **Olgunluk istisnaları (`pnpm-workspace.yaml`):** `glob@15.0.14`, `minimatch@11.0.26` (`2027-01-01T21:53Z`) ve `@isaacs/nonrecursive-glob-match@1.1.14` (`2027-01-04T22:06Z`) `2026-12-31` itibarıyla henüz olgunlaşmadığından **korunmuştur**.
+
 ## [LEGACY-CLOSURE-01](CHANGELOG.md) · 2026-12-31 (Tarihsel Borç Kapanışı ve Mutabakat)
 
 NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). Kapsam **yalnızca Türkiye (`TR-ONLY-01`)**, müşteri markası **ZARVEKT**. Taban: `main` `e5cfea5` (`Quality` `52871974940` ve `Security` `52871974898` PASS).

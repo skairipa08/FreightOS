@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-31 · SMART-REST-01 (Türkiye Nationwide Intelligent Rest Planning)
+
+Added nationwide Turkish OSM truck parking & rest catalog (`895` facilities, `71` provinces, `ODbL-1.0`), verified `TR_KTY_M98` driving/rest ruleset, deterministic `planSmartRestStops()` engine, bounded/cached SSRF-safe `createValhallaDetourMeasurer()`, `/api/rest-plan`, `GET /api/v1/routing/rest-facilities`, `POST /api/v1/routing/rest-plan`, MapLibre `rest_recommended`/`rest_alternative` markers, `SmartRestPanel`, and workflow integrations across routing, drivers, fleet, planning, trips, and `/driver/[token]`. Live occupancy and fees remain honestly `UNAVAILABLE` / `UNKNOWN`. Retained unexpired `minimumReleaseAgeExclude` pins in `pnpm-workspace.yaml` (`2027-01-01T21:53Z` / `2027-01-04T22:06Z`).
+
 ## 2026-12-31 · LEGACY-CLOSURE-01 (Historical Debt & Documentation Reconciliation)
 
 Reconciled `MASTER_COMPLETION_TRACKER`, `FEATURE_STATUS`, `PROJECT_STATUS`, `ROADMAP`, `SKYDIVE_EXTERNAL_BLOCKERS`, `PRODUCTION_READINESS_CHECKLIST`, security reports (`FINAL_SECURITY_AUDIT`, `SEC095`, `REPOSITORY_POLICY`, `main-ruleset.json`), `AGENTS.md`, and `AGENT_HANDOFF.md` against `main` (`e5cfea5`). Audited PR #87 (superseded) and 19 unmerged remote branches (no missing required changes). Preserved all security gates (`minimumReleaseAge: 10080`, `trustPolicy: no-downgrade`, `blockExoticSubdeps: true`, `2027-01-15` expiry), ZARVEKT branding, Türkiye-only scope (`TR-ONLY-01`), and production **NO-GO**.
