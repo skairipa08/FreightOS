@@ -1,0 +1,15 @@
+# Apply LAST. No public or host listeners, no external ACME issuance.
+services:
+  caddy:
+    ports: !reset []
+    profiles: !override ["disabled-edge"]
+    volumes: !override
+      - ./Caddyfile.closed:/etc/caddy/Caddyfile:ro
+  api:
+    environment:
+      LIVE_DATA_PRODUCTION_GATE: "false"
+      PILOT_OPERATIONAL_DOCUMENTS_ENABLED: "false"
+      WEB_ORIGINS: https://${APP_DOMAIN:?}
+  web:
+    environment:
+      LIVE_DATA_PRODUCTION_GATE: "false"
