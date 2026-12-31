@@ -47,6 +47,8 @@ export function SmartRestPanel({
   demo,
   isViewer,
   organizationId,
+  avoidTolls = false,
+  avoidFerry = false,
   onRestStopsChange,
   onRegimeChange,
   onHistoryKnownChange,
@@ -65,6 +67,8 @@ export function SmartRestPanel({
   demo?: boolean;
   isViewer?: boolean;
   organizationId?: string;
+  avoidTolls?: boolean;
+  avoidFerry?: boolean;
   onRestStopsChange?: (waypoints: FreightOSMapWaypoint[]) => void;
   onRegimeChange?: (regime: DriverRuleRegime) => void;
   onHistoryKnownChange?: (known: boolean) => void;
@@ -148,6 +152,21 @@ export function SmartRestPanel({
       fuelPriceTryPerLitre: isViewer ? null : (fuelPriceTryPerLitre ?? null),
       driverCostPerHourTry: isViewer ? null : (driverCostPerHourTry ?? null),
       baseDrivingCpieTry,
+      baseCpieScope: alternative.economicSummary?.economicScope ?? 'UNAVAILABLE',
+      baseCpieIncludesRestTime: Boolean(alternative.economicSummary?.lines?.some(l => l.category.toUpperCase().includes('DRIVER'))),
+      baseCpieIncludesDriverCost: Boolean(alternative.economicSummary?.lines?.some(l => l.category.toUpperCase().includes('DRIVER'))),
+      routeObjectives: (() => {
+        const mapped = alternative.objectivesMatched.flatMap<
+          'FASTEST' | 'SHORTEST' | 'CHEAPEST' | 'LOWEST_ECONOMIC_COST' | 'NO_TOLL'
+        >(o => {
+          if (o === 'FASTEST' || o === 'SHORTEST' || o === 'LOWEST_ECONOMIC_COST') return [o];
+          if (o === 'AVOID_TOLLS') return ['NO_TOLL'];
+          return [];
+        });
+        return mapped.length > 0 ? mapped : ['FASTEST'];
+      })(),
+      avoidTolls,
+      avoidFerry,
       manualOverrides,
       measureRoadDetours: true,
       facilityLimitPerStop: 4,
@@ -199,6 +218,10 @@ export function SmartRestPanel({
     fuelPriceTryPerLitre,
     driverCostPerHourTry,
     baseDrivingCpieTry,
+    alternative.economicSummary,
+    alternative.objectivesMatched,
+    avoidTolls,
+    avoidFerry,
     manualOverrides,
     demo,
     organizationId,
@@ -474,11 +497,15 @@ export function SmartRestPanel({
               <div style={{ fontWeight: 600, marginTop: '2px', fontSize: '0.85rem' }}>
                 {isViewer
                   ? tr('Gizli (VIEWER)', 'Restricted (VIEWER)', 'Eingeschränkt')
-                  : plan.economics.totalKnownIncrementalTry !== null
-                    ? `+${plan.economics.totalKnownIncrementalTry.toFixed(2)} TRY`
-                    : tr('Bilinmiyor (UNAVAILABLE)', 'Unknown (UNAVAILABLE)', 'Unbekannt')}
+                  : plan.economics.adjustedCpieScope === 'FULL' && plan.economics.adjustedCpieTotalTry !== null
+                    ? `${plan.economics.adjustedCpieTotalTry.toFixed(2)} TRY (FULL)`
+                    : plan.economics.knownSubtotalTry !== null
+                      ? `${plan.economics.knownSubtotalTry.toFixed(2)} TRY (${plan.economics.adjustedCpieScope})`
+                      : tr('Bilinmiyor (UNAVAILABLE)', 'Unknown (UNAVAILABLE)', 'Unbekannt')}
                 <span style={{ display: 'block', fontSize: '0.72rem', fontWeight: 400, color: 'var(--text-secondary)' }}>
-                  {tr('Park ücreti: Bilinmiyor (0 sayılmaz)', 'Parking fee: Unknown', 'Parkgebühr: Unbekannt')}
+                  {plan.economics.duplicateRestTimePrevented
+                    ? tr('Çift dinlenme sayımı önlendi · Park ücreti: Bilinmiyor', 'Duplicate rest prevented · Parking fee: Unknown', 'Doppelzählung verhindert')
+                    : tr('Park ücreti: Bilinmiyor (0 sayılmaz)', 'Parking fee: Unknown', 'Parkgebühr: Unbekannt')}
                 </span>
               </div>
             </div>
@@ -509,9 +536,12 @@ export function SmartRestPanel({
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
                     <strong>
                       #{idx + 1} · {stop.event.kind} ({stop.event.durationMinutes} dk) · km {stop.routeKmAtStop}
+                      {stop.triggeredByDetourReplan && (
+                        <span style={{ marginLeft: '6px', fontSize: '0.72rem', color: '#b45309' }}>[Sapma yeniden planı]</span>
+                      )}
                     </strong>
                     <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                      {stop.event.localStartIso} ({stop.event.localTimeZone}) · {stop.event.legalReference}
+                      {stop.reachabilityStatus} · {stop.event.localStartIso} ({stop.event.localTimeZone}) · {stop.event.legalReference}
                     </span>
                   </div>
 

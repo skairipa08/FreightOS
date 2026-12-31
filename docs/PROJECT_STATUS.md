@@ -1,5 +1,13 @@
 # FreightOS project status
 
+## [ROUTE-ECONOMICS-01](CHANGELOG.md) · 2026-12-31 (Rota Ekonomisi ve SMART-REST Denetim Kapanışı)
+
+`origin/main` (`303ef5a`) üzerinden izole `D:/FreightOS-Worktrees/route-economics-01` (`feat/route-economics-01`) ağacında tamamlandı. **ZARVEKT** müşteri markası, **yalnızca Türkiye (`TR-ONLY-01`)** kapsamı ve üretim **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`) korundu.
+
+- **SMART-REST denetim kapanışı:** Erişilebilirlik kontrolü ve 3 iterasyonlu sapma kaynaklı ek mola yeniden planlaması; seçilen rota hedefleri/kısıtlarıyla (ADR fail-closed) Valhalla sapma ölçümü; paylaşılan `AtomicDemoQuotaCoordinator`, veri seti kapsamlı önbellek ve provenance doğrulaması; örneklemesiz tam geometri `TR-ONLY-01` denetimi; `TR_KTY_M98` kayan 24 saat tavanı ve kural uygulanabilirlik uyarıları; çift dinlenme maliyeti ve kısmi CPIE yükseltme engeli.
+- **Rota ekonomisi:** `packages/routing/src/tr-toll-tariffs.ts` (`20` yetkili KGM/YİD 2026 PDF, `checkedUntil: 2026-12-31`, `KDV_INCLUSIVE` brüt/net `Decimal` ayrımı), `packages/routing/src/route-economics.ts` (`FASTEST`, `SHORTEST`, `NO_TOLL`, `LOWEST_ECONOMIC_COST`, `HIGHEST_PROFIT`, `BALANCED` karşılaştırması, `TRY / kazanılan saat`, `tollFreeMatchesCheapest`, `VIEWER` redaksiyonu), `/api/route-economics`, `/api/v1/routing/economics/compare`, `/api/v1/routing/tariffs/tr` ve `RouteEconomicsPanel`.
+- **Doğrulama:** `pnpm build` (`7/7`), `pnpm typecheck`, `pnpm lint`, `check-i18n`, `check-real-map-policy` (`0` ihlal), `semgrep` (`0` bulgu), API unit `290/290` (`route-economics.unit.test.js` + `smart-rest.unit.test.js`).
+
 ## [SMART-REST-01](CHANGELOG.md) · 2026-12-31 (Türkiye Nationwide Intelligent Rest Planning)
 
 Implemented nationwide Türkiye intelligent rest planning (`SMART-REST-01`) on `feat/smart-rest-01` from `origin/main` (`0fdb3d0`) in isolated worktree `D:/FreightOS-Worktrees/smart-rest-01`. **ZARVEKT** remains the sole customer-facing brand, scope remains **Türkiye (`TR-ONLY-01`)**, and production remains **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).

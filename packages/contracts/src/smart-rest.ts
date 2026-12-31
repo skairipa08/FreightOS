@@ -129,7 +129,10 @@ export const smartRestVehicleRestrictionsSchema = z.strictObject({
   widthMm: z.number().int().positive().max(4500).nullable().optional(),
   lengthMm: z.number().int().positive().max(30000).nullable().optional(),
   grossKg: z.number().int().positive().max(120000).nullable().optional(),
+  totalAxleCount: z.number().int().min(2).max(20).nullable().optional(),
+  axleLoadsKg: z.array(z.number().int().positive().max(30000)).min(2).max(20).optional(),
   adrClass: z.string().trim().max(32).nullable().optional(),
+  adrTunnelCode: z.enum(['NONE', 'B', 'C', 'D', 'E']).nullable().optional(),
   fuelLPer100Km: z.number().finite().positive().max(120).nullable().optional(),
 });
 export type SmartRestVehicleRestrictions = z.infer<typeof smartRestVehicleRestrictionsSchema>;
@@ -147,6 +150,13 @@ export const smartRestPlanRequestSchema = z.strictObject({
   fuelPriceTryPerLitre: z.number().finite().positive().max(500).nullable().optional(),
   driverCostPerHourTry: z.number().finite().nonnegative().max(10000).nullable().optional(),
   baseDrivingCpieTry: z.number().finite().nonnegative().max(5000000).nullable().optional(),
+  baseCpieScope: z.enum(['FULL', 'VARIABLE', 'PARTIAL', 'UNAVAILABLE']).default('UNAVAILABLE'),
+  baseCpieIncludesRestTime: z.boolean().default(false),
+  baseCpieIncludesDriverCost: z.boolean().default(false),
+  routeObjectives: z.array(z.enum(['FASTEST', 'SHORTEST', 'CHEAPEST', 'LOWEST_ECONOMIC_COST', 'NO_TOLL'])).default(['FASTEST']),
+  avoidTolls: z.boolean().default(false),
+  avoidFerry: z.boolean().default(false),
+  orderedStops: z.array(z.tuple([z.number().finite().min(-180).max(180), z.number().finite().min(-90).max(90)])).max(30).default([]),
   manualOverrides: z.array(smartRestManualOverrideSchema).max(20).default([]),
   measureRoadDetours: z.boolean().default(true),
   facilityLimitPerStop: z.number().int().min(1).max(8).default(4),
@@ -162,6 +172,8 @@ export const smartRestScheduledStopSchema = z.object({
   alternativeStops: z.array(smartRestStopCandidateSchema),
   manualOverrideApplied: z.boolean(),
   manualOverrideNote: z.string().nullable(),
+  reachabilityStatus: z.enum(['REACHABLE_BEFORE_LIMIT', 'EXCEEDS_DRIVING_LIMIT', 'UNVERIFIED_DETOUR_UNKNOWN']).default('UNVERIFIED_DETOUR_UNKNOWN'),
+  triggeredByDetourReplan: z.boolean().default(false),
   complianceWarnings: z.array(z.string()),
   facilitySelectionStatus: z.enum([
     'VERIFIED_HGV_SUGGESTED',
@@ -188,8 +200,11 @@ export const smartRestEconomicsSchema = z.object({
   incrementalBreakRestTimeCostTry: z.number().nonnegative().nullable(),
   incrementalDetourTimeCostTry: z.number().nonnegative().nullable(),
   parkingFeeStatus: z.literal('UNKNOWN_NOT_ASSUMED_ZERO'),
+  knownSubtotalTry: z.number().nonnegative().nullable().default(null),
   totalKnownIncrementalTry: z.number().nonnegative().nullable(),
+  adjustedCpieScope: z.enum(['FULL', 'PARTIAL', 'UNAVAILABLE']).default('UNAVAILABLE'),
   adjustedCpieTotalTry: z.number().nonnegative().nullable(),
+  duplicateRestTimePrevented: z.boolean().default(false),
   doubleCountPrevented: z.boolean(),
   warnings: z.array(z.string()),
 });
@@ -236,9 +251,19 @@ export const smartRestPlanResponseSchema = z.object({
     fortnightlyMinutes: z.number().int().nonnegative(),
   }),
   scheduledStops: z.array(smartRestScheduledStopSchema),
+  replanIterations: z.number().int().min(0).max(5).default(1),
+  additionalStopsTriggeredByDetour: z.number().int().nonnegative().default(0),
   economics: smartRestEconomicsSchema,
   warnings: z.array(z.string()),
   detourGatewayStatus: z.enum(['USED', 'UNAVAILABLE', 'SKIPPED']),
+  detourProvenance: z.object({
+    datasetId: z.string().nullable(),
+    datasetVersion: z.string().nullable(),
+    artifactSha256: z.string().nullable(),
+    cacheHits: z.number().int().nonnegative(),
+    quotaBlocked: z.boolean(),
+    verified: z.boolean(),
+  }).optional(),
 });
 export type SmartRestPlanResponse = z.infer<typeof smartRestPlanResponseSchema>;
 

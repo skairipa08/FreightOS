@@ -1,5 +1,9 @@
 # Yol haritası
 
+## [ROUTE-ECONOMICS-01](CHANGELOG.md) · 2026-12-31
+
+SMART-REST denetim bulgularının tamamı kapatıldı (erişilebilirlik + iteratif yeniden planlama, paylaşılan kota/provenance/veri seti kapsamlı önbellek, tam geometri `TR-ONLY-01`, `TR_KTY_M98` kayan 24 saat limiti, çift sayım ve kısmi CPIE koruması) ve yetkili 2026 KGM/YİD tarifeleriyle `FASTEST`/`SHORTEST`/`NO_TOLL`/`LOWEST_ECONOMIC_COST`/`HIGHEST_PROFIT`/`BALANCED` rota ekonomisi karşılaştırması ve `RouteEconomicsPanel` eklendi. Üretim **NO-GO**, kapsam **TR-ONLY-01**, marka **ZARVEKT**.
+
 ## [SMART-REST-01](CHANGELOG.md) · 2026-12-31
 
 Türkiye genelinde (`TR-ONLY-01`) gerçek OSM tır parkı/dinlenme kataloğu (`895` tesis, `71` il, `ODbL-1.0`), `TR_KTY_M98` sürüş/dinlenme kuralları, Valhalla 3.9.3 gerçek yol sapma ölçümü, CPIE ek maliyet entegrasyonu ve harita/yönlendirme/filo/sürücü/planlama/sefer/sürücü portalı akışları tamamlandı. Canlı park doluluğu ve rezervasyon Türkiye'de açık ulusal API bulunmadığından `UNAVAILABLE` olarak korunur; müşteri markası **ZARVEKT**, üretim kapısı **NO-GO**.
