@@ -1,6 +1,5 @@
 'use client';
 
-import { apiFetch } from '@/lib/api-fetch';
 import {useEffect,useState} from 'react';
 import {Activity} from 'lucide-react';
 
@@ -10,7 +9,7 @@ export function ServiceStatus(){
     const controller=new AbortController();
     const timeout=setTimeout(()=>controller.abort(),8000);
     let active=true;
-    apiFetch('/api/public-status',{cache:'no-store',credentials:'omit',signal:controller.signal})
+    fetch('/api/public-status',{cache:'no-store',credentials:'omit',mode:'same-origin',redirect:'error',signal:controller.signal})
       .then(async response=>{
         if(!response.ok) return null;
         return await response.json() as { status?: string; productionStatus?: string };

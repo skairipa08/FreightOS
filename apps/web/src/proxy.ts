@@ -19,8 +19,14 @@ const PRIVATE_PATH_PREFIXES = [
   '/trust',
 ];
 
+const GEOLOCATION_PATH_PREFIXES = ['/private-workspace', '/driver', '/app'];
+
 function isPrivatePath(pathname: string): boolean {
   return PRIVATE_PATH_PREFIXES.some(prefix => pathname === prefix || pathname.startsWith(`${prefix}/`));
+}
+
+function allowsGeolocation(pathname: string): boolean {
+  return GEOLOCATION_PATH_PREFIXES.some(prefix => pathname === prefix || pathname.startsWith(`${prefix}/`));
 }
 
 export function proxy(request: NextRequest) {
@@ -48,7 +54,12 @@ export function proxy(request: NextRequest) {
   response.headers.set('Referrer-Policy', 'no-referrer');
   response.headers.set('X-Content-Type-Options', 'nosniff');
   response.headers.set('X-Frame-Options', 'DENY');
-  response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+  response.headers.set(
+    'Permissions-Policy',
+    allowsGeolocation(request.nextUrl.pathname)
+      ? 'camera=(), microphone=(), geolocation=(self), payment=()'
+      : 'camera=(), microphone=(), geolocation=(), payment=()',
+  );
   if (process.env.NEXT_PUBLIC_NOINDEX === 'true' || isPrivatePath(request.nextUrl.pathname)) {
     response.headers.set('X-Robots-Tag', 'noindex, nofollow');
   }
