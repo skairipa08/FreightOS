@@ -1,8 +1,8 @@
 import { Body, Controller, Get, HttpCode, Module, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiParam, ApiTags } from '@nestjs/swagger';
 import { actualSummary, calculationInput, calculationResult, entryInput, entryView, estimateView, finalizeInput, financeOverview,
-  idSchema, profileInput, profileView, reversalInput, scenariosInput, scenariosView, varianceView,
-  type CalculationInput, type EntryInput, type FinanceProfileInput } from '@freightos/contracts';
+  financeOverviewQuerySchema, idSchema, profileInput, profileView, reversalInput, scenariosInput, scenariosView, varianceView,
+  type CalculationInput, type EntryInput, type FinanceOverviewQuery, type FinanceProfileInput } from '@freightos/contracts';
 import { z } from 'zod';
 import { AuthorizationModule, OrganizationAccess } from './authorization';
 import { FinanceEstimates } from './finance-estimates';
@@ -30,8 +30,11 @@ class FinanceController {
 
   @Get('overview')
   @OrganizationAccess('finance-read')
-  @Contract({ ...scoped, result: financeOverview })
-  overview(@Req() request: ApiRequest) { return this.ledger.overview(request); }
+  @Contract({ ...scoped, result: financeOverview, query: financeOverviewQuerySchema })
+  overview(
+    @Req() request: ApiRequest,
+    @Query(new SchemaPipe(financeOverviewQuerySchema)) query: FinanceOverviewQuery,
+  ) { return this.ledger.overview(request, query); }
 
   @Get('cost-profiles')
   @OrganizationAccess('finance-estimate')

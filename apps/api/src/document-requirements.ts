@@ -15,6 +15,7 @@ import type { DocumentRequirementRule, Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import type { ApiRequest } from './http';
 import { operationConflict, OperationsStore } from './operations-store';
+import { istanbulDate } from './istanbul-time';
 
 function serializeRule(row: DocumentRequirementRule): DocumentRequirementRuleView {
   return {
@@ -80,7 +81,7 @@ export class DocumentRequirementsService {
   async evaluate(request: ApiRequest, input: EvaluateRequirementsInput) {
     const scope = request.scope!;
     const now = new Date();
-    const todayUtc = input.todayUtc ?? now.toISOString().slice(0, 10);
+    const todayUtc = input.todayUtc ?? istanbulDate(now);
 
     return this.store.db.$transaction(async tx => {
       const trip = input.tripId

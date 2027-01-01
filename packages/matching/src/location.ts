@@ -4,6 +4,20 @@ function normalizeCity(value: string | null | undefined): string {
   return (value ?? '').trim().toLocaleLowerCase('en-US');
 }
 
+function parseNonNegativeFiniteNumber(value: unknown): number | null {
+  if (value === null || value === undefined || typeof value === 'boolean') {
+    return null;
+  }
+  if (typeof value === 'string' && value.trim() === '') {
+    return null;
+  }
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    return null;
+  }
+  return parsed;
+}
+
 /**
  * Evaluates recorded asset location and candidate-scoped road distance.
  * Binding Route & Distance Decision:
@@ -35,21 +49,17 @@ export function evaluateLocation(params: {
   let emptyKm: number | null = null;
   let emptyKmExplicitZero = false;
   let distanceKind: LocationEvaluationResult['distanceKind'] = 'UNAVAILABLE';
-  if (options.manualEmptyKm !== undefined) {
-    const parsed = Number(options.manualEmptyKm);
-    if (Number.isFinite(parsed) && parsed >= 0) {
-      emptyKm = options.distanceSource === 'PROVIDER_TRUCK_ROUTE' ? parsed : Math.round(parsed);
-      emptyKmExplicitZero = parsed === 0;
-      distanceKind = options.distanceSource ?? 'USER_PROVIDED';
-    }
+  const parsedEmpty = parseNonNegativeFiniteNumber(options.manualEmptyKm);
+  if (parsedEmpty !== null) {
+    emptyKm = options.distanceSource === 'PROVIDER_TRUCK_ROUTE' ? parsedEmpty : Math.round(parsedEmpty);
+    emptyKmExplicitZero = parsedEmpty === 0;
+    distanceKind = options.distanceSource ?? 'USER_PROVIDED';
   }
 
   let loadedKm: number | null = null;
-  if (options.manualLoadedKm !== undefined) {
-    const parsed = Number(options.manualLoadedKm);
-    if (Number.isFinite(parsed) && parsed >= 0) {
-      loadedKm = Math.round(parsed);
-    }
+  const parsedLoaded = parseNonNegativeFiniteNumber(options.manualLoadedKm);
+  if (parsedLoaded !== null) {
+    loadedKm = Math.round(parsedLoaded);
   }
 
   let corridorMatch: LocationEvaluationResult['corridorMatch'] = 'UNKNOWN';

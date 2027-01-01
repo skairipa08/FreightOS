@@ -108,6 +108,11 @@ export interface RouteCacheStore {
 
 export class InMemoryRouteCache implements RouteCacheStore {
   private readonly entries = new Map<string, { value: RouteCalculateResponse; expiresAtMs: number }>();
+  private readonly maxEntries: number;
+
+  constructor(maxEntries = 500) {
+    this.maxEntries = Math.max(1, maxEntries);
+  }
 
   async get(cacheKey: string, nowMs: number): Promise<RouteCalculateResponse | null> {
     const entry = this.entries.get(cacheKey);
@@ -116,11 +121,19 @@ export class InMemoryRouteCache implements RouteCacheStore {
       this.entries.delete(cacheKey);
       return null;
     }
+    this.entries.delete(cacheKey);
+    this.entries.set(cacheKey, entry);
     return structuredClone(entry.value);
   }
 
   async set(cacheKey: string, value: RouteCalculateResponse, ttlSeconds: number, nowMs: number): Promise<void> {
     if (ttlSeconds <= 0) return;
+    this.entries.delete(cacheKey);
+    while (this.entries.size >= this.maxEntries) {
+      const oldest = this.entries.keys().next().value;
+      if (oldest === undefined) break;
+      this.entries.delete(oldest);
+    }
     this.entries.set(cacheKey, {
       value: structuredClone(value),
       expiresAtMs: nowMs + ttlSeconds * 1000,

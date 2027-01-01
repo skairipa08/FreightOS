@@ -142,6 +142,7 @@ export function DuzceSakaryaDemo() {
   const [selectedAltId, setSelectedAltId] = useState<string | null>(null);
   const [tilesReady, setTilesReady] = useState<boolean | null>(null);
   const [valhallaReady, setValhallaReady] = useState<boolean | null>(null);
+  const [engineReady, setEngineReady] = useState<boolean | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<GeocodingSuggestion[]>([]);
   const [searchAmbiguous, setSearchAmbiguous] = useState(false);
@@ -195,14 +196,18 @@ export function DuzceSakaryaDemo() {
       .then(json => Boolean(json.pmtilesReady))
       .catch(() => false);
     const probeValhalla = fetch('/api/map-routing/demo?probe=1', { cache: 'no-store', signal: ac.signal })
-      .then(res => res.json() as Promise<{ valhallaReady?: boolean }>)
-      .then(json => Boolean(json.valhallaReady))
-      .catch(() => false);
+      .then(res => res.json() as Promise<{ valhallaReady?: boolean; engineReady?: boolean; coverageReady?: boolean }>)
+      .then(json => ({
+        valOk: Boolean(json.valhallaReady),
+        engOk: Boolean(json.engineReady) && Boolean(json.coverageReady ?? json.engineReady),
+      }))
+      .catch(() => ({ valOk: false, engOk: false }));
 
-    void Promise.all([probeTiles, probeValhalla]).then(([pmOk, valOk]) => {
+    void Promise.all([probeTiles, probeValhalla]).then(([pmOk, { valOk, engOk }]) => {
       if (ac.signal.aborted) return;
       setTilesReady(pmOk);
       setValhallaReady(valOk);
+      setEngineReady(engOk);
       if (!valOk && !pmOk) {
         setData(null);
         setError('PMTiles vektör harita arşivi ve Valhalla yönlendirme servisi bu ortamda kurulu değil (UNAVAILABLE). Sahte veya düz çizgi rota üretilmez.');
@@ -212,7 +217,13 @@ export function DuzceSakaryaDemo() {
         setError('Valhalla yönlendirme servisi erişilemiyor (UNAVAILABLE). Harita katmanı görüntülenebilir; sahte veya düz çizgi rota üretilmez.');
         setLoading(false);
       } else if (!pmOk) {
+        setData(null);
         setError('PMTiles vektör harita arşivi erişilemiyor (UNAVAILABLE). Altlık harita gösterilmez; Valhalla servisi ayrı olarak hazırdır.');
+        setLoading(false);
+      } else if (!engOk) {
+        setData(null);
+        setError('Rota motoru veya kapsama meta verisi doğrulanamadı (UNAVAILABLE). Sahte veya düz çizgi rota üretilmez.');
+        setLoading(false);
       }
     });
     return () => ac.abort();
@@ -248,9 +259,14 @@ export function DuzceSakaryaDemo() {
   }, []);
 
   const loadRoute = useCallback(async () => {
-    if (valhallaReady !== true) {
+    if (valhallaReady !== true || tilesReady !== true || engineReady !== true) {
       setData(null);
-      setError('Valhalla yönlendirme servisi erişilemiyor (UNAVAILABLE). Rota isteği gönderilmedi.');
+      setLoading(false);
+      setError(
+        tilesReady !== true
+          ? 'PMTiles vektör harita arşivi erişilemiyor (UNAVAILABLE). Rota isteği gönderilmedi.'
+          : 'Valhalla yönlendirme motoru veya kapsama doğrulaması hazır değil (UNAVAILABLE). Rota isteği gönderilmedi.',
+      );
       return;
     }
     setLoading(true);
@@ -270,18 +286,18 @@ export function DuzceSakaryaDemo() {
     } finally {
       setLoading(false);
     }
-  }, [valhallaReady, buildPayload, fetchRoute, useExactCoords, originCoordRaw, destCoordRaw]);
+  }, [valhallaReady, tilesReady, engineReady, buildPayload, fetchRoute, useExactCoords, originCoordRaw, destCoordRaw]);
 
   useEffect(() => {
-    // Only request routes when Valhalla itself is verified ready (independent of PMTiles state).
-    if (valhallaReady !== true) return;
+    // Only request routes when Valhalla, PMTiles basemap, and verified routing engine/coverage are all ready.
+    if (valhallaReady !== true || tilesReady !== true || engineReady !== true) return;
     const ac = new AbortController();
     fetchRoute(buildPayload(), ac.signal)
       .then(json => {
         if (ac.signal.aborted) return;
         setData(json);
         setSelectedAltId(json.alternatives[0]?.providerRouteId ?? null);
-        setError(prev => (tilesReady === false ? prev : null));
+        setError(null);
         setLoading(false);
       })
       .catch(err => {
@@ -293,7 +309,7 @@ export function DuzceSakaryaDemo() {
     return () => ac.abort();
     // Initial load & when preset/vehicle/waypoint toggles change
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [valhallaReady, originKey, destinationKey, vehicleClass, avoidTolls, waypointKeys.join(',')]);
+  }, [valhallaReady, tilesReady, engineReady, originKey, destinationKey, vehicleClass, avoidTolls, waypointKeys.join(',')]);
 
   const mapRoutes = useMemo<FreightOSMapRoute[]>(
     () => (data?.alternatives ?? []).map(alt => ({
@@ -549,13 +565,13 @@ export function DuzceSakaryaDemo() {
             <button
               type="button"
               onClick={() => void loadRoute()}
-              disabled={loading || valhallaReady !== true || (!useExactCoords && originKey === destinationKey && waypointKeys.length === 0)}
+              disabled={loading || valhallaReady !== true || tilesReady !== true || engineReady !== true || (!useExactCoords && originKey === destinationKey && waypointKeys.length === 0)}
               className="fos-map-chip is-active"
               style={{ padding: '7px 14px', minWidth: 168, justifyContent: 'center', whiteSpace: 'nowrap' }}
               data-testid="recalculate-route-btn"
             >
               <Route size={14} aria-hidden="true" />
-              {valhallaReady === false ? 'Valhalla: UNAVAILABLE' : loading ? 'Valhalla hesaplıyor…' : 'Rotayı hesapla'}
+              {valhallaReady === false ? 'Valhalla: UNAVAILABLE' : tilesReady === false || engineReady === false ? 'Harita/Kapsama: UNAVAILABLE' : loading ? 'Valhalla hesaplıyor…' : 'Rotayı hesapla'}
             </button>
           </div>
 

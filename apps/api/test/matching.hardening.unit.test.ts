@@ -1,12 +1,15 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { syntheticP02 } from '@freightos/cpie';
-import type { CostInput, Source } from '@freightos/contracts';
+import type { CostInput, Exchange, Source } from '@freightos/contracts';
 import {
   evaluateCandidatePair,
+  evaluateEconomics,
   evaluateEligibility,
   evaluateReturnLoadCandidate,
+  evaluateReturnLoadEconomics,
   rankCandidates,
+  type LocationEvaluationResult,
   type MatchingDriverInput,
   type MatchingFinanceContext,
   type MatchingListingInput,
@@ -539,5 +542,328 @@ describe('Sprint 08.5 · Matching & Economic Engine Hardening Regression Suite',
       options: { nowIso: NOW_ISO, organizationId: CARRIER_ORG },
     });
     assert.equal(res.status, 'CONDITIONAL');
+  });
+
+  it('F5: existingEstimate with absent currency, mismatched currency, or mismatched fxSnapshot is NEVER reused (estimateFresh: false)', () => {
+    const listing = makeListing();
+    const vehicle = makeTractor();
+    const trailer = makeTrailer();
+    const location: LocationEvaluationResult = {
+      vehicleCity: 'Istanbul',
+      vehicleCountry: 'TR',
+      recordedAt: NOW_ISO,
+      source: 'MANUAL',
+      distanceKind: 'USER_PROVIDED',
+      emptyKm: 50,
+      emptyKmExplicitZero: false,
+      loadedKm: 1800,
+      corridorMatch: 'ROAD_DISTANCE_KNOWN',
+      timingVerified: false,
+      score0To1: 0.9,
+    };
+    const fxV1: Exchange = { from: 'USD', to: 'EUR', rate: '0.90', date: '2026-12-15', source: SRC_A, kind: 'MANUAL' };
+    const fxV2: Exchange = { from: 'USD', to: 'EUR', rate: '0.95', date: '2026-12-15', source: SRC_A, kind: 'MANUAL' };
+
+    const baseExisting = {
+      id: '90000000-0000-4000-8000-000000000501',
+      listingVersion: listing.version,
+      vehicleId: vehicle.id,
+      trailerId: trailer.id,
+      profit: '9999.00',
+      totalCost: '111.00',
+      margin: '0.900000',
+      profitPerDay: '3000.00',
+      coverage: 'FULL' as const,
+      evidence: 'A' as const,
+      fresh: true,
+    };
+
+    // Control: matching currency + matching fxSnapshot IS reused
+    const reused = evaluateEconomics({
+      listing,
+      vehicle,
+      trailer,
+      location,
+      options: {
+        nowIso: NOW_ISO,
+        organizationId: CARRIER_ORG,
+        manualLoadedKm: '1800',
+        manualEmptyKm: '50',
+        finance: makeFullFinance({
+          exchange: [fxV1],
+          existingEstimate: { ...baseExisting, currency: 'EUR', fxSnapshot: [fxV1] },
+        }),
+      },
+    });
+    assert.equal(reused.estimateFresh, true);
+    assert.equal(reused.estimateId, baseExisting.id);
+
+    // 1. Absent currency (currency: undefined) MUST NOT be reused
+    const absentCurrency = evaluateEconomics({
+      listing,
+      vehicle,
+      trailer,
+      location,
+      options: {
+        nowIso: NOW_ISO,
+        organizationId: CARRIER_ORG,
+        manualLoadedKm: '1800',
+        manualEmptyKm: '50',
+        finance: makeFullFinance({
+          exchange: [fxV1],
+          existingEstimate: { ...baseExisting, currency: undefined, fxSnapshot: [fxV1] },
+        }),
+      },
+    });
+    assert.equal(absentCurrency.estimateFresh, false);
+    assert.equal(absentCurrency.estimateId, null);
+    assert.notEqual(absentCurrency.profit, baseExisting.profit);
+
+    // 2. Mismatched currency (TRY vs EUR) MUST NOT be reused even when FX rate exists
+    const mismatchedCurrency = evaluateEconomics({
+      listing,
+      vehicle,
+      trailer,
+      location,
+      options: {
+        nowIso: NOW_ISO,
+        organizationId: CARRIER_ORG,
+        manualLoadedKm: '1800',
+        manualEmptyKm: '50',
+        finance: makeFullFinance({
+          currency: 'EUR',
+          exchange: [fxV1],
+          existingEstimate: { ...baseExisting, currency: 'TRY', fxSnapshot: [fxV1] },
+        }),
+      },
+    });
+    assert.equal(mismatchedCurrency.estimateFresh, false);
+    assert.equal(mismatchedCurrency.estimateId, null);
+    assert.notEqual(mismatchedCurrency.profit, baseExisting.profit);
+
+    // 3. Mismatched fxSnapshot MUST NOT be reused; recomputes via calculateTrip
+    const mismatchedFx = evaluateEconomics({
+      listing,
+      vehicle,
+      trailer,
+      location,
+      options: {
+        nowIso: NOW_ISO,
+        organizationId: CARRIER_ORG,
+        manualLoadedKm: '1800',
+        manualEmptyKm: '50',
+        finance: makeFullFinance({
+          currency: 'EUR',
+          exchange: [fxV2],
+          existingEstimate: { ...baseExisting, currency: 'EUR', fxSnapshot: [fxV1] },
+        }),
+      },
+    });
+    assert.equal(mismatchedFx.estimateFresh, false);
+    assert.equal(mismatchedFx.estimateId, null);
+    assert.notEqual(mismatchedFx.profit, baseExisting.profit);
+
+    // 4. Same-currency listing/target (EUR -> EUR) with empty fxSnapshot is NOT invalidated by unrelated third-party FX (GBP -> EUR)
+    const gbpEurFx: Exchange = { from: 'GBP', to: 'EUR', rate: '1.18', date: '2026-12-15', source: SRC_A, kind: 'MANUAL' };
+    const sameCurrencyWithThirdPartyFx = evaluateEconomics({
+      listing,
+      vehicle,
+      trailer,
+      location,
+      options: {
+        nowIso: NOW_ISO,
+        organizationId: CARRIER_ORG,
+        manualLoadedKm: '1800',
+        manualEmptyKm: '50',
+        finance: makeFullFinance({
+          currency: 'EUR',
+          exchange: [gbpEurFx],
+          existingEstimate: { ...baseExisting, currency: 'EUR', fxSnapshot: [] },
+        }),
+      },
+    });
+    assert.equal(sameCurrencyWithThirdPartyFx.estimateFresh, true);
+    assert.equal(sameCurrencyWithThirdPartyFx.estimateId, baseExisting.id);
+  });
+
+  it('F9: negative, null, empty-string, NaN, and Infinity distances NEVER throw DecimalError and return comparable: false with descriptive missingReasons', () => {
+    const vehicle = makeTractor({ lastKnownCity: 'Munich', lastKnownCountry: 'DE' });
+    const trailer = makeTrailer();
+    const listing = makeListing({
+      id: '40000000-0000-4000-8000-000000000509',
+      terms: {
+        originCity: 'Munich',
+        originCountry: 'DE',
+        destinationCity: 'Istanbul',
+        destinationCountry: 'TR',
+      },
+    });
+    const validLocation: LocationEvaluationResult = {
+      vehicleCity: 'Munich',
+      vehicleCountry: 'DE',
+      recordedAt: NOW_ISO,
+      source: 'MANUAL',
+      distanceKind: 'USER_PROVIDED',
+      emptyKm: 20,
+      emptyKmExplicitZero: false,
+      loadedKm: 1800,
+      corridorMatch: 'ROAD_DISTANCE_KNOWN',
+      timingVerified: false,
+      score0To1: 0.9,
+    };
+    const validReturnOpts = {
+      nowIso: NOW_ISO,
+      organizationId: CARRIER_ORG,
+      manualLoadedKm: '1800',
+      manualEmptyKm: '20',
+      returnPostEmptyKm: '10',
+      baselineLoadedKm: '1800',
+      baselineEmptyKm: '0',
+      baselineEmptyReturnKm: '1800',
+      baselinePayloadKg: 20000,
+      baselineTrip: {
+        id: '70000000-0000-4000-8000-000000000509',
+        originCity: 'Istanbul',
+        originCountry: 'TR',
+        destinationCity: 'Munich',
+        destinationCountry: 'DE',
+        plannedPickup: '2026-12-17T08:00:00.000Z',
+        plannedDelivery: '2026-12-20T16:00:00.000Z',
+        revenue: '3200.00',
+        currency: 'EUR' as const,
+        payloadKg: 20000,
+        loadedKm: '1800',
+        emptyKm: '0',
+        emptyReturnKm: '1800',
+        driveHours: '26',
+        waitHours: '2',
+        vehicleDays: '3.33',
+      },
+      finance: makeFullFinance(),
+    };
+
+    const invalidValues: unknown[] = [-5, '-5', null, '', '  ', Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY];
+    const fieldExpectations: Array<{
+      field:
+        | 'manualLoadedKm'
+        | 'manualEmptyKm'
+        | 'location.emptyKm'
+        | 'returnPostEmptyKm'
+        | 'baselineLoadedKm'
+        | 'baselineEmptyKm'
+        | 'baselineEmptyReturnKm';
+      expectedReason: string;
+    }> = [
+      { field: 'manualLoadedKm', expectedReason: 'RETURN_ROAD_DISTANCE_MISSING' },
+      { field: 'manualEmptyKm', expectedReason: 'RETURN_APPROACH_DISTANCE_MISSING' },
+      { field: 'location.emptyKm', expectedReason: 'RETURN_APPROACH_DISTANCE_MISSING' },
+      { field: 'returnPostEmptyKm', expectedReason: 'RETURN_POST_EMPTY_DISTANCE_MISSING' },
+      { field: 'baselineLoadedKm', expectedReason: 'BASELINE_LOADED_DISTANCE_MISSING' },
+      { field: 'baselineEmptyKm', expectedReason: 'BASELINE_EMPTY_DISTANCE_MISSING' },
+      { field: 'baselineEmptyReturnKm', expectedReason: 'BASELINE_EMPTY_RETURN_DISTANCE_MISSING' },
+    ];
+
+    for (const { field, expectedReason } of fieldExpectations) {
+      for (const bad of invalidValues) {
+        const location = field === 'location.emptyKm'
+          ? { ...validLocation, emptyKm: bad as number }
+          : validLocation;
+        const opts = { ...validReturnOpts } as Record<string, unknown>;
+        if (field === 'location.emptyKm') {
+          delete opts.manualEmptyKm;
+        } else {
+          opts[field] = bad;
+        }
+        if (field === 'baselineLoadedKm') {
+          opts.baselineTrip = { ...validReturnOpts.baselineTrip, loadedKm: bad as string };
+        } else if (field === 'baselineEmptyKm') {
+          opts.baselineTrip = { ...validReturnOpts.baselineTrip, emptyKm: bad as string };
+        } else if (field === 'baselineEmptyReturnKm') {
+          opts.baselineTrip = { ...validReturnOpts.baselineTrip, emptyReturnKm: bad as string };
+        }
+        const res = evaluateReturnLoadEconomics({
+          listing,
+          vehicle,
+          trailer,
+          location,
+          options: opts as never,
+        });
+        assert.equal(res.comparable, false, `${field}=${String(bad)} must be non-comparable`);
+        assert.ok(
+          res.missingReasons.includes(expectedReason),
+          `${field}=${String(bad)} expected missingReason ${expectedReason}, got ${JSON.stringify(res.missingReasons)}`,
+        );
+      }
+    }
+
+    // Also confirm evaluateEconomics never throws DecimalError on invalid manualLoadedKm / manualEmptyKm / location.emptyKm
+    for (const bad of invalidValues) {
+      const r1 = evaluateEconomics({
+        listing,
+        vehicle,
+        trailer,
+        location: validLocation,
+        options: { ...validReturnOpts, manualLoadedKm: bad as string },
+      });
+      assert.equal(r1.comparable, false);
+      assert.ok(r1.missingCategories.includes('ROAD_DISTANCE_MISSING'));
+
+      const r2 = evaluateEconomics({
+        listing,
+        vehicle,
+        trailer,
+        location: validLocation,
+        options: { ...validReturnOpts, manualEmptyKm: bad as string },
+      });
+      assert.equal(r2.comparable, false);
+      assert.ok(r2.missingCategories.includes('EMPTY_ROAD_DISTANCE_MISSING'));
+
+      const r3 = evaluateEconomics({
+        listing,
+        vehicle,
+        trailer,
+        location: { ...validLocation, emptyKm: bad as number },
+        options: { nowIso: NOW_ISO, organizationId: CARRIER_ORG, manualLoadedKm: '1800', finance: makeFullFinance() },
+      });
+      assert.equal(r3.comparable, false);
+      assert.ok(r3.missingCategories.includes('EMPTY_ROAD_DISTANCE_MISSING'));
+    }
+
+    // Challenger F9 regression: evaluateCandidatePair / evaluateReturnLoadCandidate
+    // MUST reject empty/whitespace strings ("", "   ") instead of leaking 0 km USER_PROVIDED.
+    for (const blankStr of ['', '   ', null, undefined, Number.NaN, -5]) {
+      const pairRes = evaluateCandidatePair({
+        listing,
+        vehicle,
+        trailer,
+        driver: null,
+        openTrips: [],
+        options: {
+          nowIso: NOW_ISO,
+          organizationId: CARRIER_ORG,
+          manualEmptyKm: blankStr as string,
+          manualLoadedKm: blankStr as string,
+        },
+      });
+      assert.equal(pairRes.location.emptyKm, null, `manualEmptyKm=${JSON.stringify(blankStr)} must stay null`);
+      assert.equal(pairRes.location.loadedKm, null, `manualLoadedKm=${JSON.stringify(blankStr)} must stay null`);
+      assert.equal(pairRes.location.distanceKind, 'UNAVAILABLE');
+      assert.equal(pairRes.location.emptyKmExplicitZero, false);
+
+      const retCand = evaluateReturnLoadCandidate({
+        listing,
+        vehicle,
+        trailer,
+        driver: null,
+        openTrips: [],
+        options: {
+          ...validReturnOpts,
+          manualEmptyKm: blankStr as string,
+          manualLoadedKm: blankStr as string,
+        },
+      });
+      assert.equal(retCand.returnMatch.distanceKind, 'UNAVAILABLE');
+      assert.equal(retCand.returnMatch.detourKmRoad, null);
+    }
   });
 });

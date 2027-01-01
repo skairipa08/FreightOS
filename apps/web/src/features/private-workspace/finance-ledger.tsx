@@ -1,7 +1,7 @@
 import { FleetResults, ProfitDetail, evidenceLabels } from './finance-results';
 import { useWorkspaceRequest } from './workspace-request';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { actualSummary, calibrationTargetScopeSchema, costCategory, cpieCalibrationProposalViewSchema, createCalibrationProposalInputSchema, entryInput, entryView, estimateView, finalizeInput, financeCurrency, financeOverview, reviewCalibrationProposalInputSchema, tripActualComparisonSchema, varianceView,
   type EntryInput, type TripItem } from '@freightos/contracts';
 import type { z } from 'zod';
@@ -20,9 +20,27 @@ const source = { label: 'MANUAL_INPUT', evidence: 'C' } as const;
 
 export function FinanceOverviewPanel({ organizationId, queryKey }: FinanceProps) {
   const request = useWorkspaceRequest();
-  const { label, money, rate } = useFinanceCopy();
-  const metrics = useQuery({ queryKey: [...queryKey, 'overview'],
-    queryFn: ({ signal }) => request('/finance/overview', financeOverview, { organizationId, signal }) });
+  const { t, locale, label, money, rate } = useFinanceCopy();
+  const [fleetPageState, setFleetPageState] = useState({ organizationId, page: 1 });
+  const fleetPage = fleetPageState.organizationId === organizationId ? fleetPageState.page : 1;
+  const setFleetPage = (updater: (prev: number) => number) => {
+    setFleetPageState(prev => {
+      const current = prev.organizationId === organizationId ? prev.page : 1;
+      return { organizationId, page: updater(current) };
+    });
+  };
+  const fleetLimit = 100;
+  const overviewPath = fleetPage === 1 && fleetLimit === 100
+    ? '/finance/overview'
+    : `/finance/overview?fleetPage=${fleetPage}&fleetLimit=${fleetLimit}`;
+  const metrics = useQuery({ queryKey: [...queryKey, 'overview', fleetPage, fleetLimit],
+    queryFn: ({ signal }) => request(overviewPath, financeOverview, { organizationId, signal }) });
+  const pagination = metrics.data?.fleetPagination;
+  const totalCount = pagination?.totalCount ?? metrics.data?.completeTrips ?? 0;
+  const totalPages = pagination?.totalPages ?? Math.ceil(totalCount / fleetLimit);
+  const hasMore = pagination?.hasMore ?? fleetPage * fleetLimit < totalCount;
+  const rangeStart = totalCount === 0 ? 0 : (fleetPage - 1) * fleetLimit + 1;
+  const rangeEnd = Math.min(totalCount, (fleetPage - 1) * fleetLimit + (metrics.data?.fleet?.length ?? 0));
   return <>
     <OperationResult pending={metrics.isPending} error={metrics.error} retry={() => void metrics.refetch()} />
     {metrics.data && <>
@@ -43,6 +61,29 @@ export function FinanceOverviewPanel({ organizationId, queryKey }: FinanceProps)
           {' · '}{label('distanceCoverage')} {row.withDistance}</p>
       </section>)}
       {!!metrics.data.fleet?.length && <FleetResults rows={metrics.data.fleet}/>}
+      {(totalCount > fleetLimit || fleetPage > 1) && (
+        <div className="private-actions private-pagination">
+          <Button
+            type="button"
+            className="secondary"
+            disabled={fleetPage <= 1 || metrics.isFetching}
+            onClick={() => setFleetPage(p => Math.max(1, p - 1))}
+          >
+            {t.previous}
+          </Button>
+          <span>
+            {`${rangeStart.toLocaleString(locale)}–${rangeEnd.toLocaleString(locale)} / ${totalCount.toLocaleString(locale)} (${t.page} ${fleetPage.toLocaleString(locale)}/${Math.max(1, totalPages).toLocaleString(locale)})`}
+          </span>
+          <Button
+            type="button"
+            className="secondary"
+            disabled={!hasMore || metrics.isFetching}
+            onClick={() => setFleetPage(p => p + 1)}
+          >
+            {t.next}
+          </Button>
+        </div>
+      )}
       <div className="finance-overview-ledgers">
         {([['revenue', metrics.data.revenue], ['expenses', metrics.data.costs]] as const).map(([name, rows]) =>
           <section key={name} className="private-panel"><h2>{label(name)}</h2>
@@ -177,7 +218,7 @@ function EntryList({ entries, reverse }: { entries: Entry[]; reverse?: (entry: E
 
 export function FinanceVariance({ organizationId, queryKey, trip }: FinanceProps & { trip: TripItem }) {
   const request = useWorkspaceRequest();
-  const { label, money, rate } = useFinanceCopy();
+  const { locale, label, money, rate } = useFinanceCopy();
   const client = useQueryClient();
   const [estimateId, setEstimateId] = useState('');
   const [invalid, setInvalid] = useState(false);
@@ -196,6 +237,31 @@ export function FinanceVariance({ organizationId, queryKey, trip }: FinanceProps
   });
   const fleet = useQuery({queryKey:[...queryKey,'overview'],
     queryFn:({signal})=>request('/finance/overview',financeOverview,{organizationId,signal})});
+  const [maxFleetPages, setMaxFleetPages] = useState(10);
+  const totalFleetPages = fleet.data?.fleetPagination?.totalPages ?? 1;
+  const totalFleetCount = fleet.data?.fleetPagination?.totalCount ?? fleet.data?.fleet?.length ?? 0;
+  const targetFleetPages = Math.min(totalFleetPages, maxFleetPages);
+  const extraFleet = useQuery({
+    queryKey: [...queryKey, 'overview-extra', targetFleetPages, totalFleetCount],
+    enabled: Boolean(fleet.data?.fleetPagination?.hasMore && targetFleetPages > 1),
+    queryFn: async ({ signal }) => {
+      const extraRows: NonNullable<z.infer<typeof financeOverview>['fleet']> = [];
+      for (let page = 2; page <= targetFleetPages; page += 1) {
+        const res = await request(`/finance/overview?fleetPage=${page}&fleetLimit=100`, financeOverview, { organizationId, signal });
+        if (res.fleet?.length) extraRows.push(...res.fleet);
+      }
+      return extraRows;
+    },
+  });
+  const allFleetRows = useMemo(() => {
+    const merged = [...(fleet.data?.fleet ?? []), ...(extraFleet.data ?? [])];
+    const seen = new Set<string>();
+    return merged.filter(row => {
+      if (seen.has(row.tripId)) return false;
+      seen.add(row.tripId);
+      return true;
+    });
+  }, [fleet.data?.fleet, extraFleet.data]);
   const [sampleError,setSampleError]=useState(false);
   const [vehicleOnly,setVehicleOnly]=useState(true);
   const proposals = useQuery({
@@ -217,7 +283,7 @@ export function FinanceVariance({ organizationId, queryKey, trip }: FinanceProps
     onSuccess: () => void client.invalidateQueries({ queryKey: [...queryKey, 'calibration-proposals'] }),
   });
   const data = variance.data;
-  const candidates=fleet.data?.fleet?.filter(r=>r.tripId!==trip.id && (!vehicleOnly||r.vehicleId===trip.vehicleId))??[];
+  const candidates=allFleetRows.filter(r=>r.tripId!==trip.id && (!vehicleOnly||r.vehicleId===trip.vehicleId));
   if (!data) return <OperationResult pending={variance.isPending} error={variance.error} retry={() => void variance.refetch()} />;
   const currency = data.actual.currency;
   const selected = estimates.data?.find(item => item.id === estimateId) ?? data.estimate;
@@ -325,6 +391,16 @@ export function FinanceVariance({ organizationId, queryKey, trip }: FinanceProps
               {proposeCal.error && <p role="alert">{proposeCal.error.message}</p>}
               {proposeCal.isSuccess && <p role="status">Öneri incelemeye kaydedildi.</p>}
               {candidates.length<2 && <p role="status">Bu kapsamda en az iki ek mutabakatlı sefer gerekiyor.</p>}
+              {totalFleetPages > maxFleetPages && (
+                <Button type="button" className="secondary" disabled={extraFleet.isFetching}
+                  onClick={() => setMaxFleetPages(p => p + 10)}>
+                  {locale === 'en'
+                    ? `Load more reconciled trips (${allFleetRows.length} / ${totalFleetCount})`
+                    : locale === 'de'
+                      ? `Weitere abgestimmte Fahrten laden (${allFleetRows.length} / ${totalFleetCount})`
+                      : `Daha fazla mutabakatlı sefer yükle (${allFleetRows.length} / ${totalFleetCount})`}
+                </Button>
+              )}
               <Button type="submit" className="secondary" disabled={proposeCal.isPending || candidates.length<2}>Yeni Sürümlü Kalibrasyon Önerisi Üret</Button>
             </form>
           )}
@@ -334,7 +410,7 @@ export function FinanceVariance({ organizationId, queryKey, trip }: FinanceProps
               {proposals.data.map(p => (
                 <li key={p.id}>
                   <strong>v{p.versionNumber} · {p.targetScope} = {p.proposedValue} {p.unit}</strong> · <StatusBadge tone={p.status === 'APPROVED' ? 'success' : p.status === 'REJECTED' ? 'danger' : 'warning'}>{{APPROVED:'Onaylandı',REJECTED:'Reddedildi',PROPOSED:'İncelemede',ROLLED_BACK:'Geri alındı'}[p.status]}</StatusBadge>
-                  <p>{p.vehicleId?fleet.data?.fleet?.find(r=>r.vehicleId===p.vehicleId)?.vehicle??p.vehicleId:'Şirket'} {p.active?'· Geçerli öneri':''} {p.rollback?.reason}</p>
+                  <p>{p.vehicleId?allFleetRows.find(r=>r.vehicleId===p.vehicleId)?.vehicle??(p.vehicleId===trip.vehicleId?trip.vehiclePlate:p.vehicleId):'Şirket'} {p.active?'· Geçerli öneri':''} {p.rollback?.reason}</p>
                   {p.active && <form onSubmit={e=>{e.preventDefault();reviewCal.mutate({id:p.id,decision:'ROLLBACK',reviewNote:String(new FormData(e.currentTarget).get('note')).trim()});}}>
                     <FormField label="Geri alma gerekçesi"><input name="note" required pattern=".*\S.*\S.*\S.*" maxLength={400}/></FormField>
                     <Button type="submit" disabled={reviewCal.isPending}>Onayı geri al</Button></form>}

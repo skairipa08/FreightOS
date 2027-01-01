@@ -163,8 +163,19 @@ export const fleetResult = z.object({
   waiting: z.array(z.object({ location:z.string().nullable(), cost:amount })),
   basis: z.enum(['NET','GROSS']), economics: tripEconomics,
 });
+export const financeOverviewQuerySchema = z.strictObject({
+  fleetPage: z.coerce.number().int().min(1).max(10_000).default(1),
+  fleetLimit: z.coerce.number().int().min(1).max(100).default(100),
+});
 export const financeOverview = z.object({
   fleet: fleetResult.array().optional(),
+  fleetPagination: z.object({
+    page: z.number().int().min(1),
+    limit: z.number().int().min(1),
+    totalCount: z.number().int().nonnegative(),
+    totalPages: z.number().int().nonnegative(),
+    hasMore: z.boolean(),
+  }).optional(),
   costs: z.array(entryView), revenue: z.array(entryView), incompleteTrips: z.number(), completeTrips: z.number(),
   totals: z.array(z.object({ basis:z.enum(['NET','GROSS']).optional(), currency: financeCurrency, revenue: amount, cost: amount, profit: amount,
     margin: amount.nullable(), costPerKm: amount.nullable(), withDistance: z.number(), profitable: z.number(), loss: z.number() })),
@@ -190,6 +201,7 @@ export type CostInput = z.infer<typeof costInput>;
 export type Source = z.infer<typeof sourceSchema>;
 export type Curve = z.infer<typeof curveSchema>;
 export type Exchange = z.infer<typeof exchangeInput>;
+export type FinanceOverviewQuery = z.infer<typeof financeOverviewQuerySchema>;
 export type EntryInput = z.infer<typeof entryInput>;
 
 /** Tool and provider boundaries for later integrations. This contract does not invoke a provider. */

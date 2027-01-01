@@ -61,6 +61,12 @@ test.describe('MAP-01 · Map UI & Honest Unavailable States (Always Run)', () =>
 
     const healthRes = await page.request.get('/api/map-tiles/health');
     const tileHealth = await healthRes.json();
+    const probeRes = await page.request.get('/api/map-routing/demo?probe=1');
+    expect(probeRes.status()).toBe(200);
+    const probe = await probeRes.json();
+    expect(typeof probe.valhallaReady).toBe('boolean');
+    expect(typeof probe.engineReady).toBe('boolean');
+    expect(typeof probe.coverageReady).toBe('boolean');
 
     await page.setViewportSize({ width: 1440, height: 920 });
     await page.goto('/map-demo', { waitUntil: 'networkidle' });
@@ -69,8 +75,13 @@ test.describe('MAP-01 · Map UI & Honest Unavailable States (Always Run)', () =>
     await expect(page.getByText(/Canlı GPS \/ Şirket Verisi Değildir/i)).toBeVisible();
 
     if (!tileHealth.pmtilesReady) {
-      // On CI runners without local PMTiles archive, verify explicit unavailable overlay (no fake map)
+      // On CI runners without local PMTiles archive, probe must report engineReady=false
+      // and the UI must show explicit UNAVAILABLE state without firing a failing 503 POST.
+      expect(probe.engineReady).toBe(false);
+      expect(probe.coverageReady).toBe(false);
       await expect(page.locator('.fos-map-empty-overlay')).toBeVisible();
+      await expect(page.getByTestId('recalculate-route-btn')).toBeDisabled();
+      await expect(page.getByTestId('recalculate-route-btn')).toContainText('UNAVAILABLE');
     } else {
       await page.waitForSelector('canvas.maplibregl-canvas');
       await expect(page.getByTestId('map-demo-main')).toHaveAttribute('data-map-init-count', '1');

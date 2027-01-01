@@ -1,6 +1,5 @@
 import { CanActivate, ExecutionContext, ForbiddenException, Inject, Injectable, Module, NotFoundException, SetMetadata, UseGuards, applyDecorators } from '@nestjs/common';
 import { Database, DatabaseModule } from './database';
-import { recordMeterEvent } from './unit-economics';
 import { Reflector } from '@nestjs/core';
 import { idSchema, roleSchema, type Role } from '@freightos/contracts';
 import { CONFIG, ConfigModule, type Config } from './config';
@@ -9,6 +8,7 @@ import { SessionGuard, AuthModule, sensitiveRoles, sessionToken } from './auth';
 import { AuditLogs, AuditLogsModule } from './audit-logs';
 import type { ApiRequest } from './http';
 import { Memberships, MembershipsModule } from './memberships';
+import { istanbulPeriod } from './istanbul-time';
 
 export type Permission = 'trust-self' | 'driver-tasks' | 'delivery-proof' | 'read' | 'write' | 'archive' | 'team' | 'settings' | 'fleet-manage' | 'dispatch' | 'finance-read' | 'finance-estimate'
   | 'finance-profile' | 'finance-cost' | 'finance-revenue' | 'finance-correct' | 'finance-export' | 'marketplace-write' | 'marketplace-book'
@@ -84,24 +84,41 @@ class OrganizationGuard implements CanActivate {
         throw new ForbiddenException({ code: 'MFA_REQUIRED', message: 'Güncel iki aşamalı doğrulama gerekli.' });
       }
     }
-    const period=new Date().toISOString().slice(0,7);
-    const key={organizationId:organizationId.data,period};
-    await this.db.billingUsage.upsert({where:{organizationId_period:key},create:{...key,api:1},update:{api:{increment:1}}});
+    const now = new Date();
+    const period = istanbulPeriod(now);
+    const key = { organizationId: organizationId.data, period };
+    const usageWrite = this.db.billingUsage.upsert({
+      where: { organizationId_period: key },
+      create: { ...key, api: 1 },
+      update: { api: { increment: 1 } },
+    });
     if (request.requestId) {
-      await recordMeterEvent(this.db, {
-        idempotencyKey: `compute:${organizationId.data}:${request.requestId}`,
-        organizationId: organizationId.data,
-        userId,
-        category: 'compute',
-        units: 1,
-        unitLabel: 'api_request',
-        rateMinor: null,
-        currency: null,
-        basis: 'measured',
-        source: 'api-guard',
-        sourceDate: new Date().toISOString(),
-        isSharedOverhead: false,
-      }).catch(() => undefined);
+      await Promise.all([
+        usageWrite,
+        this.db.serviceMeterEvent.createMany({
+          data: [{
+            organizationId: organizationId.data,
+            userId,
+            idempotencyKey: `compute:${organizationId.data}:${request.requestId}`,
+            category: 'compute',
+            units: 1,
+            unitLabel: 'api_request',
+            rateMinor: null,
+            costMinor: null,
+            currency: null,
+            basis: 'measured',
+            source: 'api-guard',
+            sourceDate: now,
+            period,
+            isSharedOverhead: false,
+            billReference: null,
+            metadata: {},
+          }],
+          skipDuplicates: true,
+        }).catch(() => undefined),
+      ]);
+    } else {
+      await usageWrite;
     }
     // The session, elevation and usage checks can yield to a membership change.
     if (await this.memberships.role(userId, organizationId.data) !== role) {

@@ -26,12 +26,17 @@ export const turkishAuthorizedTariffSourceSchema = z.object({
   tariffVersion: z.string(),
   validFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   checkedUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  effectiveTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  verifiedAtUtc: z.iso.datetime().nullable().optional(),
+  matrixIngested: z.boolean().optional(),
   taxBasis: turkishTollTaxBasisSchema,
   isBot: z.boolean(),
 });
 export type TurkishAuthorizedTariffSource = z.infer<typeof turkishAuthorizedTariffSourceSchema>;
 
 export const routeEconomicsLegKindSchema = z.enum(['EMPTY', 'LOADED', 'DEADHEAD', 'RETURN_LOADED', 'MULTI_STOP']);
+
+const nonNegativeDecimalString = z.string().trim().regex(/^\d+(?:\.\d+)?$/);
 
 export const routeEconomicsAlternativeInputSchema = z.strictObject({
   alternativeId: z.string().trim().min(1).max(120),
@@ -48,21 +53,25 @@ export const routeEconomicsAlternativeInputSchema = z.strictObject({
   waitMinutes: z.number().finite().nonnegative().default(0),
   restAndBreakMinutes: z.number().finite().nonnegative().default(0),
   detourMinutes: z.number().finite().nonnegative().default(0),
-  fuelCostTry: z.string().nullable(),
-  tollCostTry: z.string().nullable(),
+  fuelCostTry: nonNegativeDecimalString.nullable(),
+  tollCostTry: nonNegativeDecimalString.nullable(),
   tollTariffValidity: turkishTariffValidityStatusSchema.default('UNKNOWN'),
+  tollCrossingTimesIso: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/)).max(50).optional(),
   tollTaxBasis: turkishTollTaxBasisSchema.default('KDV_INCLUSIVE'),
   tollOsmGapCount: z.number().int().nonnegative().default(0),
-  ferryCostTry: z.string().nullable(),
-  driverCostTry: z.string().nullable(),
-  vehicleOperatingCostTry: z.string().nullable(),
-  restIncrementalCostTry: z.string().nullable().default(null),
+  ferryCostTry: nonNegativeDecimalString.nullable(),
+  driverCostTry: nonNegativeDecimalString.nullable(),
+  vehicleOperatingCostTry: nonNegativeDecimalString.nullable(),
+  restIncrementalCostTry: nonNegativeDecimalString.nullable().default(null),
   baseIncludesRestTime: z.boolean().default(false),
+  fuelDetourMinutes: z.number().finite().nonnegative().default(0),
+  fuelDetourCostTry: nonNegativeDecimalString.nullable().default(null),
+  baseIncludesFuelDetour: z.boolean().default(false),
   parkingFeeStatus: z.enum(['KNOWN', 'UNKNOWN_NOT_ASSUMED_ZERO']).default('UNKNOWN_NOT_ASSUMED_ZERO'),
-  revenueTry: z.string().nullable().default(null),
+  revenueTry: nonNegativeDecimalString.nullable().default(null),
   legCount: z.number().int().positive().default(1),
   multiStop: z.boolean().default(false),
-  dataSourceKind: z.enum(['LIVE_PROVIDER', 'FIXTURE_SYNTHETIC', 'UNAVAILABLE']).default('LIVE_PROVIDER'),
+  dataSourceKind: z.enum(['LIVE_PROVIDER', 'FIXTURE_SYNTHETIC', 'UNAVAILABLE']).default('UNAVAILABLE'),
   tariffVersion: z.string().nullable().default(null),
   vatRate: z.string().regex(/^0\.\d{1,4}$/).default('0.20'),
 });
@@ -85,6 +94,7 @@ export const routeEconomicsComparisonRowSchema = z.object({
   waitMinutes: z.number(),
   restAndBreakMinutes: z.number(),
   detourMinutes: z.number(),
+  fuelDetourMinutes: z.number().optional(),
   totalJourneyMinutes: z.number(),
   costs: z.object({
     currency: z.literal('TRY'),
@@ -94,11 +104,15 @@ export const routeEconomicsComparisonRowSchema = z.object({
     tollVatTry: z.string().nullable(),
     tollTaxBasis: turkishTollTaxBasisSchema,
     tollTariffValidity: turkishTariffValidityStatusSchema,
+    checkedTariffDatesIso: z.array(z.string()).optional(),
+    tariffMatrixPending: z.boolean().optional(),
     ferryCostTry: z.string().nullable(),
     driverCostTry: z.string().nullable(),
     vehicleOperatingCostTry: z.string().nullable(),
     restIncrementalCostTry: z.string().nullable(),
+    fuelDetourCostTry: z.string().nullable().optional(),
     duplicateRestTimePrevented: z.boolean(),
+    duplicateFuelDetourPrevented: z.boolean().optional(),
     knownSubtotalTry: z.string().nullable(),
     verifiedTotalCostTry: z.string().nullable(),
     revenueTry: z.string().nullable(),
@@ -133,8 +147,10 @@ export type RouteEconomicsComparisonRow = z.infer<typeof routeEconomicsCompariso
 export const routeEconomicsCompareRequestSchema = z.strictObject({
   rankingMode: routeEconomicsRankingModeSchema.default('BALANCED'),
   baselineAlternativeId: z.string().trim().min(1).max(120).optional(),
+  snapshotId: z.string().uuid().optional(),
   alternatives: z.array(routeEconomicsAlternativeInputSchema).min(1).max(20),
   effectiveDateIso: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  departureAtIso: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/).optional(),
   redactFinancials: z.boolean().default(false),
 });
 export type RouteEconomicsCompareRequest = z.infer<typeof routeEconomicsCompareRequestSchema>;
@@ -146,7 +162,10 @@ export const routeEconomicsCompareResponseSchema = z.object({
   rankingMode: routeEconomicsRankingModeSchema,
   baselineAlternativeId: z.string(),
   effectiveDateIso: z.string(),
+  effectiveDateSource: z.enum(['DEPARTURE_INSTANT', 'EXPLICIT_DATE', 'SERVER_CLOCK_TR']).optional(),
   tariffSourcesVerifiedUntil: z.string(),
+  tariff2027VerifiedEffectiveFrom: z.string().optional(),
+  published2027Status: z.enum(['SOURCES_VERIFIED_MATRIX_PENDING', 'INGESTED', 'UNAVAILABLE']).optional(),
   financialsRedacted: z.boolean(),
   tollFreeMatchesCheapest: z.boolean().nullable(),
   rows: z.array(routeEconomicsComparisonRowSchema),

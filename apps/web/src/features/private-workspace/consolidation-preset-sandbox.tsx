@@ -42,14 +42,14 @@ export function ConsolidationPresetSandbox() {
     <section className="private-panel" aria-label={tr('Konsolidasyon demo senaryoları', 'Consolidation demo scenarios', 'Konsolidierungs-Demoszenarien')}>
       <details>
         <summary style={{ cursor: 'pointer', fontSize: '0.875rem', fontWeight: 600 }}>
-          {tr('Konsolidasyon demo senaryoları (C1–C6 · @freightos/matching)', 'Consolidation demo scenarios (C1–C6 · @freightos/matching)', 'Konsolidierungs-Demoszenarien (C1–C6 · @freightos/matching)')}
+          {tr('Konsolidasyon demo senaryoları (C1–C6 · ZARVEKT)', 'Consolidation demo scenarios (C1–C6 · ZARVEKT)', 'Konsolidierungs-Demoszenarien (C1–C6 · ZARVEKT)')}
         </summary>
         <div style={{ marginTop: 12 }}>
           <p className="finance-meta" style={{ marginBottom: 10 }}>
             {tr(
-              'Sentetik demo verilerle gerçek occupancy() motorunu çalıştırır. Araç kapasitesini değiştirerek anlık kabul/red etkisini görün.',
-              'Runs the real occupancy() engine with synthetic demo inputs. Adjust vehicle capacity to see live feasibility changes.',
-              'Führt die echte occupancy()-Engine mit synthetischen Demodaten aus.'
+              'Sentetik demo verilerle gerçek doluluk ve kapasite kontrol motorunu çalıştırır. Araç kapasitesini değiştirerek anlık kabul/red etkisini görün.',
+              'Runs the real capacity and occupancy engine with synthetic demo inputs. Adjust vehicle capacity to see live feasibility changes.',
+              'Führt die echte Kapazitäts- und Auslastungs-Engine mit synthetischen Demodaten aus.'
             )}
           </p>
           <div className="private-actions" style={{ marginBottom: 10 }}>

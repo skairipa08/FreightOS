@@ -199,16 +199,34 @@ export async function GET(req: NextRequest): Promise<Response> {
   }
 
   const isProbe = req.nextUrl.searchParams.get('probe') === '1';
-  const gw = await findHealthyLoopbackGateway();
-  if (!gw) {
+  const [gw, engRes] = await Promise.all([
+    findHealthyLoopbackGateway(),
+    getVerifiedDemoRoutingEngine(),
+  ]);
+  const valhallaReady = Boolean(gw);
+  const engineReady = Boolean(gw) && engRes.ok;
+  const coverageReady = engineReady;
+  if (!gw || !engRes.ok) {
+    const errorCode = !gw
+      ? 'VALHALLA_GATEWAY_UNAVAILABLE'
+      : !engRes.ok
+        ? engRes.code
+        : 'VALHALLA_GATEWAY_UNAVAILABLE';
+    const errorMessage = !gw
+      ? 'Self-hosted loopback Valhalla gateway is not reachable. Straight-line fallback is disabled.'
+      : !engRes.ok
+        ? engRes.message
+        : 'Self-hosted loopback Valhalla gateway is not reachable. Straight-line fallback is disabled.';
     return Response.json(
       {
         status: 'unavailable',
-        valhallaReady: false,
+        valhallaReady,
+        engineReady,
+        coverageReady,
         demoIsolated: true,
         tenantDataIncluded: false,
-        error: 'VALHALLA_GATEWAY_UNAVAILABLE',
-        message: 'Self-hosted loopback Valhalla gateway is not reachable. Straight-line fallback is disabled.',
+        error: errorCode,
+        message: errorMessage,
         places: DEMO_CORRIDOR_PLACES,
       },
       { status: isProbe ? 200 : 503, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
@@ -218,6 +236,8 @@ export async function GET(req: NextRequest): Promise<Response> {
     {
       status: 'ok',
       valhallaReady: true,
+      engineReady: true,
+      coverageReady: true,
       demoIsolated: true,
       tenantDataIncluded: false,
       gateway: {

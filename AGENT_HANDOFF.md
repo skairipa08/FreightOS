@@ -2,6 +2,10 @@
 
 ## Güncel çalışma durumu
 
+2027-01-01T11:15:00+03:00 · Antigravity · ZARVEKT-DEEP-HARDENING-01 · `REVIEW_REQUIRED` · `D:/FreightOS-Worktrees/zarvekt-deep-hardening-01` · `feat/zarvekt-deep-hardening-01` (initial baseline `8415ee9`, rebased onto `5b94978` PR #104; code commits `594c8ad`, `58599bd`, `4ef983c`, `71699e8`, `2764245`). `QUOTA_MONITORING_UNSUPPORTED`. Completed WP1–WP8; closed 22 verified findings (`H-01..H-22`: 1 P0, 15 P1, 5 P2, 1 P3). Final validation: `build` 7/7, `typecheck` 12/12, `lint` PASS (`0` errors, `0` map violations), `check:i18n` PASS, `test` 3/3 + 317/317, `test:migration` PASS, `test:integration` PASS (32 suites), `test:e2e:backend` 17/17, `test-gates.py` 11/11, `semgrep` 0 findings; `test:e2e` 76 passed / 3 skipped / 1 env-only (`map-demo.spec.ts:79` expected `503` without `CUSTOM_ROUTING_BASE_URL`). Temp Docker DB containers removed. Report: `docs/audits/ZARVEKT_DEEP_HARDENING_01_REPORT.md`. Next: independent PR review & CI check (do not auto-merge). Production NO-GO, `LIVE_DATA_PRODUCTION_GATE=false`, `PILOT_OPERATIONAL_DOCUMENTS_ENABLED=false`, `TR-ONLY-01`, `ZARVEKT`.
+
+## Previous sprint
+
 2026-12-31T15:20:00+03:00 · Antigravity · ZARVEKT-INFRA-CONSOLIDATION-01 · D:/FreightOS-Worktrees/zarvekt-infra-consolidation · feat/zarvekt-infra-consolidation (from 7add5ed). Audited PR #99 (5fe9ddd → 7add5ed) + local fe469b9 + main f51337b (FUEL-INTELLIGENCE-01 preserved). Enforced unique required FOS_INGRESS_PREFIX (/24: demo 172.30.251, staging 172.30.252, production 172.30.253, recovery-drill 172.30.250). Hardened compose.production.yaml + start-service.sh to fail closed NO-GO even without compose.no-go.yaml. Fixed tests/e2e/trust.spec.ts (/api/public-status 503). Production NO-GO, LIVE_DATA_PRODUCTION_GATE=false, TR-ONLY-01, ZARVEKT.
 
 ## Previous sprint
@@ -1504,3 +1508,74 @@ Local migrations 59–61 applied to the isolated test and pilot databases. Targe
 - `check-i18n.mjs` & `check-real-map-policy.mjs`: PASS (`0` ihlal).
 - `semgrep`: Yeni 7 dosyada `0` bulgu.
 - Unit test: `290/290` (`route-economics.unit.test.js` + `smart-rest.unit.test.js` güncel hedefli yeniden koşuda doğrulandı).
+
+### Görev kaydı
+
+- Tarih ve saat: 2026-12-31T23:33:00+03:00
+- Ajan: Antigravity
+- Model: Gemini Helium (High)
+- Sprint: ROUTE-ECONOMICS-FIX-02
+- Görev: 2027 KGM/YİD resmî tarife kaynak doğrulaması, tarihsel 2026 hash korunumu, varsayılan `LIVE_PROVIDER` kaldırma, sunucu tarafı geçerlilik/provenance sertleştirmesi, `Europe/Istanbul` gece yarısı/yıl geçişi doğrulaması ve regresyon testleri
+- Başlangıç commit'i: `c7cde0e` (`origin/main`)
+- Git dalı: `feat/route-economics-fix-02`
+- Çalışma ağacı: `D:\FreightOS-Worktrees\route-economics-fix-02`
+- Görev durumu: `REVIEW_REQUIRED` (NO-GO: `LIVE_DATA_PRODUCTION_GATE=false`)
+
+#### Yapılan çalışmalar
+- `2026-12-31T20:03:06Z` tarihinde `kgm.gov.tr/Sayfalar/KGM/SiteTr/Otoyollar/UcretlerYeni.aspx` üzerindeki 20 resmî PDF indirildi ve hepsinin `01/01/2027 Saat 00:00'dan itibaren geçerlidir` / `KDV dahil` olarak **yerinde** (`2026Gecis_Ucret/`, `2027Gecis_Ucret/` `HTTP 404`) güncellendiği doğrulandı.
+- `packages/routing/src/tr-toll-tariffs.ts`: 20 tarihsel 2026 SHA-256 korundu (`matrixIngested: true`, `effectiveTo: '2026-12-31'`); 20 yeni 2027 kaynağı (`KGM_2027_01`, `BOT_2027_01`, `checkedUntil: '2027-01-01'`, `effectiveTo: null`, `matrixIngested: false`) ve 4 köprü tarifesi (`TURKISH_BRIDGE_TARIFFS_2027_VERIFIED`) eklendi.
+- `packages/contracts/src/route-economics.ts`: `dataSourceKind` varsayılanı `'UNAVAILABLE'`; `departureAtIso`, `snapshotId`, `tollCrossingTimesIso`, `fuelDetourMinutes`, `fuelDetourCostTry`, `baseIncludesFuelDetour` eklendi.
+- `packages/routing/src/route-economics.ts`: `trustedProvenanceByAltId` zorunluluğu, `rejectConflictingTariffClaims` (`RouteEconomicsValidationError`), `Europe/Istanbul` saat diliminde geçiş zamanı doğrulaması, `matrixIngested: false` fail-closed engeli ve çift sayım engelli yakıt/mola sapması entegrasyonu.
+- `apps/api/src/routing.ts` ve `apps/web/src/app/api/route-economics/route.ts`: sunucu tarafı geçerlilik/provenance zorlaması, tenant-kapsamlı `snapshotId` doğrulaması, `400 CONFLICTING_TARIFF_VALIDITY_CLAIM` ve `sources2027` yayını.
+- `apps/web/src/features/private-workspace/route-economics-panel.tsx` ve `routing-workspace.tsx`: `departureDate` → `+03:00` → UTC ISO düzeltmesi, `parentDataSourceKind`/`provenanceVerified` aktarımı, gerçek `tollCrossingTimesIso` aktarımı ve 2027 fail-closed uyarısı.
+- `packages/routing/src/tr-national-intelligence.ts`: sabit `KGM_2026_PDF:` öneki `${row.tariffVersion}_PDF:` olarak güncellendi.
+
+#### Doğrulama
+- Hedefli birim testleri (`route-economics`, `smart-rest`, `fuel-intelligence`, `ld-fix-01`, `ld-fix-02`): `39/39 PASS`.
+- `pnpm typecheck`: `12/12 PASS`.
+- `pnpm lint`: `0` hata (`3` mevcut uyarı), `[REAL_MAP_STANDARD] OK`.
+- `pnpm build`: `7/7 PASS`.
+- `pnpm test`: `303/303 PASS`.
+- `tests/e2e/routing.spec.ts`: `1 passed`, `1 skipped` (self-hosted canlı Valhalla testi).
+- Çalıştırılmayanlar: DB entegrasyon/migration paketleri (şema değişikliği yok), canlı Valhalla E2E ve büyük benchmark'lar (`DEFERRED_LOCAL_BENCHMARK`).
+
+#### Açık engeller
+- 20 resmî 2027 PDF'den tam gişe matrisinin (12k+ satır) yeniden içe aktarılması (`matrixIngested: false` → fail-closed `PARTIAL`).
+- Canlı sağlayıcı anahtarları (`HERE_API_KEY`, `PTV_API_KEY`, `CUSTOM_ROUTING_BASE_URL`), canlı yakıt fiyatı beslemesi ve üretim `NO-GO` kapıları (`LIVE_DATA_PRODUCTION_GATE=false`).
+
+### Görev kaydı
+
+- Tarih ve saat: 2027-01-01T13:26:00+03:00
+- Ajan: Antigravity (Teamwork Orchestrator)
+- Model: Gemini
+- Sprint: `ZARVEKT-INTELLIGENCE-SCALE-01` · Wave 0 (PR #105 + PR #103 Entegrasyonu ve F1–F9 Denetim Kapanışı)
+- Görev: PR #105 (`622174e`) + PR #103 (`dba557c`) birleştirme, `origin/main` (`e8ac509`, PR #106) mutabakatı ve F1–F9 dış denetim bulgularının adverseryal testlerle kapatılması
+- Başlangıç commit'i: `5b94978` (`origin/main` → `e8ac509` merge edildi, M0 `5f039a4`)
+- Git dalı: `feat/zarvekt-intel-wave0`
+- Çalışma ağacı: `D:\FreightOS-Worktrees\zarvekt-intel-wave0`
+- Görev durumu: `REVIEW_REQUIRED` (`LIVE_DATA_PRODUCTION_GATE=false`, `PILOT_OPERATIONAL_DOCUMENTS_ENABLED=false`, üretim **NO-GO**)
+
+#### Yapılan çalışmalar
+- **F1 (P0) & F6 (P1) & F9 (`route-economics`):** `deriveRouteEconomicsInputFromAlternative` `@freightos/routing` altında tekilleştirildi; `RoutingService.compareEconomics` `input.snapshotId` üzerinden tüm maliyet/mesafe/süre/vergi/kanıt/tarife alanlarını yetkili `RouteSnapshot` ile doğrulayıp kurcalamada `400 SNAPSHOT_INPUT_MISMATCH` döndürür ve client override'larda `FULL` / `netProfitTry` engeller (`H-06` `UNKNOWN` vergi bazı koruması korundu). Doğrudan TS çağrıları için `safeNonNeg` eklendi.
+- **F2 (P1) & F9 (`trips.ts`, `vehicles.ts`, `authorization.ts`):** `Trips.overview` ve `Vehicles.list` ham SQL sorgularına `OrganizationMembership` (`userId`) `EXISTS` koşulu + `RepeatableRead` içi `if (!company) throw new NotFoundException()` atomik `404` koruması eklendi; eşzamanlı üyelik iptali ve `OrganizationGuard` `istanbulPeriod` / `idempotencyKey` denkliği `hardening-security.integration.test.ts` içinde test edildi.
+- **F3 (P1) (`driver-hours.ts`):** Takvim haftası (`EU_561_2006`/`AETR` için `UTC`, `TR_KTY_M98` için `Europe/Istanbul` Pazartesi `00:00`) ile haftalık dinlenme çevrimi ayrıştırıldı; hafta ortası erken `fortnightlyDrive` sıfırlaması ve erken `break;` kaldırıldı; `TR_KTY_M98` rolling-24h soğuma dalı (`targetHeadroom` + `drivingIntervals` budama) ve `Branch 2` `waitMin` tabanlı sıfırlama düzeltildi.
+- **F4 (P1) (`finance-ledger.ts`):** `FLEET_LIST_CAP = 100` kaldırıldı; `totals`/`completeTrips` tüm mutabakatlı seferlerden hesaplanırken `fleetPage`/`fleetLimit` sayfalama (`fleetPagination`) ve `FinanceOverviewPanel`/`FinanceVariance` sayfalama desteği eklendi (`/finance/overview` sayfa-1 URL uyumu korundu).
+- **F5 (P1) & F9 (`matching/economics.ts`, `location.ts`, `matching.ts`):** `existingEstimate` yalnızca pozitif `currency` eşleşmesi ve uyumlu `fxSnapshot` (ilgisiz 3. taraf FX çiftlerinin aynı para birimli önbelleği kırmaması dahil) ile yeniden kullanılır; `parseNonNegativeFiniteDecimal`/`parseNonNegativeFiniteNumber` negatif/`null`/`""`/`"   "`/`NaN`/`Infinity` dönüş ve konum mesafelerini `DecimalError` olmadan reddeder; `enrichFinanceWithLiveData` yakıt değişikliğinde önbelleği geçersiz kılar.
+- **F7 (P2) (`map-demo`, atlanan testler):** `GET /api/map-routing/demo?probe=1` motor/kapsama durumunu bildirir, `DuzceSakaryaDemo.tsx` `tilesReady && engineReady && valhallaReady` yokken sahte `POST` tetiklemez (`POST` `503` davranışı ve `consoleErrors` kontrolü sıkı korundu); tüm `.skip`/`skipUnless` kayıtları `docs/audits/WAVE0_SKIPPED_TESTS_CLASSIFICATION.md` ile sınıflandırıldı.
+- **F8 (P2) (`trips.ts`, `trust-verification.ts`, `istanbul-time.ts`):** `istanbulDateAddDays` ve `expiringSoonCutoffIstanbul` ile 30 günlük belge vade kesmesi `Europe/Istanbul` (`21:00Z` sınırı) takvimine hizalandı.
+
+#### Test sonuçları (Wave 0 Gate 1 — 13/13 GEÇTİ, Gate 2 — PASS)
+- `corepack pnpm lint`: **PASS** (`2/2`, `0` hata, `[REAL_MAP_STANDARD] OK — 0 violations`)
+- `corepack pnpm check:real-map`: **PASS** (`0 violations`)
+- `corepack pnpm check:i18n`: **PASS**
+- `corepack pnpm build`: **PASS** (`7/7`, `apps/web` `42/42` sayfa)
+- `corepack pnpm typecheck`: **PASS** (`12/12`)
+- `corepack pnpm test`: **PASS** (`preview/worker.test.cjs` `3/3`, `api` `329/329`)
+- `node --test apps/web/src/lib/format-tr.unit.test.mjs`: **PASS** (`1/1`)
+- `python -m unittest infrastructure/valhalla/test_gateway_audit.py infrastructure/valhalla/test_re03_truck_routing.py`: **PASS** (`16/16`)
+- `python scripts/security/test-gates.py`: **PASS** (`11/11`)
+- `corepack pnpm test:integration`: **PASS** (`33/33` dosya, `118 passed, 0 failed, 1 skipped` — Valhalla konteyner yokluğu `sprint-fix-04-closure:550`)
+- `corepack pnpm test:migration`: **PASS** (`61` migration + yükseltme zinciri)
+- `corepack pnpm test:e2e`: **PASS** (`77 passed, 3 skipped, 0 failed` — 3 altyapı atlaması `WAVE0_SKIPPED_TESTS_CLASSIFICATION.md` içinde)
+- `corepack pnpm test:e2e:backend`: **PASS** (`17 passed, 0 failed, 0 skipped`)
+- Gate 2 (Shard A, Shard B, Challenger ve son diff incelemeleri): **PASS** (`main` dalına inceleme/CI sonrası birleştirme için `REVIEW_REQUIRED` taslak PR açıldı).

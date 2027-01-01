@@ -62,6 +62,10 @@ switch (process.argv[2]) {
       'dist/test/finance-intelligence.integration.test.js',
       'dist/test/re02-tariffs.integration.test.js',
       'dist/test/re-intelligence.integration.test.js',
+      'dist/test/hardening-operational-simulation.integration.test.js',
+      'dist/test/hardening-resilience.integration.test.js',
+      'dist/test/hardening-security.integration.test.js',
+      'dist/test/wave0-finance-pagination.integration.test.js',
     ]) {
       run(api, ['--test', file], env);
     }

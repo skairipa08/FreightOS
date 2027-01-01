@@ -34,6 +34,14 @@ export function evaluateReturnLoadCandidate(params: {
   const targetCity = options.returnTargetCity ?? options.baselineTrip?.originCity ?? null;
   const targetCountry = options.returnTargetCountry ?? options.baselineTrip?.originCountry ?? null;
 
+  const validApproachKm =
+    baseCandidate.location.distanceKind !== 'UNAVAILABLE'
+    && baseCandidate.location.emptyKm !== null
+    && Number.isFinite(baseCandidate.location.emptyKm)
+    && baseCandidate.location.emptyKm >= 0
+      ? baseCandidate.location.emptyKm
+      : null;
+
   let corridorAlignment: ReturnLoadCandidate['returnMatch']['corridorAlignment'] = 'OPEN_DIRECTION';
   if (
     targetCity && targetCountry
@@ -43,13 +51,13 @@ export function evaluateReturnLoadCandidate(params: {
     corridorAlignment = 'EXACT_TARGET_CITY';
   } else if (targetCountry && listing.terms.destinationCountry.toUpperCase() === targetCountry.toUpperCase()) {
     corridorAlignment = 'TARGET_COUNTRY';
-  } else if (baseCandidate.location.emptyKm !== null && baseCandidate.location.emptyKm <= (options.maxDetourKm ?? 250)) {
+  } else if (validApproachKm !== null && validApproachKm <= (options.maxDetourKm ?? 250)) {
     corridorAlignment = 'ROAD_CORRIDOR';
   }
 
   // Binding Rule: Never fall back to Haversine straight-line distance for return detour.
-  const detourKmRoad = baseCandidate.location.distanceKind !== 'UNAVAILABLE' ? baseCandidate.location.emptyKm : null;
-  const distanceKind = baseCandidate.location.distanceKind;
+  const detourKmRoad = validApproachKm;
+  const distanceKind = validApproachKm !== null ? baseCandidate.location.distanceKind : 'UNAVAILABLE';
 
   const returnEconomics = evaluateReturnLoadEconomics({
     listing,
@@ -99,7 +107,7 @@ export function rankReturnLoadCandidates(candidates: readonly ReturnLoadCandidat
       && a.returnEconomics.incrementalProfit !== null && b.returnEconomics.incrementalProfit !== null
     ) {
       const diff = Number(b.returnEconomics.incrementalProfit) - Number(a.returnEconomics.incrementalProfit);
-      if (diff !== 0) return diff > 0 ? 1 : -1;
+      if (Number.isFinite(diff) && diff !== 0) return diff > 0 ? 1 : -1;
     }
     return baseDiff;
   });

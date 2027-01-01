@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { OrganizationAccess, AuthorizationModule } from './authorization';
 import { isolatedLegalTest } from './billing-policy';
 import { SchemaPipe, type ApiRequest } from './http';
+import { istanbulDateAddDays } from './istanbul-time';
 import { OperationsStore, OperationsStoreModule } from './operations-store';
 import { requireDualApproval, requireTrustAdmin } from './trust-security';
 
@@ -83,7 +84,7 @@ class VerificationController {
       });
       const bySubject = new Map(rows.map(row => [row.subjectId, row]));
       const documents = await tx.document.findMany({
-        where: { organizationId, validUntil: { lte: new Date(Date.now() + 30 * 86400000) },
+        where: { organizationId, validUntil: { lte: new Date(`${istanbulDateAddDays(new Date(), 30)}T00:00:00.000Z`) },
           status: { notIn: ['CANCELLED', 'ANONYMIZED'] } },
         select: { id: true, category: true, validUntil: true },
         orderBy: { validUntil: 'asc' },

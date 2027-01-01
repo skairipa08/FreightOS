@@ -1170,80 +1170,87 @@ describe('Finance Intelligence Center · PostgreSQL Integration Suite', () => {
     assert.equal(rate.forexSelling?.toFixed(6), '1.190000');
 
     const fxOwner = makeReq(orgAId, ownerAId, 'OWNER');
-    const auto = await receivables.createReceivable(fxOwner, {
-      invoiceRef: 'AUTO-' + randomUUID(), customerName: 'Synthetic FX',
-      amount: '100.00', currency: 'EUR', issuedOn: day, dueOn: day,
-    });
-    const autoInput = { idempotencyKey: randomUUID(), amount: '10', currency: 'GBP',
-      paidOn: day, method: 'BANK_TRANSFER' as const };
-    const first = await receivables.recordPayment(fxOwner, auto.id, autoInput);
-    assert.ok(first.payments[0].fxRate);
-    const retry = await receivables.recordPayment(fxOwner, auto.id, autoInput);
-    assert.deepEqual(retry.payments, first.payments);
-    await assert.rejects(() => receivables.recordPayment(fxOwner, auto.id,
-      { ...autoInput, fxRate: '1.18', fxSource: 'Manual', fxRateDate: day }), { status: 409 });
+    try {
+      const auto = await receivables.createReceivable(fxOwner, {
+        invoiceRef: 'AUTO-' + randomUUID(), customerName: 'Synthetic FX',
+        amount: '100.00', currency: 'EUR', issuedOn: day, dueOn: day,
+      });
+      const autoInput = { idempotencyKey: randomUUID(), amount: '10', currency: 'GBP',
+        paidOn: day, method: 'BANK_TRANSFER' as const };
+      const first = await receivables.recordPayment(fxOwner, auto.id, autoInput);
+      assert.ok(first.payments[0].fxRate);
+      const retry = await receivables.recordPayment(fxOwner, auto.id, autoInput);
+      assert.deepEqual(retry.payments, first.payments);
+      await assert.rejects(() => receivables.recordPayment(fxOwner, auto.id,
+        { ...autoInput, fxRate: '1.18', fxSource: 'Manual', fxRateDate: day }), { status: 409 });
 
-    const dHist = randomUUID();
-    const dRec = randomUUID();
-    const iHist = randomUUID();
-    const iShared = randomUUID();
-    await prisma.document.createMany({
-      data: [
-        { id: dHist, organizationId: ccOrgId, category: 'INVOICE', title: 'Hist GBP', status: 'ACTIVE', createdById: ccUserId },
-        { id: dRec, organizationId: ccOrgId, category: 'INVOICE', title: 'Shared Ref B', status: 'ACTIVE', createdById: ccUserId },
-      ],
-    });
-    await prisma.documentInvoice.createMany({
-      data: [
-        {
-          id: iHist, organizationId: ccOrgId, documentId: dHist, status: 'ACTIVE', direction: 'PAYABLE', paymentStatus: 'PARTIALLY_PAID',
-          issuerName: 'UK Vendor', issuerNormalized: 'UKVENDOR', invoiceNumber: 'UK-HIST-1', invoiceNumberNormalized: 'UKHIST1',
-          invoiceDate: new Date('2026-08-01'), currency: 'GBP', taxBasis: 'NET', netAmount: '500.00', taxAmount: '0.00', grossAmount: '500.00', paidAmount: '200.00',
-          contentHash: '3'.repeat(64), createdById: ccUserId,
+      const dHist = randomUUID();
+      const dRec = randomUUID();
+      const iHist = randomUUID();
+      const iShared = randomUUID();
+      await prisma.document.createMany({
+        data: [
+          { id: dHist, organizationId: ccOrgId, category: 'INVOICE', title: 'Hist GBP', status: 'ACTIVE', createdById: ccUserId },
+          { id: dRec, organizationId: ccOrgId, category: 'INVOICE', title: 'Shared Ref B', status: 'ACTIVE', createdById: ccUserId },
+        ],
+      });
+      await prisma.documentInvoice.createMany({
+        data: [
+          {
+            id: iHist, organizationId: ccOrgId, documentId: dHist, status: 'ACTIVE', direction: 'PAYABLE', paymentStatus: 'PARTIALLY_PAID',
+            issuerName: 'UK Vendor', issuerNormalized: 'UKVENDOR', invoiceNumber: 'UK-HIST-1', invoiceNumberNormalized: 'UKHIST1',
+            invoiceDate: new Date('2026-08-01'), currency: 'GBP', taxBasis: 'NET', netAmount: '500.00', taxAmount: '0.00', grossAmount: '500.00', paidAmount: '200.00',
+            contentHash: '3'.repeat(64), createdById: ccUserId,
+          },
+          {
+            id: iShared, organizationId: ccOrgId, documentId: dRec, status: 'ACTIVE', direction: 'RECEIVABLE', paymentStatus: 'UNPAID',
+            issuerName: 'Beta Logistics', issuerNormalized: 'BETALOGISTICS', invoiceNumber: 'SHARED-001', invoiceNumberNormalized: 'SHARED001',
+            invoiceDate: new Date('2026-08-10'), dueDate: new Date('2026-08-20'), currency: 'EUR', taxBasis: 'NET', netAmount: '600.00', taxAmount: '0.00', grossAmount: '600.00', paidAmount: '0.00',
+            contentHash: '4'.repeat(64), createdById: ccUserId,
+          },
+        ],
+      });
+      // Receivable for Alpha GmbH sharing the SAME invoiceRef 'SHARED-001' MUST NOT suppress Beta Logistics' DocumentInvoice!
+      await receivables.createReceivable(req, {
+        invoiceRef: 'SHARED-001', customerName: 'Alpha GmbH', amount: '400.00', currency: 'EUR',
+        issuedOn: '2026-08-10', dueOn: '2026-08-25',
+      });
+
+      const cf = await fleet.cashFlow(req, { from: '2026-08-01', to: '2026-08-31', currency: 'EUR', taxBasis: 'NET' });
+      assert.equal(cf.undatedHistoricalCashPaid, '0.00'); // NOT converted with today's 1.19 rate!
+      assert.ok((cf.undatedHistoricalByCurrency ?? []).some(x => x.currency === 'GBP' && x.amount === '200.00'));
+      assert.ok((cf.unresolvedHistoricalCount ?? 0) >= 1);
+      assert.ok(cf.warnings.includes('UNDATED_HISTORICAL_FX_UNAVAILABLE'));
+      assert.equal(cf.warnings.includes('DUPLICATE_RECEIVABLE_DOC_INVOICE_SKIPPED'), false);
+
+      // Concurrent payment overpayment prevention (2 × 700.00 on a 1000.00 invoice -> exactly 1 succeeds!)
+      const dConc = randomUUID();
+      const iConc = randomUUID();
+      await prisma.document.create({ data: { id: dConc, organizationId: ccOrgId, category: 'INVOICE', title: 'Concurrent Inv', status: 'ACTIVE', createdById: ccUserId } });
+      await prisma.documentInvoice.create({
+        data: {
+          id: iConc, organizationId: ccOrgId, documentId: dConc, status: 'ACTIVE', direction: 'PAYABLE',
+          issuerName: 'Conc Vendor', issuerNormalized: 'CONCVENDOR', invoiceNumber: 'CONC-1', invoiceNumberNormalized: 'CONC1',
+          invoiceDate: new Date('2026-12-01'), currency: 'EUR', taxBasis: 'NET', netAmount: '1000.00', taxAmount: '0.00', grossAmount: '1000.00', paidAmount: '0.00',
+          contentHash: '5'.repeat(64), createdById: ccUserId,
         },
-        {
-          id: iShared, organizationId: ccOrgId, documentId: dRec, status: 'ACTIVE', direction: 'RECEIVABLE', paymentStatus: 'UNPAID',
-          issuerName: 'Beta Logistics', issuerNormalized: 'BETALOGISTICS', invoiceNumber: 'SHARED-001', invoiceNumberNormalized: 'SHARED001',
-          invoiceDate: new Date('2026-08-10'), dueDate: new Date('2026-08-20'), currency: 'EUR', taxBasis: 'NET', netAmount: '600.00', taxAmount: '0.00', grossAmount: '600.00', paidAmount: '0.00',
-          contentHash: '4'.repeat(64), createdById: ccUserId,
-        },
-      ],
-    });
-    // Receivable for Alpha GmbH sharing the SAME invoiceRef 'SHARED-001' MUST NOT suppress Beta Logistics' DocumentInvoice!
-    await receivables.createReceivable(req, {
-      invoiceRef: 'SHARED-001', customerName: 'Alpha GmbH', amount: '400.00', currency: 'EUR',
-      issuedOn: '2026-08-10', dueOn: '2026-08-25',
-    });
-
-    const cf = await fleet.cashFlow(req, { from: '2026-08-01', to: '2026-08-31', currency: 'EUR', taxBasis: 'NET' });
-    assert.equal(cf.undatedHistoricalCashPaid, '0.00'); // NOT converted with today's 1.19 rate!
-    assert.ok((cf.undatedHistoricalByCurrency ?? []).some(x => x.currency === 'GBP' && x.amount === '200.00'));
-    assert.ok((cf.unresolvedHistoricalCount ?? 0) >= 1);
-    assert.ok(cf.warnings.includes('UNDATED_HISTORICAL_FX_UNAVAILABLE'));
-    assert.equal(cf.warnings.includes('DUPLICATE_RECEIVABLE_DOC_INVOICE_SKIPPED'), false);
-
-    // Concurrent payment overpayment prevention (2 × 700.00 on a 1000.00 invoice -> exactly 1 succeeds!)
-    const dConc = randomUUID();
-    const iConc = randomUUID();
-    await prisma.document.create({ data: { id: dConc, organizationId: ccOrgId, category: 'INVOICE', title: 'Concurrent Inv', status: 'ACTIVE', createdById: ccUserId } });
-    await prisma.documentInvoice.create({
-      data: {
-        id: iConc, organizationId: ccOrgId, documentId: dConc, status: 'ACTIVE', direction: 'PAYABLE',
-        issuerName: 'Conc Vendor', issuerNormalized: 'CONCVENDOR', invoiceNumber: 'CONC-1', invoiceNumberNormalized: 'CONC1',
-        invoiceDate: new Date('2026-12-01'), currency: 'EUR', taxBasis: 'NET', netAmount: '1000.00', taxAmount: '0.00', grossAmount: '1000.00', paidAmount: '0.00',
-        contentHash: '5'.repeat(64), createdById: ccUserId,
-      },
-    });
-    const results = await Promise.allSettled([
-      docReconcile.recordPayment(req, iConc, { requestKey: randomUUID(), paymentAmount: '700.00', paidOn: '2026-12-10' }),
-      docReconcile.recordPayment(req, iConc, { requestKey: randomUUID(), paymentAmount: '700.00', paidOn: '2026-12-11' }),
-    ]);
-    const okCount = results.filter(r => r.status === 'fulfilled').length;
-    const errCount = results.filter(r => r.status === 'rejected').length;
-    assert.equal(okCount, 1);
-    assert.equal(errCount, 1);
-    const finalInv = await prisma.documentInvoice.findUniqueOrThrow({ where: { id: iConc } });
-    assert.equal(finalInv.paidAmount.toFixed(2), '700.00');
+      });
+      const results = await Promise.allSettled([
+        docReconcile.recordPayment(req, iConc, { requestKey: randomUUID(), paymentAmount: '700.00', paidOn: '2026-12-10' }),
+        docReconcile.recordPayment(req, iConc, { requestKey: randomUUID(), paymentAmount: '700.00', paidOn: '2026-12-11' }),
+      ]);
+      const okCount = results.filter(r => r.status === 'fulfilled').length;
+      const errCount = results.filter(r => r.status === 'rejected').length;
+      assert.equal(okCount, 1);
+      assert.equal(errCount, 1);
+      const finalInv = await prisma.documentInvoice.findUniqueOrThrow({ where: { id: iConc } });
+      assert.equal(finalInv.paidAmount.toFixed(2), '700.00');
+    } finally {
+      if (rate.syncRun.licenseTag === 'TEST_ONLY') {
+        await prisma.fxRateRecord.deleteMany({ where: { id: rate.id } });
+        await prisma.liveDataSyncRun.deleteMany({ where: { id: rate.syncRunId } });
+      }
+    }
   });
 
   it('Prompt 3/3 invariants: Shipper canonical breakdown reconciliation, immutability, independent receivable aging, missing due dates & 1000-record pagination', async () => {

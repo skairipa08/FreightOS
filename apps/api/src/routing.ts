@@ -95,11 +95,17 @@ import {
   planSmartRestStops,
   queryTrRestFacilities,
   compareRouteEconomics,
+  deriveRouteEconomicsInputFromAlternative,
   evaluateTurkishTariffValidity,
+  resolveTurkishTariffDateIstanbul,
+  RouteEconomicsValidationError,
   planFuelStops,
   queryTrFuelStations,
   reconcileFuelExpenses,
   TURKISH_AUTHORIZED_TARIFF_SOURCES_2026,
+  TURKISH_AUTHORIZED_TARIFF_SOURCES_2027,
+  TURKISH_TARIFF_2027_CHECKED_UNTIL,
+  TURKISH_TARIFF_2027_VERIFIED_EFFECTIVE_FROM,
   TURKISH_TARIFF_VERIFIED_UNTIL,
   TURKISH_TOLL_DEFAULT_VAT_RATE,
   PtvRoutingAdapter,
@@ -141,7 +147,42 @@ import { OperationsStore, OperationsStoreModule } from './operations-store';
 import { LiveDataModule } from './live-data/controller';
 import { LiveDataService } from './live-data/service';
 import { TenantRouteCache } from './routing-cache';
+import { istanbulPeriod } from './istanbul-time';
 import { resolveConfiguredUnitCost } from './unit-economics';
+
+function parseCanonicalDecimal(v: string | null | undefined) {
+  if (v === null || v === undefined || v.trim() === '') return null;
+  try {
+    const d = decimal(v.trim());
+    return d.isFinite() && !d.isNegative() ? d : null;
+  } catch {
+    return null;
+  }
+}
+
+function decimalsCanonicallyEqual(a: string | null | undefined, b: string | null | undefined): boolean {
+  const da = parseCanonicalDecimal(a);
+  const db = parseCanonicalDecimal(b);
+  if (da === null && db === null) return (a ?? null) === (b ?? null);
+  if (da === null || db === null) return false;
+  return da.eq(db);
+}
+
+function numbersClose(a: number, b: number): boolean {
+  return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 1e-6;
+}
+
+function crossingTimesEqual(
+  clientTimes: readonly string[] | undefined,
+  serverTimes: readonly string[] | undefined,
+): boolean {
+  if (clientTimes === undefined) return true;
+  const serverList = serverTimes ?? [];
+  if (clientTimes.length !== serverList.length) return false;
+  const clientMs = clientTimes.map(t => Date.parse(t)).sort((x, y) => x - y);
+  const serverMs = serverList.map(t => Date.parse(t)).sort((x, y) => x - y);
+  return clientMs.every((t, idx) => Number.isFinite(t) && t === serverMs[idx]);
+}
 
 const snapshotListSchema = z.object({
   page: z.number().int(),
@@ -279,7 +320,7 @@ export class RoutingService {
           "requestCount" = "RoutingProviderUsage"."requestCount" + ${units},
           "updatedAt" = NOW()
       `;
-      const period = dayUtc.slice(0, 7);
+      const period = istanbulPeriod(new Date());
       const idempotencyKey = `routing:${organizationId}:${dayUtc}:${providerId}:${used + units}`;
       const routingCost = resolveConfiguredUnitCost(this.config.providerUnitCosts, 'routing');
       const routingCostMinor = routingCost.rateMinor !== null ? BigInt(Math.round(units * routingCost.rateMinor)) : null;
@@ -1279,7 +1320,7 @@ export class RoutingService {
         },
       });
       if (selectedAlt?.trafficSummary && selectedAlt.trafficSummary.coverageStatus !== 'UNAVAILABLE') {
-        const trafficPeriod = nowIso.slice(0, 7);
+        const trafficPeriod = istanbulPeriod(now);
         const trafficKey = `traffic:${organizationId}:${snapshotId}`;
         const trafficCost = resolveConfiguredUnitCost(this.config.providerUnitCosts, 'traffic');
         const trafficCostMinor = trafficCost.rateMinor !== null ? BigInt(trafficCost.rateMinor) : null;
@@ -1991,27 +2032,214 @@ export class RoutingService {
     }
   }
 
-  compareEconomics(request: ApiRequest, input: RouteEconomicsCompareRequest): RouteEconomicsCompareResponse {
+  async compareEconomics(request: ApiRequest, input: RouteEconomicsCompareRequest): Promise<RouteEconomicsCompareResponse> {
     const isViewer = request.scope!.role === 'VIEWER';
-    return compareRouteEconomics({
-      ...input,
-      redactFinancials: isViewer || input.redactFinancials,
-    });
+    const organizationId = request.scope!.organizationId;
+    const trustedProvenanceByAltId = new Set<string>();
+    const unverifiedOverrideAltIds = new Set<string>();
+    let sanitizedAlternatives = input.alternatives;
+    let forceRedactFromSnapshot = false;
+
+    try {
+      if (input.snapshotId) {
+        const snap = await this.db.routeSnapshot.findFirst({
+          where: { id: input.snapshotId, organizationId },
+        });
+        if (!snap) throw new NotFoundException();
+        const parsed = routeCalculateResponseSchema.safeParse(snap.responseSnapshot);
+        const prov = parsed.success ? parsed.data.provenanceEvidence : undefined;
+        const customVerified =
+          !parsed.success
+          || parsed.data.providerUsed !== 'CUSTOM'
+          || (
+            prov?.verified === true
+            && prov.trustAnchorVerified === true
+            && prov.checksumVerifiedByComparison === true
+            && prov.checksumAlgorithm === 'SHA256'
+          );
+        const isLiveSnapshot =
+          snap.dataSourceKind === 'LIVE_PROVIDER'
+          && parsed.success
+          && parsed.data.dataSourceKind === 'LIVE_PROVIDER'
+          && customVerified;
+
+        if (parsed.success) {
+          const snapAltsById = new Map(parsed.data.alternatives.map(a => [a.alternativeId, a]));
+          sanitizedAlternatives = input.alternatives.map(alt => {
+            const snapAlt = snapAltsById.get(alt.alternativeId);
+            if (!snapAlt) {
+              // Unknown alternativeId not in snapshot: never trust provenance (stays UNAVAILABLE / unverified).
+              return alt;
+            }
+
+            const snapRedacted = snapAlt.economicSummary?.redactedByRole === true;
+            if (snapRedacted) {
+              forceRedactFromSnapshot = true;
+            }
+
+            if (isLiveSnapshot && snapAlt.dataSourceKind === 'LIVE_PROVIDER') {
+              trustedProvenanceByAltId.add(alt.alternativeId);
+            }
+
+            const serverDerived = deriveRouteEconomicsInputFromAlternative(snapAlt, {
+              parentDataSourceKind: parsed.data.dataSourceKind,
+              provenanceVerified: isLiveSnapshot,
+            });
+
+            const mismatches: string[] = [];
+            if (alt.dataSourceKind !== serverDerived.dataSourceKind) mismatches.push('dataSourceKind');
+            if (alt.isTollFree !== serverDerived.isTollFree) mismatches.push('isTollFree');
+            if (alt.tollFreeEvidence !== serverDerived.tollFreeEvidence) mismatches.push('tollFreeEvidence');
+            if (alt.hasFerry !== serverDerived.hasFerry) mismatches.push('hasFerry');
+            if (!numbersClose(alt.actualDistanceKm, serverDerived.actualDistanceKm)) mismatches.push('actualDistanceKm');
+            if (!numbersClose(alt.emptyKm, serverDerived.emptyKm)) mismatches.push('emptyKm');
+            if (!numbersClose(alt.loadedKm, serverDerived.loadedKm)) mismatches.push('loadedKm');
+            if (!numbersClose(alt.drivingMinutes, serverDerived.drivingMinutes)) mismatches.push('drivingMinutes');
+            if (!numbersClose(alt.trafficDelayMinutes, serverDerived.trafficDelayMinutes)) mismatches.push('trafficDelayMinutes');
+            if (!numbersClose(alt.waitMinutes, serverDerived.waitMinutes)) mismatches.push('waitMinutes');
+            if (!numbersClose(alt.restAndBreakMinutes, serverDerived.restAndBreakMinutes)) mismatches.push('restAndBreakMinutes');
+            if (alt.tollTaxBasis !== serverDerived.tollTaxBasis) mismatches.push('tollTaxBasis');
+            if (alt.tollOsmGapCount !== serverDerived.tollOsmGapCount) mismatches.push('tollOsmGapCount');
+            if (alt.baseIncludesRestTime !== serverDerived.baseIncludesRestTime) mismatches.push('baseIncludesRestTime');
+            if (alt.baseIncludesFuelDetour !== serverDerived.baseIncludesFuelDetour) mismatches.push('baseIncludesFuelDetour');
+            if (alt.parkingFeeStatus !== serverDerived.parkingFeeStatus) mismatches.push('parkingFeeStatus');
+            if (alt.legCount !== serverDerived.legCount) mismatches.push('legCount');
+            if (alt.multiStop !== serverDerived.multiStop) mismatches.push('multiStop');
+            if (!decimalsCanonicallyEqual(alt.vatRate, serverDerived.vatRate)) mismatches.push('vatRate');
+            if (alt.tariffVersion !== serverDerived.tariffVersion) mismatches.push('tariffVersion');
+            if (!crossingTimesEqual(alt.tollCrossingTimesIso, serverDerived.tollCrossingTimesIso)) {
+              mismatches.push('tollCrossingTimesIso');
+            }
+
+            const costKeys = [
+              'fuelCostTry',
+              'tollCostTry',
+              'ferryCostTry',
+              'driverCostTry',
+              'vehicleOperatingCostTry',
+            ] as const;
+
+            let hasUnverifiedClientFinancialInput = false;
+            for (const key of costKeys) {
+              const serverVal = serverDerived[key];
+              const clientVal = alt[key];
+              if (serverVal !== null) {
+                if (clientVal === null || !decimalsCanonicallyEqual(clientVal, serverVal)) {
+                  mismatches.push(key);
+                }
+              } else if (clientVal !== null) {
+                hasUnverifiedClientFinancialInput = true;
+              }
+            }
+
+            const econCurr = snapAlt.economicSummary?.currency;
+            const hasNonTryEcon = Boolean(econCurr && econCurr !== 'TRY');
+            const snapRevenueTry =
+              !snapRedacted
+              && !hasNonTryEcon
+              && snapAlt.economicSummary?.revenue !== null
+              && snapAlt.economicSummary?.revenue !== undefined
+                ? snapAlt.economicSummary.revenue
+                : null;
+
+            if (snapRevenueTry !== null) {
+              if (alt.revenueTry !== null && !decimalsCanonicallyEqual(alt.revenueTry, snapRevenueTry)) {
+                mismatches.push('revenueTry');
+              }
+            } else if (alt.revenueTry !== null) {
+              hasUnverifiedClientFinancialInput = true;
+            }
+
+            if (
+              alt.detourMinutes > 0
+              || (alt.fuelDetourMinutes ?? 0) > 0
+              || alt.restIncrementalCostTry !== null
+              || alt.fuelDetourCostTry !== null
+            ) {
+              hasUnverifiedClientFinancialInput = true;
+            }
+
+            if (mismatches.length > 0) {
+              throw new RouteEconomicsValidationError(
+                'SNAPSHOT_INPUT_MISMATCH',
+                `İstemci rota ekonomisi girdisi yetkili sunucu anlık görüntüsüyle (${input.snapshotId}) çelişiyor.`,
+                {
+                  snapshotId: input.snapshotId,
+                  alternativeId: alt.alternativeId,
+                  mismatchedFields: mismatches,
+                },
+              );
+            }
+
+            if (hasUnverifiedClientFinancialInput) {
+              unverifiedOverrideAltIds.add(alt.alternativeId);
+            }
+
+            const effectiveRedact = isViewer || input.redactFinancials || snapRedacted;
+            const resolvedRevenueTry =
+              effectiveRedact || hasNonTryEcon
+                ? null
+                : snapRevenueTry !== null
+                  ? snapRevenueTry
+                  : alt.revenueTry;
+
+            return {
+              ...serverDerived,
+              tollTariffValidity: alt.tollTariffValidity,
+              detourMinutes: alt.detourMinutes,
+              fuelDetourMinutes: alt.fuelDetourMinutes ?? 0,
+              restIncrementalCostTry: effectiveRedact ? null : alt.restIncrementalCostTry,
+              fuelDetourCostTry: effectiveRedact ? null : alt.fuelDetourCostTry,
+              revenueTry: resolvedRevenueTry,
+            };
+          });
+        }
+      }
+
+      return compareRouteEconomics(
+        {
+          ...input,
+          alternatives: sanitizedAlternatives,
+          redactFinancials: isViewer || input.redactFinancials || forceRedactFromSnapshot,
+        },
+        {
+          trustedProvenanceByAltId,
+          unverifiedOverrideAltIds,
+          rejectConflictingTariffClaims: true,
+        },
+      );
+    } catch (err) {
+      if (err instanceof RouteEconomicsValidationError) {
+        throw new BadRequestException({ code: err.code, message: err.message, details: err.details });
+      }
+      throw err;
+    }
   }
 
   getTurkishTariffs(request: ApiRequest, dateIso?: string) {
     void request;
-    const effectiveDateIso = dateIso && /^\d{4}-\d{2}-\d{2}$/.test(dateIso)
-      ? dateIso
-      : new Date().toISOString().slice(0, 10);
+    const effectiveDateIso = dateIso
+      ? resolveTurkishTariffDateIstanbul(dateIso)
+      : resolveTurkishTariffDateIstanbul(new Date().toISOString());
+    if (!effectiveDateIso) {
+      throw new BadRequestException({
+        code: 'INVALID_DATE',
+        message: 'Geçersiz tarih parametresi (YYYY-MM-DD veya açık saat dilimli ISO zamanı bekleniyor).',
+      });
+    }
     return {
       countryScope: 'TR' as const,
       verifiedUntil: TURKISH_TARIFF_VERIFIED_UNTIL,
+      tariff2027VerifiedEffectiveFrom: TURKISH_TARIFF_2027_VERIFIED_EFFECTIVE_FROM,
+      tariff2027CheckedUntil: TURKISH_TARIFF_2027_CHECKED_UNTIL,
+      published2027Status: 'SOURCES_VERIFIED_MATRIX_PENDING' as const,
       defaultVatRate: TURKISH_TOLL_DEFAULT_VAT_RATE,
       taxBasis: 'KDV_INCLUSIVE' as const,
       effectiveDateIso,
       validityOnDate: evaluateTurkishTariffValidity(effectiveDateIso),
+      validity2027OnDate: evaluateTurkishTariffValidity(effectiveDateIso, 'KGM_2027_01'),
       sources: TURKISH_AUTHORIZED_TARIFF_SOURCES_2026,
+      sources2027: TURKISH_AUTHORIZED_TARIFF_SOURCES_2027,
     };
   }
 
@@ -2255,15 +2483,20 @@ class RoutingController {
   @Get('tariffs/tr')
   @OrganizationAccess('read')
   @Contract({
-    query: z.strictObject({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }),
+    query: z.strictObject({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2}))?$/).optional() }),
     result: z.object({
       countryScope: z.literal('TR'),
       verifiedUntil: z.string(),
+      tariff2027VerifiedEffectiveFrom: z.string(),
+      tariff2027CheckedUntil: z.string(),
+      published2027Status: z.enum(['SOURCES_VERIFIED_MATRIX_PENDING', 'INGESTED', 'UNAVAILABLE']),
       defaultVatRate: z.string(),
       taxBasis: z.literal('KDV_INCLUSIVE'),
       effectiveDateIso: z.string(),
       validityOnDate: turkishTariffValidityStatusSchema,
+      validity2027OnDate: turkishTariffValidityStatusSchema,
       sources: z.array(turkishAuthorizedTariffSourceSchema),
+      sources2027: z.array(turkishAuthorizedTariffSourceSchema),
     }),
     errors: [400, 401, 403],
   })
