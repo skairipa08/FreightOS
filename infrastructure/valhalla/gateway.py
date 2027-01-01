@@ -666,18 +666,28 @@ class GatewayState:
         events: list[dict[str, Any]] = []
         conn = sqlite3.connect(self.db_path.as_uri() + '?mode=ro', uri=True)
         try:
-            s_cols = {r[1] for r in conn.execute('PRAGMA table_info(source)')}
-            p_cols = {r[1] for r in conn.execute('PRAGMA table_info(price)')}
-            s_doc_expr = 's.source_document' if 'source_document' in s_cols else 'NULL'
-            s_sha_expr = 's.source_sha256' if 'source_sha256' in s_cols else 'NULL'
-            s_tver_expr = 's.tariff_version' if 'tariff_version' in s_cols else 'p.tariff_version'
-            s_vfrom_expr = 's.valid_from' if 'valid_from' in s_cols else 'p.valid_from'
-            s_vto_expr = (
-                's.valid_to'
-                if 'valid_to' in s_cols
-                else ('p.valid_to' if 'valid_to' in p_cols else 'NULL')
-            )
-            s_chk_expr = 's.checked_until' if 'checked_until' in s_cols else 'NULL'
+            source_cur = conn.execute('SELECT * FROM source')
+            s_col_names = [d[0] for d in (source_cur.description or ())]
+            sources_by_id: dict[int, dict[str, Any]] = {}
+            for s_row in source_cur:
+                s_meta = dict(zip(s_col_names, s_row))
+                if s_meta.get('id') is not None:
+                    sources_by_id[int(s_meta['id'])] = s_meta
+
+            def _resolve_source_meta(
+                source_id: Any,
+                p_tver: Any,
+                p_vfrom: Any,
+                p_vto: Any,
+            ) -> tuple[str | None, str | None, str | None, str | None, str | None, str | None]:
+                s_meta = sources_by_id.get(int(source_id), {}) if source_id is not None else {}
+                s_doc = s_meta.get('source_document')
+                s_sha = s_meta.get('source_sha256')
+                s_tver = s_meta.get('tariff_version') or p_tver
+                s_vfrom = s_meta.get('valid_from') or p_vfrom
+                s_vto = s_meta.get('valid_to') or p_vto
+                s_chk = s_meta.get('checked_until')
+                return s_doc, s_sha, s_tver, s_vfrom, s_vto, s_chk
 
             def _format_source(eff_tver: str, s_doc: str | None, s_sha: str | None) -> str:
                 if s_doc and s_sha:
@@ -705,8 +715,8 @@ class GatewayState:
                             continue
                         cross_date_tr = exit_dt.astimezone(TR_TZ).date().isoformat()
                         row = conn.execute(
-                            f"""SELECT p.kurus, p.bridge, p.mode, p.tariff_version, p.direction, s.tax_basis,
-                                      {s_doc_expr}, {s_sha_expr}, {s_tver_expr}, {s_vfrom_expr}, {s_vto_expr}, {s_chk_expr}
+                            """SELECT p.kurus, p.bridge, p.mode, p.tariff_version, p.direction,
+                                      p.valid_from, p.valid_to, p.source_id, s.tax_basis
                                FROM price p JOIN source s ON p.source_id = s.id
                                WHERE p.corridor_code = ? AND p.entry = ? AND p.exit = ?
                                  AND p.class = ? AND p.is_uturn = 0
@@ -716,8 +726,8 @@ class GatewayState:
                         ).fetchone()
                         if not row:
                             row = conn.execute(
-                                f"""SELECT p.kurus, p.bridge, p.mode, p.tariff_version, p.direction, s.tax_basis,
-                                          {s_doc_expr}, {s_sha_expr}, {s_tver_expr}, {s_vfrom_expr}, {s_vto_expr}, {s_chk_expr}
+                                """SELECT p.kurus, p.bridge, p.mode, p.tariff_version, p.direction,
+                                          p.valid_from, p.valid_to, p.source_id, s.tax_basis
                                    FROM price p JOIN source s ON p.source_id = s.id
                                    WHERE p.corridor_code = ? AND p.entry = ? AND p.exit = ?
                                      AND p.class = ? AND p.is_uturn = 0
@@ -729,7 +739,8 @@ class GatewayState:
                         if not row:
                             unresolved_segments.append(f'{ccode}:UNPRICED_PAIR:{entry_station}->{exit_station}@{cross_date_tr}')
                             continue
-                        kurus, bridge_ref, mode, tver, direction, tax_basis, s_doc, s_sha, s_tver, s_vfrom, s_vto, s_chk = row
+                        kurus, bridge_ref, mode, tver, direction, p_vfrom, p_vto, source_id, tax_basis = row
+                        s_doc, s_sha, s_tver, s_vfrom, s_vto, s_chk = _resolve_source_meta(source_id, tver, p_vfrom, p_vto)
                         eff_tver = str(tver or s_tver or cross_date_tr)
                         if mode == 'INCLUDED' and bridge_ref:
                             # AUD-01-R: EXACTLY ONE window per INCLUDED session!
@@ -760,8 +771,7 @@ class GatewayState:
                         continue
                     b_date_tr = b_dt.astimezone(TR_TZ).date().isoformat()
                     row = conn.execute(
-                        f"""SELECT p.kurus, p.tariff_version, s.tax_basis,
-                                  {s_doc_expr}, {s_sha_expr}, {s_tver_expr}, {s_vfrom_expr}, {s_vto_expr}, {s_chk_expr}
+                        """SELECT p.kurus, p.tariff_version, p.valid_from, p.valid_to, p.source_id, s.tax_basis
                            FROM price p JOIN source s ON p.source_id = s.id
                            WHERE p.corridor_code = ? AND p.class = ? AND p.is_uturn = 0
                              AND p.valid_from <= ? AND (p.valid_to IS NULL OR p.valid_to >= ?)
@@ -771,7 +781,8 @@ class GatewayState:
                     if not row:
                         unresolved_segments.append(f'{bcode}:UNPRICED_BRIDGE_CROSSING_{seq_id}@{b_date_tr}')
                         continue
-                    kurus, tver, tax_basis, s_doc, s_sha, s_tver, s_vfrom, s_vto, s_chk = row
+                    kurus, tver, p_vfrom, p_vto, source_id, tax_basis = row
+                    s_doc, s_sha, s_tver, s_vfrom, s_vto, s_chk = _resolve_source_meta(source_id, tver, p_vfrom, p_vto)
                     eff_tver = str(tver or s_tver or b_date_tr)
                     key = '|'.join((fingerprint, bcode, f'x{seq_id}', start, end, str(cls), b_dt.isoformat()))
                     events.append({
