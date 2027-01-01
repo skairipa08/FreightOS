@@ -24,6 +24,17 @@ export async function seedCatalog(db: PrismaClient | null) {
   }
   const variants = new Set(records.filter(r => r.kind === 'VARIANT').map(r => r.key));
   for (const row of records) if (row.variantKey && !variants.has(row.variantKey)) throw new Error('Missing variant');
+  const manufacturersByLower = new Map<string, string>();
+  for (const row of records) {
+    if (typeof row.manufacturer === 'string') {
+      const normalized = row.manufacturer.trim().toLowerCase();
+      const prev = manufacturersByLower.get(normalized);
+      if (prev && prev !== row.manufacturer) {
+        throw new Error(`Manufacturer casing mismatch: "${prev}" vs "${row.manufacturer}"`);
+      }
+      manufacturersByLower.set(normalized, row.manufacturer);
+    }
+  }
   const results = [];
   for (const manifest of sources) {
     const rows = batches.get(manifest.key)!;

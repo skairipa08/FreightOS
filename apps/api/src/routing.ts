@@ -865,11 +865,12 @@ export class RoutingService {
         : curve;
     const baseAppliedCalibrations: AppliedCalibration[] = [];
     const activeConsumption = activeCalibrations.byScope.CONSUMPTION_MULTIPLIER;
+    const isProfileCalibrated = Boolean(rawCurve?.source?.label?.startsWith('CALIBRATED_FULL_TO_FULL'));
     const effectiveCurve =
-      rawCurve && activeConsumption
+      rawCurve && activeConsumption && !isProfileCalibrated
         ? applyConsumptionCalibrationToCurve(rawCurve, activeConsumption.value)
         : rawCurve;
-    if (rawCurve && activeConsumption) {
+    if (rawCurve && activeConsumption && !isProfileCalibrated) {
       baseAppliedCalibrations.push(activeConsumption);
     }
 

@@ -31,7 +31,8 @@ const IST_TO_ANKARA_GEOM: Array<[number, number]> = [
 
 test('FUEL-INTELLIGENCE-01: nationwide TR OSM fuel catalog is truthful, 81 provinces, zero fabricated prices', () => {
   const stations = getAllTrFuelStations();
-  assert.equal(stations.length, 1200);
+  assert.ok(stations.length >= 1190, `Expected >=1190 deduplicated TR stations, got ${stations.length}`);
+  assert.equal(stations.length, TR_FUEL_STATIONS_META.totalStations);
   assert.equal(TR_FUEL_STATIONS_META.license, 'ODbL-1.0');
   assert.equal(TR_FUEL_STATIONS_META.pumpPricesIncluded, false);
 

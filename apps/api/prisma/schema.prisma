@@ -2866,6 +2866,7 @@ model FuelPriceRecord {
   fuelTypeRaw            String               @db.VarChar(160)
   fuelCategory           LiveDataFuelCategory
   unit                   String               @db.VarChar(40)
+  taxBasis               String               @default("UNKNOWN") @db.VarChar(16)
   priceTry               Decimal              @db.Decimal(18, 6)
   currency               String               @default("TRY") @db.VarChar(3)
   freshnessStatus        LiveDataFreshness    @default(LIVE)

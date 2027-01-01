@@ -134,6 +134,7 @@ export const fuelPriceResponseSchema = z.object({
   fuelTypeRaw: z.string(),
   fuelCategory: liveDataFuelCategorySchema,
   unit: z.string(),
+  taxBasis: z.enum(['INCLUSIVE', 'EXCLUSIVE', 'UNKNOWN']).optional(),
   priceTry: z.string(),
   currency: z.string(),
   sourceUrl: z.string(),

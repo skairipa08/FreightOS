@@ -183,7 +183,7 @@
     "technical": {
       "curbKg": 1317,
       "maxGrossKg": 1985,
-      "payloadKg": 669,
+      "payloadKg": 668,
       "massBasis": "Min. sürücüsüz, %90 yakıt",
       "volumeM3": 2.9,
       "wheelbaseMm": 2692,
@@ -193,7 +193,8 @@
       "betweenArchesMm": 1220,
       "bayHeightMm": 1262,
       "rearDoorHeightMm": 1120,
-      "euroClass": "Euro 6.2"
+      "euroClass": "Euro 6.2",
+      "payloadBasis": "NET_BODY"
     },
     "category": "VAN",
     "market": "TR",
@@ -441,7 +442,8 @@
     "technical": {
       "wheelbaseMm": 2500,
       "chassisPayloadKg": 1565,
-      "maxBodyLengthMm": 3500
+      "maxBodyLengthMm": 3500,
+      "payloadBasis": "CHASSIS_PRE_BODY"
     },
     "engine": {
       "family": "3S13",
@@ -463,7 +465,8 @@
     "technical": {
       "wheelbaseMm": 2800,
       "chassisPayloadKg": 1555,
-      "maxBodyLengthMm": 3995
+      "maxBodyLengthMm": 3995,
+      "payloadBasis": "CHASSIS_PRE_BODY"
     },
     "engine": {
       "family": "3S15",
@@ -485,7 +488,8 @@
     "technical": {
       "wheelbaseMm": 3400,
       "chassisPayloadKg": 4940,
-      "maxBodyLengthMm": 4985
+      "maxBodyLengthMm": 4985,
+      "payloadBasis": "CHASSIS_PRE_BODY"
     },
     "engine": {
       "family": "7C15",
@@ -507,7 +511,8 @@
     "technical": {
       "wheelbaseMm": 4750,
       "chassisPayloadKg": 4855,
-      "maxBodyLengthMm": 7210
+      "maxBodyLengthMm": 7210,
+      "payloadBasis": "CHASSIS_PRE_BODY"
     },
     "engine": {
       "family": "7C18",
@@ -529,7 +534,8 @@
     "technical": {
       "wheelbaseMm": 3400,
       "chassisPayloadKg": 4210,
-      "maxBodyLengthMm": 4985
+      "maxBodyLengthMm": 4985,
+      "payloadBasis": "CHASSIS_PRE_BODY"
     },
     "engine": {
       "family": "Next Generation",
@@ -551,7 +557,8 @@
     "technical": {
       "wheelbaseMm": 4450,
       "chassisPayloadKg": 4170,
-      "maxBodyLengthMm": 6718
+      "maxBodyLengthMm": 6718,
+      "payloadBasis": "CHASSIS_PRE_BODY"
     },
     "engine": {
       "family": "Next Generation",
@@ -574,7 +581,8 @@
       "wheelbaseMm": 4450,
       "chassisPayloadKg": 3650,
       "maxBodyLengthMm": 6718,
-      "batteryNominalKwh": 123.9
+      "batteryNominalKwh": 123.9,
+      "payloadBasis": "CHASSIS_PRE_BODY"
     },
     "engine": {
       "family": "Next Generation",
@@ -597,7 +605,8 @@
       "wheelbaseMm": 4750,
       "chassisPayloadKg": 3660,
       "maxBodyLengthMm": 7213,
-      "batteryNominalKwh": 123.9
+      "batteryNominalKwh": 123.9,
+      "payloadBasis": "CHASSIS_PRE_BODY"
     },
     "engine": {
       "family": "Next Generation",
@@ -622,7 +631,8 @@
       "axleConfiguration": "4x2",
       "technicalGrossKg": 19000,
       "declaredLegalKg": 18000,
-      "euroClass": "Euro 6"
+      "euroClass": "Euro 6",
+      "payloadBasis": "UNKNOWN"
     },
     "engine": {
       "family": "Ecotorq 9",
@@ -703,7 +713,8 @@
       "unbrakedTowKg": 750,
       "axleConfiguration": "4x4",
       "euroClass": "Euro 6 EB",
-      "dieselTankL": 80
+      "dieselTankL": 80,
+      "payloadBasis": "EX_DRIVER_75KG"
     }
   },
   {
@@ -735,7 +746,8 @@
       "unbrakedTowKg": 750,
       "axleConfiguration": "4x4",
       "euroClass": "Euro 6 EB",
-      "dieselTankL": 80
+      "dieselTankL": 80,
+      "payloadBasis": "EX_DRIVER_75KG"
     }
   },
   {
@@ -767,7 +779,8 @@
       "unbrakedTowKg": 750,
       "axleConfiguration": "4x4",
       "euroClass": "Euro 6 EB",
-      "dieselTankL": 80
+      "dieselTankL": 80,
+      "payloadBasis": "EX_DRIVER_75KG"
     }
   },
   {

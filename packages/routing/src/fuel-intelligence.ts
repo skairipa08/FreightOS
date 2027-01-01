@@ -1,15 +1,19 @@
 import Decimal from 'decimal.js';
-import type {
-  FuelPlanRequest,
-  FuelPlanResponse,
-  FuelPriceObservationInput,
-  FuelPriceSourceKind,
-  FuelReconcileRequest,
-  FuelReconcileResponse,
-  FuelStopPlanItem,
-  SmartRestFacilityDetour,
-  TrFuelStationRecord,
+import {
+  normalizeFuelTaxBasis,
+  type FuelPlanRequest,
+  type FuelPlanResponse,
+  type FuelPriceObservationInput,
+  type FuelPriceSourceKind,
+  type FuelReconcileRequest,
+  type FuelReconcileResponse,
+  type FuelStopPlanItem,
+  type FuelTaxBasisKdv,
+  type FuelTypeCode,
+  type SmartRestFacilityDetour,
+  type TrFuelStationRecord,
 } from '@freightos/contracts';
+import { curveConsumption } from '@freightos/cpie';
 import {
   evaluateEnvironmentalFuelImpact,
   type EnvironmentFuelLegInput,
@@ -161,12 +165,18 @@ function indexStationsAlongCorridor(
   return indexed;
 }
 
+const NON_LIQUID_ENERGIES = new Set(['ELECTRIC', 'LNG', 'CNG', 'HYDROGEN']);
+const LIQUID_FUEL_ENERGIES = new Set(['DIESEL', 'HVO', 'B100', 'GASOLINE', 'LPG']);
+const MAX_DETOUR_CALLS_PER_PLAN = 16;
+
 interface ResolvedStationPrice {
   priceStr: string | null;
   sourceKind: FuelPriceSourceKind;
   sourceLabel: string | null;
   observedAtIso: string | null;
   freshness: 'FRESH' | 'STALE' | 'FUTURE_REJECTED' | 'UNAVAILABLE';
+  taxBasis: FuelTaxBasisKdv;
+  excludedExclusive?: boolean;
 }
 
 function resolvePriceForStation(
@@ -179,10 +189,15 @@ function resolvePriceForStation(
   const maxAgeMs = maxAgeDays * 86_400_000;
 
   // Prefer exact station match over province-level reference price
-  const stationMatches = observations.filter(o => o.stationId === station.stationId);
-  const provinceMatches = observations.filter(
+  const rawStationMatches = observations.filter(o => o.stationId === station.stationId);
+  const rawProvinceMatches = observations.filter(
     o => !o.stationId && o.provincePlateCode === station.provincePlateCode,
   );
+  const hasExclusive = [...rawStationMatches, ...rawProvinceMatches].some(
+    o => normalizeFuelTaxBasis(o.taxBasis) === 'KDV_EXCLUSIVE',
+  );
+  const stationMatches = rawStationMatches.filter(o => normalizeFuelTaxBasis(o.taxBasis) !== 'KDV_EXCLUSIVE');
+  const provinceMatches = rawProvinceMatches.filter(o => normalizeFuelTaxBasis(o.taxBasis) !== 'KDV_EXCLUSIVE');
   const ordered = [...stationMatches, ...provinceMatches];
   if (ordered.length === 0) {
     return {
@@ -191,6 +206,8 @@ function resolvePriceForStation(
       sourceLabel: null,
       observedAtIso: null,
       freshness: 'UNAVAILABLE',
+      taxBasis: 'UNKNOWN',
+      excludedExclusive: hasExclusive,
     };
   }
 
@@ -215,6 +232,8 @@ function resolvePriceForStation(
         sourceLabel: top.obs.sourceLabel,
         observedAtIso: top.obs.observedAtIso,
         freshness: 'FRESH',
+        taxBasis: normalizeFuelTaxBasis(top.obs.taxBasis),
+        excludedExclusive: hasExclusive,
       };
     }
     const stale = scored.filter(x => x.freshness === 'STALE').sort((a, b) => b.ms - a.ms);
@@ -226,6 +245,8 @@ function resolvePriceForStation(
         sourceLabel: top.obs.sourceLabel,
         observedAtIso: top.obs.observedAtIso,
         freshness: 'STALE',
+        taxBasis: normalizeFuelTaxBasis(top.obs.taxBasis),
+        excludedExclusive: hasExclusive,
       };
     }
     const future = scored[0];
@@ -235,6 +256,8 @@ function resolvePriceForStation(
       sourceLabel: future.obs.sourceLabel,
       observedAtIso: future.obs.observedAtIso,
       freshness: 'FUTURE_REJECTED',
+      taxBasis: normalizeFuelTaxBasis(future.obs.taxBasis),
+      excludedExclusive: hasExclusive,
     };
   };
 
@@ -268,10 +291,39 @@ function computeEffectiveConsumption(
     };
   }
 
-  // Payload scaling relative to typical tractor+trailer payload (0..26t)
-  const payloadTon = Math.min(40, Math.max(0, request.consumption.payloadKg / 1000));
-  const loadAdjustmentPct = round1(payloadTon * 0.55); // ~+13.2% at 24t payload
-  const baseWithLoad = base * (1 + loadAdjustmentPct / 100);
+  // When an explicit consumptionCurve is provided, interpolate via canonical @freightos/cpie curveConsumption
+  let baseWithLoad: number;
+  let loadAdjustmentPct: number;
+  let effectiveBase = base;
+  if (request.consumption.consumptionCurve) {
+    try {
+      const curve = request.consumption.consumptionCurve;
+      const payloadStr = String(Math.max(0, request.consumption.payloadKg));
+      const grossStr = String(14_500 + Math.max(0, request.consumption.payloadKg));
+      const weightStr = curve.basis === 'GROSS_KG' ? grossStr : payloadStr;
+      const zeroStr = curve.basis === 'GROSS_KG' ? '14500' : '0';
+      const interp = curveConsumption(curve, weightStr);
+      const zeroInterp = curveConsumption(curve, zeroStr);
+      if (interp !== null && zeroInterp !== null) {
+        baseWithLoad = interp.toNumber();
+        effectiveBase = zeroInterp.toNumber();
+        loadAdjustmentPct = effectiveBase > 0 ? round1(((baseWithLoad - effectiveBase) / effectiveBase) * 100) : 0;
+      } else {
+        const payloadTon = Math.min(40, Math.max(0, request.consumption.payloadKg / 1000));
+        loadAdjustmentPct = round1(payloadTon * 0.55);
+        baseWithLoad = base * (1 + loadAdjustmentPct / 100);
+      }
+    } catch {
+      const payloadTon = Math.min(40, Math.max(0, request.consumption.payloadKg / 1000));
+      loadAdjustmentPct = round1(payloadTon * 0.55);
+      baseWithLoad = base * (1 + loadAdjustmentPct / 100);
+    }
+  } else {
+    // Payload scaling relative to typical tractor+trailer payload (0..26t)
+    const payloadTon = Math.min(40, Math.max(0, request.consumption.payloadKg / 1000));
+    loadAdjustmentPct = round1(payloadTon * 0.55); // ~+13.2% at 24t payload
+    baseWithLoad = base * (1 + loadAdjustmentPct / 100);
+  }
 
   // Average grade from optional route elevation gain
   const avgGradePct =
@@ -343,7 +395,7 @@ function computeEffectiveConsumption(
 
   return {
     effectiveLPer100Km: effective,
-    baseLPer100Km: base,
+    baseLPer100Km: round2(effectiveBase),
     loadAdjustmentPct,
     elevationAdjustmentPct,
     environmentAdjustmentPct,
@@ -381,6 +433,63 @@ export async function planFuelStops(
     warnings.add('OSM_STATION_HGV_ACCESS_UNVERIFIED_IN_CATALOG');
   }
 
+  const requestedEnergy = request.consumption.fuelEnergyType ?? 'DIESEL';
+  if (NON_LIQUID_ENERGIES.has(requestedEnergy) || !LIQUID_FUEL_ENERGIES.has(requestedEnergy)) {
+    const tankCap = request.tank.tankCapacityLitres;
+    const initialFuel = Math.min(tankCap, request.tank.currentFuelLitres);
+    const reserveFuel = Math.min(tankCap * 0.5, request.tank.reserveFuelLitres);
+    return {
+      schemaVersion: '1.0.0',
+      countryScope: 'TR',
+      currency: 'TRY',
+      datasetAttribution: {
+        sourceDataset: TR_FUEL_STATIONS_META.sourceDataset,
+        sourceDatasetMd5: TR_FUEL_STATIONS_META.sourceDatasetMd5,
+        snapshotAtIso: TR_FUEL_STATIONS_META.snapshotAtIso,
+        license: 'ODbL-1.0',
+        attribution: TR_FUEL_STATIONS_META.attribution,
+        totalCatalogStations: catalog.length,
+      },
+      consumption: {
+        effectiveLPer100Km: null,
+        baseLPer100Km: null,
+        loadAdjustmentPct: 0,
+        elevationAdjustmentPct: 0,
+        environmentAdjustmentPct: 0,
+        source: 'UNAVAILABLE',
+        accuracyGuaranteed: false,
+      },
+      tankSummary: {
+        tankCapacityLitres: tankCap,
+        initialFuelLitres: initialFuel,
+        reserveFuelLitres: reserveFuel,
+        estimatedTripConsumptionLitres: null,
+        finalFuelLitres: null,
+        reachesDestinationWithReserve: null,
+        initialRangeKm: null,
+      },
+      stops: [],
+      totalPlannedFillLitres: 0,
+      totalPlannedFuelSpendTry: null,
+      totalVerifiedNetSavingsTry: null,
+      savingsStatus: 'UNAVAILABLE',
+      spendCoverageStatus: 'UNAVAILABLE',
+      totalVerifiedDetourKm: null,
+      totalVerifiedDetourMinutes: null,
+      totalVerifiedDetourCostTry: null,
+      totalJourneyFuelAndDetourCostTry: null,
+      fuelDeficitWarning: false,
+      detourGatewayStatus: 'SKIPPED',
+      financialsRedacted: request.redactFinancials,
+      warnings: [
+        'UNSUPPORTED_NON_LIQUID_ENERGY_IN_FUEL_PLANNER',
+        'FUEL_PUMP_PRICES_UNAVAILABLE_WITHOUT_AUTHORIZED_FEED',
+        'CONSUMPTION_ESTIMATE_NOT_GUARANTEED_ACCURATE',
+      ],
+    };
+  }
+  const desiredFuelType = requestedEnergy as FuelTypeCode;
+
   const { points: corridor, totalRouteKm, totalDrivingMinutes } = buildCorridorSamples(request.legs);
   const consumption = computeEffectiveConsumption(request, totalRouteKm, totalDrivingMinutes);
   const effRate = consumption.effectiveLPer100Km;
@@ -391,6 +500,9 @@ export async function planFuelStops(
   const reserveFuel = Math.min(tankCap * 0.5, request.tank.reserveFuelLitres);
   if (request.tank.currentFuelLitres > tankCap) {
     warnings.add('CURRENT_FUEL_CLAMPED_TO_TANK_CAPACITY');
+  }
+  if (initialFuel < reserveFuel) {
+    warnings.add('STARTS_BELOW_RESERVE');
   }
 
   const estimatedTripConsumptionLitres = effLPerKm !== null ? round1(totalRouteKm * effLPerKm) : null;
@@ -416,8 +528,16 @@ export async function planFuelStops(
   let totalSpendDec = new Decimal(0);
   let hasSpendForAll = true;
   let totalVerifiedNetDec = new Decimal(0);
+  let totalVerifiedDetourKmSum = 0;
+  let totalVerifiedDetourMinSum = 0;
+  let hasVerifiedDetourForAll = true;
+  let totalVerifiedDetourCostDec = new Decimal(0);
+  let hasDetourCostForAll = true;
+  let anyFuelDeficit = initialFuel < reserveFuel;
+  let detourCallsUsed = 0;
   let verifiedNetCount = 0;
   let incompleteNetCount = 0;
+  let spendKnownCount = 0;
 
   if (effLPerKm !== null && effLPerKm > 0) {
     const tripNeededFuel = totalRouteKm * effLPerKm;
@@ -445,10 +565,14 @@ export async function planFuelStops(
 
       if (!mustStopBeforeDest && stopLoopCount > 0) break;
 
-      const windowMinKm = Math.min(totalRouteKm, currentKm + 15);
+      const remainingRangeKm = Math.max(0, (fuelAtCurrentKm - reserveFuel) / effLPerKm);
+      const windowMinKm = remainingRangeKm < 30 || totalRouteKm < 60
+        ? Math.min(totalRouteKm, currentKm + 0.5)
+        : Math.min(totalRouteKm, currentKm + 15);
       const windowMaxKm = mustStopBeforeDest ? reachableKm : Math.min(totalRouteKm - 15, currentKm + Math.max(150, totalRouteKm * 0.8));
+      const minDeltaKm = remainingRangeKm < 30 || totalRouteKm < 60 ? 0.5 : 5;
       const windowCandidates = indexed.filter(
-        x => x.routeKm >= windowMinKm && x.routeKm <= windowMaxKm && x.routeKm > currentKm + 5,
+        x => x.routeKm >= windowMinKm && x.routeKm <= windowMaxKm && x.routeKm > currentKm + minDeltaKm,
       );
 
       if (windowCandidates.length === 0) {
@@ -458,7 +582,7 @@ export async function planFuelStops(
         break;
       }
 
-      // Score candidates before detour measurement: prefer strictly co-located rest stops, DIESEL explicit, fresh cheaper price, proximity
+      // Score candidates before detour measurement: prefer co-located rest stops (<=220m), requested fuelType explicit, fresh cheaper price
       const scoredPre = windowCandidates.map(cand => {
         const priceInfo = resolvePriceForStation(
           cand.station,
@@ -466,17 +590,22 @@ export async function planFuelStops(
           request.departureAtUtc,
           request.maxPriceAgeDays,
         );
-        // Require verified co-location (exact facilityId match OR same parcel <= ~0.0008 deg ~80m)
-        const matchedRest = request.restStops.find(
-          r =>
-            (r.facilityId && r.facilityId === cand.station.stationId)
-            || (Math.abs(r.lat - cand.station.lat) <= 0.0008 && Math.abs(r.lng - cand.station.lng) <= 0.0008),
-        ) ?? null;
+        // Verified co-location: exact facilityId match OR same parcel/highway service area <= ~220m (0.002°)
+        const exactRest = request.restStops.find(r => r.facilityId && r.facilityId === cand.station.stationId) ?? null;
+        const approxRest = !exactRest
+          ? request.restStops.find(r => Math.abs(r.lat - cand.station.lat) <= 0.002 && Math.abs(r.lng - cand.station.lng) <= 0.002) ?? null
+          : null;
+        const matchedRest = exactRest ?? approxRest;
+        const colocationEvidence: NonNullable<FuelStopPlanItem['colocationEvidence']> = exactRest
+          ? 'EXACT_FACILITY_ID'
+          : approxRest
+            ? 'PROXIMITY_220M'
+            : 'NONE';
 
         let rank = 0;
         if (matchedRest) rank += 40;
         if (cand.station.hgvAccess !== 'UNKNOWN') rank += 25;
-        if (cand.station.fuelTypes.includes('DIESEL')) rank += 12;
+        if (cand.station.fuelTypes.includes(desiredFuelType)) rank += 12;
         if (priceInfo.freshness === 'FRESH' && priceInfo.priceStr) {
           const pNum = Number(priceInfo.priceStr);
           if (baselineDec && pNum < baselineDec.toNumber()) {
@@ -489,35 +618,66 @@ export async function planFuelStops(
         if (mustStopBeforeDest) {
           rank += Math.min(20, (cand.routeKm - currentKm) / Math.max(1, reachableKm - currentKm) * 20);
         }
-        return { cand, priceInfo, matchedRest, rank };
+        return { cand, priceInfo, matchedRest, colocationEvidence, rank };
       });
 
       scoredPre.sort((a, b) => b.rank - a.rank || a.cand.rawDegSq - b.cand.rawDegSq);
-      const shortlist = scoredPre.slice(0, 4);
 
       const detourMap: Record<string, SmartRestFacilityDetour> = {};
-      if (request.measureRoadDetours && options?.measureDetours) {
-        const primary = shortlist[0].cand;
-        const detRes = await options.measureDetours({
-          anchorCoord: primary.anchorCoord,
-          legStartCoord: primary.legStartCoord,
-          legEndCoord: primary.legEndCoord,
-          candidates: shortlist.map(s => ({
-            facilityId: s.cand.station.stationId,
-            lat: s.cand.station.lat,
-            lng: s.cand.station.lng,
-          })),
-        });
-        Object.assign(detourMap, detRes.detours);
-        if (detRes.gatewayStatus === 'USED') detourGatewayStatus = 'USED';
-        else if (detourGatewayStatus !== 'USED') detourGatewayStatus = 'UNAVAILABLE';
-      }
+      const measureBatch = async (batch: typeof scoredPre) => {
+        if (!request.measureRoadDetours || !options?.measureDetours || batch.length === 0) return;
+        // Group candidates by (legStart, legEnd, bucketed anchorCoord) so far-apart candidates measure from their own anchor!
+        const groups = new Map<string, typeof scoredPre>();
+        for (const item of batch) {
+          const c = item.cand;
+          const bucketKey = [
+            c.legStartCoord[0].toFixed(3), c.legStartCoord[1].toFixed(3),
+            c.legEndCoord[0].toFixed(3), c.legEndCoord[1].toFixed(3),
+            c.anchorCoord[0].toFixed(2), c.anchorCoord[1].toFixed(2),
+          ].join('|');
+          const arr = groups.get(bucketKey) ?? [];
+          arr.push(item);
+          groups.set(bucketKey, arr);
+        }
+        for (const grp of groups.values()) {
+          if (detourCallsUsed >= MAX_DETOUR_CALLS_PER_PLAN) {
+            warnings.add('DETOUR_QUOTA_EXCEEDED_SOME_STOPS_UNAVAILABLE');
+            break;
+          }
+          detourCallsUsed += 1;
+          const primary = grp[0].cand;
+          const detRes = await options.measureDetours({
+            anchorCoord: primary.anchorCoord,
+            legStartCoord: primary.legStartCoord,
+            legEndCoord: primary.legEndCoord,
+            candidates: grp.map(s => ({
+              facilityId: s.cand.station.stationId,
+              lat: s.cand.station.lat,
+              lng: s.cand.station.lng,
+            })),
+          });
+          Object.assign(detourMap, detRes.detours);
+          if (detRes.gatewayStatus === 'USED') detourGatewayStatus = 'USED';
+          else if (detourGatewayStatus !== 'USED') detourGatewayStatus = 'UNAVAILABLE';
+        }
+      };
 
-      // Select best feasible candidate strictly respecting maxDetourKm — never fall back to a rejected station!
-      const feasibleShortlist = shortlist.filter(s => {
+      const isWithinMaxDetour = (s: (typeof scoredPre)[number]) => {
         const d = detourMap[s.cand.station.stationId];
         return !d || d.source !== 'VALHALLA_ROAD' || d.detourKm === null || d.detourKm <= request.maxDetourKm;
-      });
+      };
+
+      const wave1 = scoredPre.slice(0, 4);
+      await measureBatch(wave1);
+      let feasibleShortlist = wave1.filter(isWithinMaxDetour);
+
+      // Wave 2 fallback (up to +4 more candidates) if wave 1 all exceeded maxDetourKm and quota permits
+      if (feasibleShortlist.length === 0 && scoredPre.length > 4 && detourCallsUsed < MAX_DETOUR_CALLS_PER_PLAN) {
+        const wave2 = scoredPre.slice(4, 8);
+        await measureBatch(wave2);
+        feasibleShortlist = wave2.filter(isWithinMaxDetour);
+      }
+
       if (feasibleShortlist.length === 0) {
         warnings.add('NO_STATION_WITHIN_MAX_DETOUR_KM');
         break;
@@ -546,6 +706,10 @@ export async function planFuelStops(
       const distToStopKm = Math.max(0, chosen.cand.routeKm - currentKm);
       const fuelUsedToStop = (distToStopKm + inboundApproachKm) * effLPerKm;
       const fuelBeforeArrival = round1(fuelAtCurrentKm - fuelUsedToStop);
+      const fuelDeficitLitres = fuelBeforeArrival < 0 ? round1(Math.abs(fuelBeforeArrival)) : 0;
+      if (fuelDeficitLitres > 0) {
+        anyFuelDeficit = true;
+      }
       // Reachability is ONLY verified when actual road approach distance is known and keeps fuel >= reserve!
       const reachableWithReserve = hasVerifiedApproach && fuelBeforeArrival >= reserveFuel - 0.05;
 
@@ -562,8 +726,21 @@ export async function planFuelStops(
       if (chosen.cand.station.hgvAccess === 'UNKNOWN') {
         stopWarnings.push('HGV_ACCESS_UNVERIFIED_IN_OSM');
       }
-      if (!chosen.cand.station.fuelTypes.includes('DIESEL')) {
-        stopWarnings.push('DIESEL_TAG_UNVERIFIED_IN_OSM');
+      if (!chosen.cand.station.fuelTypes.includes(desiredFuelType)) {
+        stopWarnings.push(
+          desiredFuelType === 'DIESEL'
+            ? 'DIESEL_TAG_UNVERIFIED_IN_OSM'
+            : 'FUEL_TYPE_TAG_UNVERIFIED_IN_OSM',
+        );
+      }
+      if (request.tank.adBlueTankCapacityLitres && !chosen.cand.station.fuelTypes.includes('ADBLUE')) {
+        stopWarnings.push('ADBLUE_TAG_UNVERIFIED_IN_OSM');
+      }
+      if (chosen.priceInfo.excludedExclusive) {
+        stopWarnings.push('TAX_BASIS_EXCLUDED_NOT_RETAIL_PUMP');
+      }
+      if (chosen.priceInfo.taxBasis === 'UNKNOWN' && chosen.priceInfo.freshness !== 'UNAVAILABLE') {
+        stopWarnings.push('FUEL_PRICE_TAX_BASIS_UNKNOWN');
       }
       if (chosen.priceInfo.freshness === 'UNAVAILABLE') {
         stopWarnings.push('STATION_PRICE_UNAVAILABLE');
@@ -578,6 +755,9 @@ export async function planFuelStops(
       if (stopDetour.source !== 'VALHALLA_ROAD') {
         stopWarnings.push('ROAD_DETOUR_DISTANCE_UNAVAILABLE');
       }
+      if (fuelDeficitLitres > 0) {
+        stopWarnings.push('ARRIVES_EMPTY_UNREACHABLE');
+      }
       if (!hasVerifiedApproach) {
         stopWarnings.push('APPROACH_DISTANCE_UNAVAILABLE_REACHABILITY_UNVERIFIED');
       } else if (!reachableWithReserve) {
@@ -585,6 +765,7 @@ export async function planFuelStops(
       }
 
       const combinedRestId = chosen.matchedRest?.eventId ?? null;
+      const restDetourDeduplicated = Boolean(combinedRestId && chosen.matchedRest?.restDetourAlreadyCounted === true);
       const verifiedZeroCombinedDetour =
         combinedRestId !== null
         && stopDetour.source === 'VALHALLA_ROAD'
@@ -614,8 +795,19 @@ export async function planFuelStops(
 
       if (estimatedFuelCostDec !== null) {
         totalSpendDec = totalSpendDec.plus(estimatedFuelCostDec);
+        spendKnownCount += 1;
       } else {
         hasSpendForAll = false;
+      }
+
+      // Accumulate verified road detour totals (skipping already-counted rest detours to prevent double counting)
+      if (effectiveDetourKm !== null && effectiveDetourMin !== null) {
+        if (!restDetourDeduplicated) {
+          totalVerifiedDetourKmSum += effectiveDetourKm;
+          totalVerifiedDetourMinSum += effectiveDetourMin;
+        }
+      } else {
+        hasVerifiedDetourForAll = false;
       }
 
       let grossSavingStr: string | null = null;
@@ -652,16 +844,22 @@ export async function planFuelStops(
         detourVehOpStr = dVeh ? dVeh.toFixed(2) : null;
 
         if (dFuel !== null && dTime !== null && dVeh !== null && dToll !== null) {
-          const net = gross.minus(dFuel).minus(dTime).minus(dVeh).minus(dToll).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+          const stopDetourTotal = restDetourDeduplicated
+            ? new Decimal(0)
+            : dFuel.plus(dTime).plus(dVeh).plus(dToll);
+          totalVerifiedDetourCostDec = totalVerifiedDetourCostDec.plus(stopDetourTotal);
+          const net = gross.minus(stopDetourTotal).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
           netSavingStr = net.toFixed(2);
           netSavingStatus = net.gt(0) ? 'VERIFIED_SAVING' : 'NET_LOSS';
           totalVerifiedNetDec = totalVerifiedNetDec.plus(net);
           verifiedNetCount += 1;
         } else {
+          hasDetourCostForAll = false;
           netSavingStatus = 'INCOMPLETE_COSTS';
           incompleteNetCount += 1;
         }
       } else {
+        hasDetourCostForAll = false;
         netSavingStatus = 'NO_PRICE_DATA';
       }
 
@@ -679,15 +877,19 @@ export async function planFuelStops(
         verifiedFuelTypes: [...chosen.cand.station.fuelTypes],
         routeKmAtStop: chosen.cand.routeKm,
         fuelBeforeArrivalLitres: fuelBeforeArrival,
+        fuelDeficitLitres,
         fillLitres,
         fuelAfterDepartureLitres: fuelAfterDeparture,
         reachableWithReserve,
         combinedWithRestEventId: combinedRestId,
+        colocationEvidence: chosen.colocationEvidence,
+        restDetourDeduplicated,
         priceTryPerLitre: redact ? null : chosen.priceInfo.priceStr,
         priceSourceKind: chosen.priceInfo.sourceKind,
         priceSourceLabel: chosen.priceInfo.sourceLabel,
         priceObservedAtIso: chosen.priceInfo.observedAtIso,
         priceFreshness: chosen.priceInfo.freshness,
+        taxBasis: chosen.priceInfo.taxBasis,
         detour: {
           detourKm: stopDetour.detourKm,
           detourMinutes: stopDetour.detourMinutes,
@@ -736,6 +938,29 @@ export async function planFuelStops(
           ? 'PARTIAL'
           : 'UNAVAILABLE';
 
+  const spendCoverageStatus: NonNullable<FuelPlanResponse['spendCoverageStatus']> = redact
+    ? 'UNAVAILABLE'
+    : stops.length === 0
+      ? 'UNAVAILABLE'
+      : hasSpendForAll
+        ? 'COMPLETE'
+        : spendKnownCount > 0
+          ? 'PARTIAL'
+          : 'UNAVAILABLE';
+
+  const totalVerifiedDetourKm = stops.length > 0 && hasVerifiedDetourForAll
+    ? round1(totalVerifiedDetourKmSum)
+    : null;
+  const totalVerifiedDetourMinutes = stops.length > 0 && hasVerifiedDetourForAll
+    ? round1(totalVerifiedDetourMinSum)
+    : null;
+  const totalVerifiedDetourCostTry = !redact && stops.length > 0 && hasDetourCostForAll
+    ? totalVerifiedDetourCostDec.toFixed(2)
+    : null;
+  const totalJourneyFuelAndDetourCostTry = !redact && stops.length > 0 && hasSpendForAll && hasDetourCostForAll
+    ? totalSpendDec.plus(totalVerifiedDetourCostDec).toFixed(2)
+    : null;
+
   return {
     schemaVersion: '1.0.0',
     countryScope: 'TR',
@@ -767,6 +992,12 @@ export async function planFuelStops(
       ? null
       : totalVerifiedNetDec.toFixed(2),
     savingsStatus,
+    spendCoverageStatus,
+    totalVerifiedDetourKm,
+    totalVerifiedDetourMinutes,
+    totalVerifiedDetourCostTry,
+    totalJourneyFuelAndDetourCostTry,
+    fuelDeficitWarning: anyFuelDeficit,
     detourGatewayStatus,
     financialsRedacted: redact,
     warnings: Array.from(warnings),

@@ -1,6 +1,7 @@
 import Decimal from 'decimal.js';
 import type {
   DataSourceKind,
+  FuelPlanResponse,
   RouteAlternative,
   RouteEconomicsAlternativeInput,
   RouteEconomicsCompareRequest,
@@ -67,6 +68,7 @@ export interface CompareRouteEconomicsOptions {
 
 export interface DeriveRouteEconomicsInputOptions {
   smartRestPlan?: SmartRestPlanResponse | null;
+  fuelPlan?: FuelPlanResponse | null;
   revenueTry?: string | null;
   parentDataSourceKind?: DataSourceKind;
   provenanceVerified?: boolean;
@@ -282,6 +284,22 @@ export function deriveRouteEconomicsInputFromAlternative(
       ? explicitRevenue
       : snapRevenue;
 
+  const fuelPlan = opts?.fuelPlan ?? null;
+  const nonDeduplicatedFuelStops = fuelPlan
+    ? fuelPlan.stops.filter(s => !s.restDetourDeduplicated)
+    : [];
+  const fuelDetourMinutes = fuelPlan && nonDeduplicatedFuelStops.length > 0
+    ? nonDeduplicatedFuelStops.reduce((sum, s) => sum + (s.detour.source === 'VALHALLA_ROAD' && s.detour.detourMinutes !== null ? s.detour.detourMinutes : 0), 0)
+    : 0;
+  const fuelDetourCostTry = fuelPlan && nonDeduplicatedFuelStops.length > 0 && fuelPlan.totalVerifiedDetourCostTry
+    ? fuelPlan.totalVerifiedDetourCostTry
+    : null;
+  const baseIncludesFuelDetour = Boolean(
+    fuelPlan
+    && fuelPlan.stops.length > 0
+    && fuelPlan.stops.every(s => s.restDetourDeduplicated === true),
+  );
+
   return {
     alternativeId: alt.alternativeId,
     label: alt.label,
@@ -313,9 +331,9 @@ export function deriveRouteEconomicsInputFromAlternative(
     vehicleOperatingCostTry,
     restIncrementalCostTry,
     baseIncludesRestTime,
-    fuelDetourMinutes: 0,
-    fuelDetourCostTry: null,
-    baseIncludesFuelDetour: false,
+    fuelDetourMinutes,
+    fuelDetourCostTry,
+    baseIncludesFuelDetour,
     parkingFeeStatus,
     revenueTry: resolvedRevenueTry,
     legCount: Math.max(1, alt.legs.length),

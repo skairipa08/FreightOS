@@ -25,6 +25,25 @@ import { SchemaPipe, type ApiRequest } from './http';
 const fuelGradeSchema = z.enum(['DIESEL', 'GASOLINE_95', 'LPG_AUTOGAS', 'ADBLUE', 'ELECTRIC']);
 const currencySchema = z.enum(['TRY', 'EUR', 'USD', 'GBP']);
 
+const calibrateApproveSchema = z.object({
+  vehicleId: z.string().uuid(),
+  calibratedLPer100Km: z.number().finite().positive().max(120),
+  maxPayloadKg: z.number().finite().positive().max(100_000).optional(),
+  configuration: z.enum(['TRACTOR_TRAILER', 'RIGID', 'VAN']).default('TRACTOR_TRAILER'),
+  name: z.string().trim().min(1).max(100).optional(),
+  effectiveOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+}).strict();
+
+const calibrateRollbackSchema = z.object({
+  vehicleId: z.string().uuid(),
+  targetProfileId: z.string().uuid(),
+  effectiveOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+}).strict();
+
+function istanbulTodayDateStr(): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date());
+}
+
 const calibrateRequestSchema = z.object({
   vehicleId: z.string().uuid(),
   fills: z.array(z.object({
@@ -331,6 +350,164 @@ export class ReIntelligenceController {
       plate: vehicle.plate,
       ...calibrateFullToFullFuelConsumption(fills),
     };
+  }
+
+  @Post('fuel/calibrate/approve')
+  @OrganizationAccess('finance-profile')
+  async approveFuelCalibration(
+    @Req() req: ApiRequest,
+    @Body(new SchemaPipe(calibrateApproveSchema)) body: z.infer<typeof calibrateApproveSchema>,
+  ) {
+    const organizationId = req.get('x-organization-id') ?? '';
+    const actorId = req.session!.userId;
+    return this.db.$transaction(async (tx) => {
+      const vehicle = await tx.vehicle.findFirst({
+        where: { id: body.vehicleId, organizationId },
+        select: { id: true, plate: true, payloadKg: true },
+      });
+      if (!vehicle) throw new NotFoundException('VEHICLE_NOT_FOUND_IN_ORGANIZATION');
+
+      const scopeKey = `VEHICLE:${vehicle.id}`;
+      const latest = await tx.financeProfile.findFirst({
+        where: { organizationId, kind: 'CONSUMPTION', scopeKey },
+        orderBy: [{ version: 'desc' }],
+      });
+      const nextVersion = (latest?.version ?? 0) + 1;
+      const effectiveOnStr = body.effectiveOn ?? istanbulTodayDateStr();
+      const targetRate = body.calibratedLPer100Km;
+      const prevCfg = (latest?.configuration ?? null) as {
+        configuration?: string;
+        basis?: string;
+        energy?: string;
+        unit?: string;
+        points?: Array<{ kg: string; consumption: string }>;
+      } | null;
+
+      let points: Array<{ kg: string; consumption: string }>;
+      let basisNote: string;
+      if (prevCfg && Array.isArray(prevCfg.points) && prevCfg.points.length >= 2) {
+        const lastPt = prevCfg.points[prevCfg.points.length - 1];
+        const baseRef = Number(lastPt.consumption);
+        const factor = baseRef > 0 && Number.isFinite(baseRef) ? targetRate / baseRef : 1;
+        points = prevCfg.points.map(pt => ({
+          kg: String(pt.kg),
+          consumption: Math.max(0.1, Number(pt.consumption) * factor).toFixed(4),
+        }));
+        basisNote = 'SCALED_FROM_PREVIOUS_CURVE';
+      } else {
+        const maxKg = Math.max(1000, Math.round(body.maxPayloadKg ?? Number(vehicle.payloadKg ?? 24_000)));
+        points = [
+          { kg: '0', consumption: targetRate.toFixed(4) },
+          { kg: String(maxKg), consumption: targetRate.toFixed(4) },
+        ];
+        basisNote = 'CALIBRATED_FLAT_BAND_NO_BASE_CURVE';
+      }
+
+      const curveConfig = {
+        configuration: prevCfg?.configuration ?? body.configuration,
+        basis: prevCfg?.basis ?? 'PAYLOAD_KG',
+        energy: prevCfg?.energy ?? 'DIESEL',
+        unit: prevCfg?.unit ?? 'L_100KM',
+        points,
+        source: {
+          label: `CALIBRATED_FULL_TO_FULL:v${nextVersion}`,
+          evidence: 'B',
+          validOn: effectiveOnStr,
+        },
+      };
+
+      const created = await tx.financeProfile.create({
+        data: {
+          organizationId,
+          kind: 'CONSUMPTION',
+          name: body.name ?? `Full-to-full kalibrasyon (${vehicle.plate}) v${nextVersion}`,
+          version: nextVersion,
+          scopeKey,
+          vehicleId: vehicle.id,
+          effectiveOn: new Date(`${effectiveOnStr}T00:00:00Z`),
+          configuration: curveConfig,
+          actorId,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          organizationId,
+          actorId,
+          action: 'FINANCE_PROFILE_CREATED',
+          resourceId: created.id,
+          requestId: req.requestId ?? 're-intelligence-calibrate-approve',
+        },
+      });
+      return {
+        id: created.id,
+        vehicleId: vehicle.id,
+        version: created.version,
+        effectiveOn: effectiveOnStr,
+        basisNote,
+        sourceLabel: curveConfig.source.label,
+        evidence: 'B' as const,
+        previousProfileId: latest?.id ?? null,
+        points,
+      };
+    });
+  }
+
+  @Post('fuel/calibrate/rollback')
+  @OrganizationAccess('finance-profile')
+  async rollbackFuelCalibration(
+    @Req() req: ApiRequest,
+    @Body(new SchemaPipe(calibrateRollbackSchema)) body: z.infer<typeof calibrateRollbackSchema>,
+  ) {
+    const organizationId = req.get('x-organization-id') ?? '';
+    const actorId = req.session!.userId;
+    return this.db.$transaction(async (tx) => {
+      const scopeKey = `VEHICLE:${body.vehicleId}`;
+      const [target, latest] = await Promise.all([
+        tx.financeProfile.findFirst({
+          where: { id: body.targetProfileId, organizationId, kind: 'CONSUMPTION', scopeKey },
+        }),
+        tx.financeProfile.findFirst({
+          where: { organizationId, kind: 'CONSUMPTION', scopeKey },
+          orderBy: [{ version: 'desc' }],
+        }),
+      ]);
+      if (!target) throw new NotFoundException('CALIBRATION_PROFILE_NOT_FOUND');
+      const nextVersion = (latest?.version ?? 0) + 1;
+      const todayStr = istanbulTodayDateStr();
+      const latestEffStr = latest ? latest.effectiveOn.toISOString().slice(0, 10) : todayStr;
+      // Ensure restored version wins resolveProfile() ordering by taking max(today, latest.effectiveOn)
+      const effectiveOnStr = body.effectiveOn ?? (latestEffStr > todayStr ? latestEffStr : todayStr);
+
+      const created = await tx.financeProfile.create({
+        data: {
+          organizationId,
+          kind: 'CONSUMPTION',
+          name: `${target.name} (rollback v${nextVersion})`.slice(0, 120),
+          version: nextVersion,
+          scopeKey,
+          vehicleId: body.vehicleId,
+          effectiveOn: new Date(`${effectiveOnStr}T00:00:00Z`),
+          configuration: target.configuration as object,
+          actorId,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          organizationId,
+          actorId,
+          action: 'FINANCE_PROFILE_CREATED',
+          resourceId: created.id,
+          requestId: req.requestId ?? 're-intelligence-calibrate-rollback',
+        },
+      });
+      return {
+        id: created.id,
+        restoredFromId: target.id,
+        restoredFromVersion: target.version,
+        version: created.version,
+        effectiveOn: effectiveOnStr,
+      };
+    });
   }
 
   @Post('dispatch/compare')

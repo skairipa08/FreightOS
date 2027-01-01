@@ -340,6 +340,8 @@ POST	/api/v1/re-intelligence/finance/actions/rank	ReIntelligenceController.rankA
 POST	/api/v1/re-intelligence/finance/fleet-forecast	ReIntelligenceController.fleetForecast	SessionGuard+OrganizationGuard	finance-read	live-membership	allow	allow	deny	allow	deny	deny
 POST	/api/v1/re-intelligence/finance/savings-radar	ReIntelligenceController.simulateSavingsRadar	SessionGuard+OrganizationGuard	finance-read	live-membership	allow	allow	deny	allow	deny	deny
 POST	/api/v1/re-intelligence/fuel/calibrate	ReIntelligenceController.calibrateFuel	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
+POST	/api/v1/re-intelligence/fuel/calibrate/approve	ReIntelligenceController.approveFuelCalibration	SessionGuard+OrganizationGuard	finance-profile	live-membership	allow	allow	deny	deny	deny	deny
+POST	/api/v1/re-intelligence/fuel/calibrate/rollback	ReIntelligenceController.rollbackFuelCalibration	SessionGuard+OrganizationGuard	finance-profile	live-membership	allow	allow	deny	deny	deny	deny
 POST	/api/v1/receivables	ReceivablesController.create	SessionGuard+OrganizationGuard	finance-revenue	live-membership	allow	allow	deny	deny	deny	deny
 POST	/api/v1/receivables/:id/cancel	ReceivablesController.cancel	SessionGuard+OrganizationGuard	finance-correct	live-membership	allow	allow	deny	deny	deny	deny
 POST	/api/v1/receivables/:id/payments	ReceivablesController.pay	SessionGuard+OrganizationGuard	finance-revenue	live-membership	allow	allow	deny	deny	deny	deny
