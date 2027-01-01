@@ -44,12 +44,13 @@ jobs:
           DRILL_WEB_IMAGE: freightos-security-web:${{ github.sha }}
           DRILL_POSTGIS_IMAGE: freightos-security-postgis:${{ github.sha }}
         run: python3 scripts/security/recovery-drill.py
-      - name: Publish SBOMs, image dispositions, and provenance manifest
+      - name: Publish raw Trivy reports, SBOMs, dispositions, and provenance manifest
         if: ${{ !cancelled() && steps.tools.conclusion == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: freightos-workspace-sbom
           path: |
+            ${{ runner.temp }}/freightos-security/trivy/*.json
             ${{ runner.temp }}/freightos-security/sbom/*.cdx.json
             ${{ runner.temp }}/freightos-security/image-dispositions/*.json
             ${{ runner.temp }}/freightos-security/provenance/*.json
@@ -70,7 +71,7 @@ jobs:
         with:
           name: freightos-workspace-sbom
           path: ${{ runner.temp }}/provenance-bundle
-      - name: Verify clean provenance manifest before signing
+      - name: Verify clean provenance manifest, SBOMs, and raw Trivy reports before signing
         env:
           EXPECTED_SHA: ${{ github.sha }}
           BUNDLE_DIR: ${{ runner.temp }}/provenance-bundle
@@ -78,15 +79,33 @@ jobs:
           python3 -c '
           import hashlib, json, os, pathlib
           bundle = pathlib.Path(os.environ["BUNDLE_DIR"])
+          expected_sha = os.environ["EXPECTED_SHA"]
           manifest = json.loads((bundle / "provenance/release-provenance.json").read_bytes())
-          assert manifest["build_revision"] == os.environ["EXPECTED_SHA"], "revision mismatch"
+          assert manifest["build_revision"] == expected_sha, "revision mismatch"
+          assert manifest["registry_manifest_signed"] is False, "registry signing unexpected"
           assert set(manifest["artifacts"]) == {"api", "web", "valhalla", "postgis", "clamav", "caddy"}
           for name, item in manifest["artifacts"].items():
               assert item["blocking_count"] == 0, f"{name} blocking"
               assert item["known_unresolved_count"] == 0, f"{name} unresolved"
-              actual = hashlib.sha256((bundle / item["sbom_file"]).read_bytes()).hexdigest()
-              assert actual == item["sbom_sha256"], f"{name} sbom hash mismatch"
-          print("Verified clean provenance manifest for all 6 images")
+              assert item["registry_manifest_signed"] is False, f"{name} registry signing unexpected"
+              disp = json.loads((bundle / "image-dispositions" / f"{name}.json").read_bytes())
+              assert disp["build_revision"] == expected_sha, f"{name} disposition revision mismatch"
+              assert disp["image_id"] == item["image_id"], f"{name} disposition image_id mismatch"
+              assert not disp["blocking"] and not disp["known_unresolved"] and not disp["expired"], f"{name} disposition failed"
+              actual_sbom = hashlib.sha256((bundle / item["sbom_file"]).read_bytes()).hexdigest()
+              assert actual_sbom == item["sbom_sha256"], f"{name} sbom hash mismatch"
+              trivy_bytes = (bundle / item["trivy_report_file"]).read_bytes()
+              actual_trivy = hashlib.sha256(trivy_bytes).hexdigest()
+              assert actual_trivy == item["trivy_report_sha256"], f"{name} trivy report hash mismatch"
+              report = json.loads(trivy_bytes)
+              assert report["SchemaVersion"] == 2, f"{name} invalid trivy schema"
+              assert report["ArtifactName"] == item["image"], f"{name} trivy image mismatch"
+              assert report["Metadata"]["ImageID"] == item["image_id"], f"{name} trivy image_id mismatch"
+              for result in report["Results"]:
+                  for vuln in result.get("Vulnerabilities") or []:
+                      vid = vuln.get("VulnerabilityID")
+                      assert vuln.get("Severity") not in {"HIGH", "CRITICAL"}, f"{name} raw trivy vuln {vid}"
+          print("Verified clean provenance manifest, dispositions, SBOMs, and raw Trivy reports for all 6 images")
           '
       - name: Attest release provenance manifest and Valhalla SBOM
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2

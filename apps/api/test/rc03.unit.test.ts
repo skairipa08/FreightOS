@@ -134,7 +134,9 @@ test('Deployment compose and Caddyfile enforce isolation, limits, healthchecks, 
   const caddyDockerfile = readFileSync(resolve(root, 'infrastructure/deploy/Dockerfile.caddy'), 'utf8');
   assert.match(caddyDockerfile, /^FROM golang:1\.27\.5-alpine3\.25@sha256:[a-f0-9]{64} AS builder$/m);
   assert.match(caddyDockerfile, /^FROM alpine:3\.25\.1@sha256:[a-f0-9]{64}$/m);
-  assert.match(caddyDockerfile, /ARG CADDY_TARBALL_SHA256=[a-f0-9]{64}/);
+  assert.match(caddyDockerfile, /^ARG CADDY_VERSION=v\d+\.\d+\.\d+$/m);
+  assert.match(caddyDockerfile, /^ARG CADDY_COMMIT=[a-f0-9]{40}$/m);
+  assert.match(caddyDockerfile, /^ARG CADDY_MOD_H1=h1:\S+$/m);
   assert.match(compose, /dockerfile: Dockerfile\.clamav/);
   assert.match(readFileSync(resolve(root, 'infrastructure/deploy/Dockerfile.clamav'), 'utf8'),
     /^FROM clamav\/clamav:1\.5\.5@sha256:[a-f0-9]{64}$/m);

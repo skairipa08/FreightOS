@@ -6,6 +6,16 @@ import json
 import re
 from pathlib import Path
 
+CADDY_WRAPPER_MODULE = "freightos.local/caddy-build"
+CADDY_CORE_MODULE = "github.com/caddyserver/caddy/v2"
+DOCKERFILE_BY_ROLE = {
+    "api": Path("infrastructure/deploy/Dockerfile.api"),
+    "web": Path("infrastructure/deploy/Dockerfile.web"),
+    "caddy": Path("infrastructure/deploy/Dockerfile.caddy"),
+    "postgis": Path("infrastructure/deploy/Dockerfile.postgis"),
+    "clamav": Path("infrastructure/deploy/Dockerfile.clamav"),
+}
+
 
 def gateway_identity():
     directory = Path("infrastructure/valhalla")
@@ -18,7 +28,15 @@ def recipe_identity(path: Path):
     return "sha256:" + hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
-def disposition(report, policy, identity, today, release=False):
+def pinned_caddy_version(dockerfile: Path = DOCKERFILE_BY_ROLE["caddy"]) -> str:
+    text = dockerfile.read_text(encoding="utf-8")
+    match = re.search(r"^ARG CADDY_VERSION=(v\d+\.\d+\.\d+)\s*$", text, re.MULTILINE)
+    if not match:
+        raise ValueError("Missing pinned CADDY_VERSION in Dockerfile.caddy")
+    return match.group(1)
+
+
+def disposition(report, policy, identity, today, release=False, expected_caddy_version=None):
     if report.get("SchemaVersion") != 2 or not isinstance(report.get("Results"), list):
         raise ValueError("Invalid Trivy image report")
     metadata = report.get("Metadata") or {}
@@ -34,8 +52,8 @@ def disposition(report, policy, identity, today, release=False):
         if (not result.get("Target") or not result.get("Type") or not isinstance(packages, list)
                 or not packages or any(not p.get("Name") or (not p.get("Version") and not (
                     result["Type"] == "gobinary" and result.get("Target") == "usr/bin/caddy"
-                    and p["Name"] in {"caddy", "github.com/caddyserver/caddy/v2"}
-                    and (artifact.startswith("caddy:") or artifact.startswith("freightos-security-caddy:"))))
+                    and p["Name"] == CADDY_WRAPPER_MODULE
+                    and artifact.startswith("freightos-security-caddy:")))
                     for p in packages)):
             raise ValueError("Incomplete package inventory")
     for prefix, kind in (("freightos-security-valhalla:", "python-pkg"), ("freightos-security-api:", "node-pkg"),
@@ -50,11 +68,18 @@ def disposition(report, policy, identity, today, release=False):
             and {"github.com/tianon/gosu", "stdlib"} <= {p["Name"] for p in r["Packages"]}
             for r in results):
         raise ValueError("Missing PostGIS gosu inventory")
-    if artifact.startswith("freightos-security-caddy:") and not any(
-            r["Type"] == "gobinary" and r["Target"] == "usr/bin/caddy"
-            and "stdlib" in {p["Name"] for p in r["Packages"]}
-            for r in results):
-        raise ValueError("Missing Caddy binary inventory")
+    if artifact.startswith("freightos-security-caddy:") or artifact.startswith("caddy:"):
+        caddy_results = [r for r in results if r["Type"] == "gobinary" and r["Target"] == "usr/bin/caddy"]
+        if not caddy_results:
+            raise ValueError("Missing Caddy binary inventory")
+        pkgs = {p["Name"]: p.get("Version") or "" for r in caddy_results for p in r["Packages"]}
+        core_ver = pkgs.get(CADDY_CORE_MODULE, "")
+        if not core_ver or core_ver == "(devel)":
+            raise ValueError("Missing verifiable Caddy core module version")
+        if expected_caddy_version and core_ver != expected_caddy_version:
+            raise ValueError(f"Caddy core version mismatch: {core_ver} != {expected_caddy_version}")
+        if not pkgs.get("stdlib"):
+            raise ValueError("Missing Caddy Go stdlib inventory")
     reviews = [entry for entry in policy["scopes"].values() if entry["identity"] == identity]
     if len(reviews) > 1:
         raise ValueError("Ambiguous image disposition scope")
@@ -88,6 +113,8 @@ def main():
     parser.add_argument("image")
     parser.add_argument("output", type=Path)
     role = parser.add_mutually_exclusive_group()
+    role.add_argument("--api", action="store_true")
+    role.add_argument("--web", action="store_true")
     role.add_argument("--valhalla", action="store_true")
     role.add_argument("--clamav", action="store_true")
     role.add_argument("--postgis", action="store_true")
@@ -100,21 +127,29 @@ def main():
     if report.get("ArtifactName") != args.image:
         raise ValueError("Trivy report image does not match the requested image")
     policy = json.loads(Path(__file__).with_name("image-dispositions.json").read_bytes())
-    tracked = args.valhalla or args.postgis or args.clamav or args.caddy
-    if args.valhalla:
+    selected_role = next((r for r in ("api", "web", "valhalla", "clamav", "postgis", "caddy") if getattr(args, r)), None)
+    expected_caddy_version = None
+    if selected_role == "valhalla":
         identity = gateway_identity()
-    elif args.postgis:
-        identity = recipe_identity(Path("infrastructure/deploy/Dockerfile.postgis"))
-    elif args.clamav:
-        identity = recipe_identity(Path("infrastructure/deploy/Dockerfile.clamav"))
-    elif args.caddy:
-        identity = recipe_identity(Path("infrastructure/deploy/Dockerfile.caddy"))
+    elif selected_role in DOCKERFILE_BY_ROLE:
+        identity = recipe_identity(DOCKERFILE_BY_ROLE[selected_role])
+        if selected_role == "caddy":
+            expected_caddy_version = pinned_caddy_version()
     else:
         identity = args.image
-    result = disposition(report, policy, identity, datetime.now(timezone.utc).date().isoformat(), args.release)
-    if tracked and result["image_id"] != args.expected_id:
-        raise ValueError("Runtime build and scan identities differ")
-    if tracked:
+    result = disposition(
+        report,
+        policy,
+        identity,
+        datetime.now(timezone.utc).date().isoformat(),
+        args.release,
+        expected_caddy_version=expected_caddy_version,
+    )
+    if selected_role:
+        if not re.fullmatch(r"sha256:[a-f0-9]{64}", args.expected_id or ""):
+            raise ValueError("Missing expected built image ID")
+        if result["image_id"] != args.expected_id:
+            raise ValueError("Runtime build and scan identities differ")
         if not re.fullmatch(r"[a-f0-9]{40}", args.source or ""):
             raise ValueError("Missing runtime build revision")
         result["build_revision"] = args.source
