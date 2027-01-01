@@ -1,6 +1,6 @@
 import type { Exchange } from '@freightos/contracts';
 import type { Prisma } from '@prisma/client';
-import { decimal, money } from './cpie';
+import { decimal, money, validSource } from './cpie';
 
 type FxRow = {
   rateDate: Date;
@@ -155,7 +155,9 @@ export class FinanceFxResolver {
         usedFallback: false,
       };
     }
-    const explicit = explicitExchange.find(r => r.from === src && r.to === dst && r.date === targetDay);
+    const explicit = explicitExchange.find(
+      r => r.from === src && r.to === dst && r.date === targetDay && validSource(r.source, targetDay) && decimal(r.rate).gt(0),
+    );
     if (explicit) {
       return {
         value: decimal(amount.toString()).mul(explicit.rate),

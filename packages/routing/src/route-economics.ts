@@ -112,9 +112,17 @@ export function compareRouteEconomics(
       unknownComponents.push('REST_COST_UNKNOWN');
     }
 
+    const tollTaxBasisUnknown = !verifiedTollFree && tollGross !== null && alt.tollTaxBasis === 'UNKNOWN';
+    if (tollTaxBasisUnknown) {
+      rowWarnings.push('TOLL_TAX_BASIS_UNKNOWN_NOT_PROMOTED_TO_FULL');
+      unknownComponents.push('TOLL_TAX_BASIS_UNKNOWN');
+    }
+
     const tollForEconomicTotal = verifiedTollFree
       ? new Decimal(0)
-      : (parseDec(tollSplit.netExVatTry) ?? tollGross);
+      : tollTaxBasisUnknown
+        ? null
+        : parseDec(tollSplit.netExVatTry);
 
     const knownParts = [fuel, tollForEconomicTotal, ferry, driver, vehicleOp, restInc].filter(
       (x): x is Decimal => x !== null,
@@ -127,7 +135,7 @@ export function compareRouteEconomics(
     const hasAllCore =
       isVerifiedSource
       && fuel !== null
-      && (verifiedTollFree || (tollGross !== null && tariffValidity === 'VALID' && alt.tollOsmGapCount === 0))
+      && (verifiedTollFree || (tollGross !== null && !tollTaxBasisUnknown && tariffValidity === 'VALID' && alt.tollOsmGapCount === 0))
       && (!alt.hasFerry || ferry !== null)
       && driver !== null
       && vehicleOp !== null

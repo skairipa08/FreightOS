@@ -2,6 +2,10 @@
 
 ## Güncel çalışma durumu
 
+2027-01-01T10:42:00+03:00 · Antigravity · ZARVEKT-DEEP-HARDENING-01 · `IN_PROGRESS` · `D:/FreightOS-Worktrees/zarvekt-deep-hardening-01` · `feat/zarvekt-deep-hardening-01` (baseline `8415ee9`). `QUOTA_MONITORING_UNSUPPORTED` (`agy` CLI unavailable; `/usage` user-only; checkpoint commit after every work package). WP2 completed: fixed H-01..H-06 (`@freightos/cpie`, `@freightos/matching`, `@freightos/routing`, `finance-fx.ts`, `matching-candidates.ts`) + golden/property suite (`56/56 PASS`). Baseline unit tests `298/298 PASS` on 2027-01-01. Next: WP3 calendar rollover (`2026-12-31` → `2027-01-01`, `Europe/Istanbul`). Production NO-GO, `LIVE_DATA_PRODUCTION_GATE=false`, `TR-ONLY-01`, `ZARVEKT`.
+
+## Previous sprint
+
 2026-12-31T15:20:00+03:00 · Antigravity · ZARVEKT-INFRA-CONSOLIDATION-01 · D:/FreightOS-Worktrees/zarvekt-infra-consolidation · feat/zarvekt-infra-consolidation (from 7add5ed). Audited PR #99 (5fe9ddd → 7add5ed) + local fe469b9 + main f51337b (FUEL-INTELLIGENCE-01 preserved). Enforced unique required FOS_INGRESS_PREFIX (/24: demo 172.30.251, staging 172.30.252, production 172.30.253, recovery-drill 172.30.250). Hardened compose.production.yaml + start-service.sh to fail closed NO-GO even without compose.no-go.yaml. Fixed tests/e2e/trust.spec.ts (/api/public-status 503). Production NO-GO, LIVE_DATA_PRODUCTION_GATE=false, TR-ONLY-01, ZARVEKT.
 
 ## Previous sprint

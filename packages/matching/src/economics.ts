@@ -134,35 +134,41 @@ export function evaluateEconomics(params: {
     && existing.listingVersion === listing.version
     && existing.vehicleId === vehicle.id
     && (existing.trailerId ?? null) === (trailer?.id ?? null)
+    && (!existing.currency || existing.currency === targetCurrency)
     && existing.coverage === requestedScope
   ) {
-    const comparable = existing.coverage === 'FULL' && existing.profit !== null && existing.evidence !== 'U';
-    return {
-      comparable,
-      economicScope: existing.coverage === 'FULL' ? 'FULL' : existing.coverage === 'VARIABLE' ? 'VARIABLE' : 'UNAVAILABLE',
-      syntheticDistanceUsed: false,
-      routeConfidence,
-      currency: targetCurrency,
-      listingCurrency,
-      revenue: listing.terms.price,
-      fuelLitres: null,
-      knownCost: existing.totalCost,
-      totalCost: existing.totalCost,
-      profit: existing.profit,
-      margin: existing.margin,
-      breakEven: null,
-      targetRevenue: null,
-      costPerKm: null,
-      profitPerKm: null,
-      profitPerDay: existing.profitPerDay,
-      vehicleDays,
-      coverage: existing.coverage,
-      evidence: existing.evidence,
-      missingCategories: existing.profit === null ? ['EXISTING_ESTIMATE_INCOMPLETE'] : [],
-      estimateId: existing.id,
-      estimateFresh: true,
-      explanations: comparable ? ['FRESH_EXISTING_ESTIMATE'] : ['EXISTING_ESTIMATE_INCOMPLETE'],
-    };
+    const estRevenueConv = listing.terms.price !== null
+      ? convert(decimal(listing.terms.price), listingCurrency, targetCurrency, day, finance?.exchange ?? [])
+      : null;
+    if (listing.terms.price === null || estRevenueConv) {
+      const comparable = existing.coverage === 'FULL' && existing.profit !== null && existing.evidence !== 'U';
+      return {
+        comparable,
+        economicScope: existing.coverage === 'FULL' ? 'FULL' : existing.coverage === 'VARIABLE' ? 'VARIABLE' : 'UNAVAILABLE',
+        syntheticDistanceUsed: false,
+        routeConfidence,
+        currency: targetCurrency,
+        listingCurrency,
+        revenue: estRevenueConv ? money(estRevenueConv.value) : null,
+        fuelLitres: null,
+        knownCost: existing.totalCost,
+        totalCost: existing.totalCost,
+        profit: existing.profit,
+        margin: existing.margin,
+        breakEven: null,
+        targetRevenue: null,
+        costPerKm: null,
+        profitPerKm: null,
+        profitPerDay: existing.profitPerDay,
+        vehicleDays,
+        coverage: existing.coverage,
+        evidence: existing.evidence,
+        missingCategories: existing.profit === null ? ['EXISTING_ESTIMATE_INCOMPLETE'] : [],
+        estimateId: existing.id,
+        estimateFresh: true,
+        explanations: comparable ? ['FRESH_EXISTING_ESTIMATE'] : ['EXISTING_ESTIMATE_INCOMPLETE'],
+      };
+    }
   }
 
   if (listing.terms.price === null) {
@@ -346,6 +352,7 @@ function buildLegLines(params: {
   legTotalKm: number;
   legTotalHours: number;
   legVehicleDays: number;
+  baselineTotalKm?: number;
   includeTripFixed: boolean;
   isEmptyReturnOnly: boolean;
   overrideTollAmount?: string;
@@ -356,6 +363,7 @@ function buildLegLines(params: {
     legTotalKm,
     legTotalHours,
     legVehicleDays,
+    baselineTotalKm,
     includeTripFixed,
     isEmptyReturnOnly,
     overrideTollAmount,
@@ -445,12 +453,21 @@ function buildLegLines(params: {
     } else if (entry.category === 'ADBLUE' && entry.unit === 'L') {
       if (isEmptyReturnOnly && legTotalKm === 0) {
         built.push({ ...entry, quantity: '0' });
-      } else {
-        // Approximate AdBlue proportionally only when explicit km ratio exists, or at ~0.015 L/km
-        const estAdBlue = Math.max(0, legTotalKm * 0.015).toFixed(2);
+      } else if (includeTripFixed) {
+        // Outbound baseline keeps the caller's exact declared AdBlue quantity.
+        built.push(entry);
+      } else if (baselineTotalKm !== undefined && baselineTotalKm > 0 && entry.quantity !== undefined) {
+        // Scale strictly from the caller's declared baseline AdBlue intensity (never a magic constant).
+        const estAdBlue = decimal(entry.quantity).mul(legTotalKm).div(baselineTotalKm).toDecimalPlaces(2).toFixed(2);
         built.push({
           ...entry,
           quantity: estAdBlue,
+        });
+      } else {
+        built.push({
+          category: 'ADBLUE',
+          status: 'MISSING',
+          reason: 'ADBLUE_FUEL_RATIO_MISSING',
         });
       }
     } else {
@@ -605,6 +622,11 @@ export function evaluateReturnLoadEconomics(params: {
     missingReasons.push('BASELINE_LOADED_DISTANCE_MISSING');
   }
 
+  const baselineEmptyKmRaw = options.baselineEmptyKm ?? baseline.emptyKm;
+  if (baselineEmptyKmRaw === undefined || !Number.isFinite(Number(baselineEmptyKmRaw)) || Number(baselineEmptyKmRaw) < 0) {
+    missingReasons.push('BASELINE_EMPTY_DISTANCE_MISSING');
+  }
+
   const baselineEmptyReturnKmRaw = options.baselineEmptyReturnKm ?? baseline.emptyReturnKm ?? null;
   if (baselineEmptyReturnKmRaw === null || !Number.isFinite(Number(baselineEmptyReturnKmRaw)) || Number(baselineEmptyReturnKmRaw) < 0) {
     missingReasons.push('BASELINE_EMPTY_RETURN_DISTANCE_MISSING');
@@ -617,6 +639,7 @@ export function evaluateReturnLoadEconomics(params: {
     || returnApproachEmptyKm === null
     || returnPostEmptyKm === null
     || baselinePayloadKg === null
+    || baselineEmptyKmRaw === undefined
     || baselineEmptyReturnKmRaw === null
   ) {
     return failReturn(missingReasons, {
@@ -626,7 +649,7 @@ export function evaluateReturnLoadEconomics(params: {
   }
 
   const outboundLoadedKm = decimal(baselineLoadedKmRaw);
-  const outboundEmptyKm = decimal(options.baselineEmptyKm ?? baseline.emptyKm ?? '0');
+  const outboundEmptyKm = decimal(baselineEmptyKmRaw);
   const outboundTotalKm = outboundLoadedKm.add(outboundEmptyKm).toNumber();
   const outboundDriveHours = decimal(baseline.driveHours);
   const outboundWaitHours = decimal(baseline.waitHours);
@@ -692,6 +715,7 @@ export function evaluateReturnLoadEconomics(params: {
         legTotalKm: outboundTotalKm,
         legTotalHours: outboundDriveHours.add(outboundWaitHours).toNumber(),
         legVehicleDays: outboundDays.toNumber(),
+        baselineTotalKm: outboundTotalKm,
         includeTripFixed: true,
         isEmptyReturnOnly: false,
         currency: targetCurrency,
@@ -726,6 +750,7 @@ export function evaluateReturnLoadEconomics(params: {
         legTotalKm: emptyReturnKm.toNumber(),
         legTotalHours: emptyReturnDriveHours,
         legVehicleDays: emptyReturnDays,
+        baselineTotalKm: outboundTotalKm,
         includeTripFixed: false,
         isEmptyReturnOnly: true,
         overrideTollAmount: options.baselineTollAmount,
@@ -761,6 +786,7 @@ export function evaluateReturnLoadEconomics(params: {
         legTotalKm: returnLegTotalKm,
         legTotalHours: returnDriveHours + returnWaitHours,
         legVehicleDays: returnDays.toNumber(),
+        baselineTotalKm: outboundTotalKm,
         includeTripFixed: false,
         isEmptyReturnOnly: false,
         overrideTollAmount: options.returnTollAmount,

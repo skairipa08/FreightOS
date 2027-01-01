@@ -612,8 +612,9 @@ export class CandidateFinder {
 
         const parsedResult = calculationResult.safeParse(est.result);
         if (!parsedResult.success) continue;
-        // 13. CPIE engine version match
+        // 13. CPIE engine version and currency match
         if (parsedResult.data.engineVersion !== engineVersion) continue;
+        if (parsedResult.data.currency !== currency) continue;
         if ((parsedResult.data.coverage ?? 'PARTIAL') !== requestedScope) continue;
 
         existingEstimate = {
@@ -621,6 +622,7 @@ export class CandidateFinder {
           listingVersion: est.listingVersion,
           vehicleId: vehicle.id,
           trailerId: trailer?.id ?? null,
+          currency: parsedResult.data.currency,
           profit: parsedResult.data.profit,
           totalCost: parsedResult.data.totalCost,
           margin: parsedResult.data.margin,

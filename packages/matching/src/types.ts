@@ -140,6 +140,7 @@ export interface MatchingFinanceContext {
     listingVersion: number;
     vehicleId: string | null;
     trailerId: string | null;
+    currency?: FinanceCurrency;
     profit: string | null;
     totalCost: string | null;
     margin: string | null;
