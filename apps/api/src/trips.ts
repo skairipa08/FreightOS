@@ -17,7 +17,7 @@ import { SchemaPipe, type ApiRequest } from './http';
 import { Contract } from './openapi';
 import { notice } from './marketplace-access';
 import { operationConflict, OperationsStore, OperationsStoreModule } from './operations-store';
-import { driverIdle, runningTrip, usesVehicle, vehicleBusy, vehicleIdle, verifyAssignment } from './trip-rules';
+import { driverIdle, runningTrip, usesVehicle, vehicleIdle, verifyAssignment } from './trip-rules';
 
 export function tripItem(row: TripRow) {
   return tripItemSchema.parse({ ...row, plannedPickup: row.plannedPickup.toISOString(), plannedDelivery: row.plannedDelivery.toISOString(),
