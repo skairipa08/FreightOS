@@ -1,11 +1,21 @@
 {
   "expires_utc": "2027-01-15",
-  "disposition": "Zero active image CVE exceptions. All prior Caddy, PostGIS/gosu, ClamAV, and Valhalla HIGH/CRITICAL matches were remediated at source. Expiry applies strictly to any future exception added here.",
+  "disposition": "Zero active image CVE exceptions. All 6 runtime images bind scan identities to built image IDs and recipe hashes. Expiry applies strictly to any future exception added here.",
   "owner": "FreightOS repository owner and independent security reviewer",
   "scopes": {
+    "api": {
+      "identity": "sha256:d78f79c73fd5c7929c57d210937b7057485b3b4b1b6ceb85a2afc81ccfa59f57",
+      "reason": "Hardened multi-stage API image bound to built image ID and revision. Zero reviewed exceptions.",
+      "matches": []
+    },
+    "web": {
+      "identity": "sha256:12aaf3f3f88a8b2031ebea9ba7e20d1e864548c49de7fc7d6af288297729841a",
+      "reason": "Hardened multi-stage web image bound to built image ID and revision. Zero reviewed exceptions.",
+      "matches": []
+    },
     "caddy": {
-      "identity": "sha256:45d9a451c78505e141e5934bff3ac0f9daa88bceb251d00217df7705fb1a36bd",
-      "reason": "Rebuilt from pinned Caddy v2.11.9 commit with Go 1.27.5, Alpine 3.25.1, smallstep/certificates v0.31.0 (removes go-jose/v3), klauspost/compress v1.21.0, and golang.org/x/net v0.65.0. Zero reviewed exceptions.",
+      "identity": "sha256:90c779b71e61db4c49d4b2bbd58900ae3b986d82a1029520423d18d437307b4e",
+      "reason": "Wrapper-module build embedding github.com/caddyserver/caddy/v2 v2.11.9 (h1 verified) with Go 1.27.5, Alpine 3.25.1, smallstep/certificates v0.31.0, klauspost/compress v1.21.0, and golang.org/x/net v0.65.0. Zero reviewed exceptions.",
       "matches": []
     },
     "postgis": {
@@ -20,7 +30,7 @@
     },
     "valhalla": {
       "identity": "sha256:066cdfd6b28d5828f9c82b80c4997af3b4796f0c862e7b9b9d8f576cef2d38a9",
-      "reason": "No reviewed exceptions. CI attests provenance manifest and CycloneDX SBOM via GitHub Artifact Attestations; signed OCI registry manifest digest remains required before production release.",
+      "reason": "No reviewed exceptions. CI attests provenance manifest and CycloneDX SBOM via GitHub Artifact Attestations; signed OCI registry manifest digest remains pending explicit authorization.",
       "matches": []
     }
   }
