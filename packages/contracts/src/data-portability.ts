@@ -13,6 +13,15 @@ export const importDatasetKindSchema = z.enum([
 export const importJobStatusSchema = z.enum(['PREVIEWED', 'COMMITTED', 'FAILED']);
 export const exportJobStatusSchema = z.enum(['QUEUED', 'PROCESSING', 'READY', 'FAILED', 'EXPIRED']);
 
+export const importRowPreviewStatusSchema = z.enum(['VALID', 'DUPLICATE', 'ERROR']);
+export type ImportRowPreviewStatus = z.infer<typeof importRowPreviewStatusSchema>;
+
+export const commitImportInputSchema = z.strictObject({
+  expectedFileHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  confirmCommit: z.literal(true).optional(),
+});
+export type CommitImportInput = z.infer<typeof commitImportInputSchema>;
+
 export const importRowErrorSchema = z.object({
   row: z.number().int().positive(),
   column: z.string().nullable(),
@@ -42,6 +51,11 @@ export const dataImportJobViewSchema = z.object({
   errors: z.array(importRowErrorSchema),
   sampleRows: z.array(z.record(z.string(), z.unknown())),
   mapping: z.record(z.string(), z.string()),
+  previewDetails: z.array(z.object({
+    row: z.number().int().positive(),
+    status: importRowPreviewStatusSchema,
+    reason: z.string().nullable().optional(),
+  })).optional(),
   committedAt: z.iso.datetime().nullable(),
   createdAt: z.iso.datetime(),
 });

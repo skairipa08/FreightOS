@@ -3422,3 +3422,17 @@ model DocumentInvoicePaymentRefund {
   @@index([organizationId, invoiceId, refundedOn])
   @@index([organizationId, refundedOn])
 }
+
+model BulkOperationIdempotency {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  scope          String   @db.VarChar(80)
+  idempotencyKey String   @db.VarChar(160)
+  payloadHash    String   @db.VarChar(64)
+  responseJson   Json
+  actorId        String   @db.Uuid
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([organizationId, scope, idempotencyKey])
+  @@index([organizationId, scope, createdAt(sort: Desc)])
+}

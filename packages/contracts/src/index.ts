@@ -122,3 +122,12 @@ export * from './live-data';
 export * from './recurring';
 export * from './driver-marketplace';
 export * from './ops-assistant';
+
+export const bulkFreightArchiveSchema = z.strictObject({
+  items: z.array(z.strictObject({
+    id: idSchema,
+    version: z.number().int().positive(),
+  })).min(1).max(50),
+  idempotencyKey: z.string().trim().min(8).max(160),
+});
+export type BulkFreightArchiveInput = z.infer<typeof bulkFreightArchiveSchema>;
