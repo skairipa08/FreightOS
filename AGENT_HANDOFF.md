@@ -2,7 +2,7 @@
 
 ## Güncel çalışma durumu
 
-2027-01-01T10:47:00+03:00 · Antigravity · ZARVEKT-DEEP-HARDENING-01 · `IN_PROGRESS` · `D:/FreightOS-Worktrees/zarvekt-deep-hardening-01` · `feat/zarvekt-deep-hardening-01` (baseline `8415ee9`, WP2 checkpoint `0c3d197`). `QUOTA_MONITORING_UNSUPPORTED` (`agy` CLI unavailable; `/usage` user-only). WP3 completed: added `istanbul-time.ts`, fixed H-07..H-13, H-15 (`Europe/Istanbul` rollover + future `validFrom` + server tariff expiry check), and fixed **P0 H-16** (infinite loop in `simulateDriverHours` when hitting 90h fortnightly limit). Verified `52/52` WP3 unit tests PASS. Next: WP1 full 7-persona operational simulation (demo & private). Production NO-GO, `LIVE_DATA_PRODUCTION_GATE=false`, `TR-ONLY-01`, `ZARVEKT`.
+2027-01-01T10:55:00+03:00 · Antigravity · ZARVEKT-DEEP-HARDENING-01 · `IN_PROGRESS` · `D:/FreightOS-Worktrees/zarvekt-deep-hardening-01` · `feat/zarvekt-deep-hardening-01` (baseline `8415ee9`, WP2 `0c3d197`, WP3 `be1cce6`). `QUOTA_MONITORING_UNSUPPORTED`. Completed WP1 (7/7 7-persona simulation + 6-role browser checks, 0 demo API leaks), WP5 (H-17 `/pricing` mobile Axe + H-18 `/app/jobs` `@freightos/matching` leak fixed; 0 overflow, 0 Axe violations), WP4 (H-14 bounded LRU + clone immutability, 5/5 resilience tests, isolated DB outage `ready=503`→`200` & `pg_dump`/`pg_restore` `158->158` tables), WP7 (5/5 security suite + `test-gates.py` 10/10). Next: WP6 1/10/50/250 vehicle benchmarks & optimization. Production NO-GO, `LIVE_DATA_PRODUCTION_GATE=false`, `TR-ONLY-01`, `ZARVEKT`.
 
 ## Previous sprint
 
