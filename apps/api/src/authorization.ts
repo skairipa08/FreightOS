@@ -9,6 +9,7 @@ import { SessionGuard, AuthModule, sensitiveRoles, sessionToken } from './auth';
 import { AuditLogs, AuditLogsModule } from './audit-logs';
 import type { ApiRequest } from './http';
 import { Memberships, MembershipsModule } from './memberships';
+import { istanbulPeriod } from './istanbul-time';
 
 export type Permission = 'trust-self' | 'driver-tasks' | 'delivery-proof' | 'read' | 'write' | 'archive' | 'team' | 'settings' | 'fleet-manage' | 'dispatch' | 'finance-read' | 'finance-estimate'
   | 'finance-profile' | 'finance-cost' | 'finance-revenue' | 'finance-correct' | 'finance-export' | 'marketplace-write' | 'marketplace-book'
@@ -84,7 +85,7 @@ class OrganizationGuard implements CanActivate {
         throw new ForbiddenException({ code: 'MFA_REQUIRED', message: 'Güncel iki aşamalı doğrulama gerekli.' });
       }
     }
-    const period=new Date().toISOString().slice(0,7);
+    const period = istanbulPeriod();
     const key={organizationId:organizationId.data,period};
     await this.db.billingUsage.upsert({where:{organizationId_period:key},create:{...key,api:1},update:{api:{increment:1}}});
     if (request.requestId) {

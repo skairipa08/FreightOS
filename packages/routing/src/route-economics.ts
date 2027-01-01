@@ -10,6 +10,7 @@ import {
   splitTurkishTollVat,
   TURKISH_TARIFF_VERIFIED_UNTIL,
 } from './tr-toll-tariffs';
+import { getLocalHourAndDayOfWeek } from './timeline';
 
 function parseDec(v: string | null | undefined): Decimal | null {
   if (v === null || v === undefined || v.trim() === '') return null;
@@ -35,7 +36,7 @@ function parseDec(v: string | null | undefined): Decimal | null {
 export function compareRouteEconomics(
   input: RouteEconomicsCompareRequest,
 ): RouteEconomicsCompareResponse {
-  const effectiveDateIso = input.effectiveDateIso ?? new Date().toISOString().slice(0, 10);
+  const effectiveDateIso = input.effectiveDateIso ?? getLocalHourAndDayOfWeek(new Date().toISOString(), 'Europe/Istanbul').localDate;
   const warnings = new Set<string>();
   const redact = input.redactFinancials;
 
@@ -51,11 +52,14 @@ export function compareRouteEconomics(
     );
     // Require POSITIVE evidence for toll-free classification; missing data is NEVER zero.
     const verifiedTollFree = alt.isTollFree && alt.tollFreeEvidence === 'VERIFIED_ZERO_TOLL';
+    const serverTariffValidity = evaluateTurkishTariffValidity(effectiveDateIso, alt.tariffVersion);
     const tariffValidity = verifiedTollFree
       ? 'VALID'
-      : alt.tollTariffValidity !== 'UNKNOWN'
-        ? alt.tollTariffValidity
-        : evaluateTurkishTariffValidity(effectiveDateIso, alt.tariffVersion);
+      : serverTariffValidity === 'EXPIRED_AFTER_CHECKED_UNTIL'
+        ? 'EXPIRED_AFTER_CHECKED_UNTIL'
+        : alt.tollTariffValidity !== 'UNKNOWN'
+          ? alt.tollTariffValidity
+          : serverTariffValidity;
 
     const rowWarnings: string[] = [];
     const unknownComponents: string[] = [];

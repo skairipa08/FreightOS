@@ -2,7 +2,7 @@
 
 ## Güncel çalışma durumu
 
-2027-01-01T10:42:00+03:00 · Antigravity · ZARVEKT-DEEP-HARDENING-01 · `IN_PROGRESS` · `D:/FreightOS-Worktrees/zarvekt-deep-hardening-01` · `feat/zarvekt-deep-hardening-01` (baseline `8415ee9`). `QUOTA_MONITORING_UNSUPPORTED` (`agy` CLI unavailable; `/usage` user-only; checkpoint commit after every work package). WP2 completed: fixed H-01..H-06 (`@freightos/cpie`, `@freightos/matching`, `@freightos/routing`, `finance-fx.ts`, `matching-candidates.ts`) + golden/property suite (`56/56 PASS`). Baseline unit tests `298/298 PASS` on 2027-01-01. Next: WP3 calendar rollover (`2026-12-31` → `2027-01-01`, `Europe/Istanbul`). Production NO-GO, `LIVE_DATA_PRODUCTION_GATE=false`, `TR-ONLY-01`, `ZARVEKT`.
+2027-01-01T10:47:00+03:00 · Antigravity · ZARVEKT-DEEP-HARDENING-01 · `IN_PROGRESS` · `D:/FreightOS-Worktrees/zarvekt-deep-hardening-01` · `feat/zarvekt-deep-hardening-01` (baseline `8415ee9`, WP2 checkpoint `0c3d197`). `QUOTA_MONITORING_UNSUPPORTED` (`agy` CLI unavailable; `/usage` user-only). WP3 completed: added `istanbul-time.ts`, fixed H-07..H-13, H-15 (`Europe/Istanbul` rollover + future `validFrom` + server tariff expiry check), and fixed **P0 H-16** (infinite loop in `simulateDriverHours` when hitting 90h fortnightly limit). Verified `52/52` WP3 unit tests PASS. Next: WP1 full 7-persona operational simulation (demo & private). Production NO-GO, `LIVE_DATA_PRODUCTION_GATE=false`, `TR-ONLY-01`, `ZARVEKT`.
 
 ## Previous sprint
 

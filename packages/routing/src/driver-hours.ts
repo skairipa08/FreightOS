@@ -288,6 +288,9 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
         if (appliedCompMin > 0) {
           owedWeeklyRestCompMin = 0;
         }
+        // Track rolling previous-week driving so crossing a weekly rest rolls the 2-week (fortnightly)
+        // window cleanly instead of infinite-looping at fortnightlyDriveLimitMin forever.
+        const prevWeeklyDrive = weeklyDrive;
         segEvents.push(ev);
         allEvents.push(ev);
         segRest += weeklyRestDur;
@@ -296,6 +299,15 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
         sinceBreak = 0;
         dailyDrive = 0;
         weeklyDrive = 0;
+        // Under EU 561 / AETR / KTY Md.98, after a weekly rest a new week begins; the oldest week
+        // drops out of the 2-week window, leaving only the just-completed week's driving.
+        fortnightlyDrive = Math.min(fortnightlyDrive, prevWeeklyDrive);
+        // If even after rolling out the prior week fortnightlyDrive still hits the cap, guard
+        // against non-terminating loops by halting simulation with an explicit compliance warning.
+        if (fortnightlyDrive >= rules.fortnightlyDriveLimitMin) {
+          warnings.push('FORTNIGHTLY_DRIVING_LIMIT_REQUIRES_MULTI_WEEK_REST');
+          break;
+        }
         extendedUsedThisWeek = 0;
         reducedRestsUsed = 0;
         elapsedSinceWeeklyRestMin = 0;
@@ -508,7 +520,7 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
 
   const complianceStatus: DriverComplianceSummary['complianceStatus'] = !allDriverHistoryConfirmed
     ? 'UNVERIFIED_MISSING_DRIVER_HISTORY'
-    : deliveryStatus === 'MISSES_WINDOW'
+    : deliveryStatus === 'MISSES_WINDOW' || warnings.includes('FORTNIGHTLY_DRIVING_LIMIT_REQUIRES_MULTI_WEEK_REST')
       ? 'NON_COMPLIANT_WINDOW'
       : 'COMPLIANT_VERIFIED';
 

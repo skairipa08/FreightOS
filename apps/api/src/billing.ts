@@ -13,6 +13,7 @@ import {
 import type { z } from 'zod';
 import { AuditLogs } from './audit-logs';
 import { AuthorizationModule, OrganizationAccess } from './authorization';
+import { istanbulPeriod } from './istanbul-time';
 import {
   access,
   activate,
@@ -381,7 +382,7 @@ async function postLedger(
   record: (kind: string, payload: unknown, end?: Date, unique?: string) => Promise<unknown>,
 ) {
   if (c.category === 'sms') {
-    const period = now.toISOString().slice(0, 7);
+    const period = istanbulPeriod(now);
     const key = { organizationId, period };
     const limit = resourceLimit(await access(tx, organizationId, (await catalog(tx)).policy), 'sms');
     if (c.amount > 2147483647) conflict('SMS_LIMIT');
