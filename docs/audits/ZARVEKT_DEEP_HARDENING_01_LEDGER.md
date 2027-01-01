@@ -1,6 +1,7 @@
 # ZARVEKT-DEEP-HARDENING-01 — Bulgular Kayıt Defteri (P0–P3)
 
-- **Taban SHA:** `8415ee9` (`origin/main`, PR #102 — `SEC-IMAGE-CLOSURE-01`)
+- **Taban SHA:** `8415ee9` (başlangıç, PR #102 — `SEC-IMAGE-CLOSURE-01`), rebase sonrası **`5b94978`** (`origin/main`, PR #104 — `SEC-IMAGE-CLOSURE-01-FIX`)
+- **Commit zinciri (rebase sonrası):** `594c8ad` (WP2), `58599bd` (WP3), `4ef983c` (WP1/WP5/WP4/WP7), `71699e8` (WP6), `2764245` (test kaydı + lint temizliği)
 - **Dal:** `feat/zarvekt-deep-hardening-01`
 - **İzole çalışma ağacı:** `D:/FreightOS-Worktrees/zarvekt-deep-hardening-01`
 - **İzole altyapı:** Docker PostGIS `zarvekt-hardening-db` (`127.0.0.1:55441/freightos`), `zarvekt-hardening-db-test` (`127.0.0.1:55442/freightos_test`), API `127.0.0.1:3411`, Web `127.0.0.1:3410`
@@ -66,3 +67,16 @@
 ### Güvenlik Taraması (WP6/WP7)
 
 - `semgrep scan --config p/typescript --config p/owasp-top-ten --quiet --error` (8 değiştirilen güvenlik/API dosyası): **0 bulgu** (çıkış kodu `0`).
+- `python scripts/security/test-gates.py`: **11/11 PASS** (`0.617s`).
+
+## Final Doğrulama Döngüsü (WP8 — tek temiz koşum)
+
+- `corepack pnpm build`: **7/7 PASS**
+- `corepack pnpm typecheck`: **12/12 PASS**
+- `corepack pnpm lint` (+ `check-real-map-policy.mjs`): **PASS** (`0` hata, `3` mevcut `<img>` uyarısı, `0` harita ihlali)
+- `corepack pnpm check:i18n`: **PASS** (`messages 86 TR en/de`, `presentationCopy 86 TR en/de`, `homeCopy 56 TR en/de`, `contentByLocale 33 TR en`)
+- `corepack pnpm test`: **PASS** (`preview/worker.test.cjs` **3/3** + API unit **317/317**, 8 suite — WP2/WP3 sertleştirme testleri dahil)
+- `corepack pnpm test:migration`: **PASS** (tüm yükseltme zinciri)
+- `corepack pnpm test:integration`: **PASS** (32 suite; `SEC03_MATRIX.tsv`, `hardening-operational-simulation`, `hardening-resilience`, `hardening-security`, `ADMIN-06` dahil)
+- `corepack pnpm test:e2e`: **76 geçti, 3 atlandı, 1 ortam kaynaklı başarısız** (`tests/e2e/map-demo.spec.ts:79` — izole `.env` içinde `CUSTOM_ROUTING_BASE_URL` tanımlı olmadığı için beklenen fail-closed `503` konsol mesajı; `design-lock.spec.ts` ve tüm diğer ekranlar referanslara dokunulmadan geçti)
+- `corepack pnpm test:e2e:backend`: **17/17 PASS** (izole port `3412`/`3102`)
