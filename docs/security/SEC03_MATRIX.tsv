@@ -126,6 +126,7 @@ GET	/api/v1/organization-management/profile	OrganizationManagementController.det
 GET	/api/v1/organization-management/team	OrganizationManagementController.team	SessionGuard+OrganizationGuard	team	live-membership	allow	allow	deny	deny	deny	deny
 GET	/api/v1/organizations	OrganizationsController.list	SessionGuard	custom	review-handler	custom	custom	custom	custom	custom	custom
 GET	/api/v1/organizations/:id	OrganizationsController.get	SessionGuard	custom	review-handler	custom	custom	custom	custom	custom	custom
+GET	/api/v1/pilot/calibration/accuracy	PilotController.calibrationAccuracy	SessionGuard+OrganizationGuard	finance-read	live-membership	allow	allow	deny	allow	deny	deny
 GET	/api/v1/pilot/calibration/proposals	PilotController.listCalibration	SessionGuard+OrganizationGuard	finance-read	live-membership	allow	allow	deny	allow	deny	deny
 GET	/api/v1/pilot/decisions	PilotController.listDecisions	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
 GET	/api/v1/pilot/metrics	PilotController.metrics	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
@@ -278,6 +279,7 @@ POST	/api/v1/driver-portal/sms-document	DriverPortalController.sendDocSms	Sessio
 POST	/api/v1/drivers	DriverController.create	SessionGuard+OrganizationGuard	fleet-manage	live-membership	allow	allow	deny	deny	deny	deny
 POST	/api/v1/finance/cost-profiles	FinanceController.createProfile	SessionGuard+OrganizationGuard	finance-profile	live-membership	allow	allow	deny	deny	deny	deny
 POST	/api/v1/finance/estimates	FinanceController.save	SessionGuard+OrganizationGuard	finance-estimate	live-membership	allow	allow	allow	deny	deny	deny
+POST	/api/v1/finance/estimates/analyze	FinanceController.analyze	SessionGuard+OrganizationGuard	finance-estimate	live-membership	allow	allow	allow	deny	deny	deny
 POST	/api/v1/finance/estimates/calculate	FinanceController.calculate	SessionGuard+OrganizationGuard	finance-estimate	live-membership	allow	allow	allow	deny	deny	deny
 POST	/api/v1/finance/fleet/fixed-costs	FinanceFleetController.createFixedCost	SessionGuard+OrganizationGuard	finance-cost	live-membership	allow	allow	deny	deny	deny	deny
 POST	/api/v1/finance/invoices	InvoiceReconciliationController.create	SessionGuard+OrganizationGuard	finance-cost	live-membership	allow	allow	deny	deny	deny	deny
