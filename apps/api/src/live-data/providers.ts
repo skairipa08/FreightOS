@@ -460,27 +460,39 @@ export async function fetchKgmTariffCatalog(
   let rejected = 0;
   let sourceSha256 = res.sha256;
   if (tariffsJsonPath) {
-    const rawText = await readFile(tariffsJsonPath, 'utf-8');
-    sourceSha256 = sha256Hex(rawText);
-    const rawArray = JSON.parse(rawText);
-    if (!Array.isArray(rawArray)) {
-      throw new Error('KGM_TARIFFS_JSON_NOT_ARRAY');
-    }
-    for (let i = 0; i < rawArray.length; i++) {
-      const item = rawArray[i];
-      const parsed = kgmTariffEntryImportSchema.safeParse(item);
-      if (parsed.success && parsed.data.amountTry > 0) {
-        entries.push(parsed.data);
-      } else {
-        rejected++;
-        rejectedSamples.push({
-          index: i,
-          reason: 'SCHEMA_VALIDATION_FAILED',
-          detail: parsed.success
-            ? `Non-positive amountTry=${String(parsed.data.amountTry)}`
-            : parsed.error.issues.map(iss => `${iss.path.join('.')}:${iss.message}`).join('; '),
-        });
+    const filePaths = tariffsJsonPath
+      .split(';')
+      .map((p) => p.trim())
+      .filter((p) => p.length > 0);
+    if (filePaths.length > 0) {
+      const fileHashes: string[] = [];
+      let globalIndex = 0;
+      for (const filePath of filePaths) {
+        const rawText = await readFile(filePath, 'utf-8');
+        fileHashes.push(sha256Hex(rawText));
+        const rawArray = JSON.parse(rawText);
+        if (!Array.isArray(rawArray)) {
+          throw new Error('KGM_TARIFFS_JSON_NOT_ARRAY');
+        }
+        for (let i = 0; i < rawArray.length; i++) {
+          const item = rawArray[i];
+          const parsed = kgmTariffEntryImportSchema.safeParse(item);
+          if (parsed.success && parsed.data.amountTry > 0) {
+            entries.push(parsed.data);
+          } else {
+            rejected++;
+            rejectedSamples.push({
+              index: globalIndex,
+              reason: 'SCHEMA_VALIDATION_FAILED',
+              detail: parsed.success
+                ? `Non-positive amountTry=${String(parsed.data.amountTry)}`
+                : parsed.error.issues.map(iss => `${iss.path.join('.')}:${iss.message}`).join('; '),
+            });
+          }
+          globalIndex++;
+        }
       }
+      sourceSha256 = fileHashes.length === 1 ? fileHashes[0]! : sha256Hex(fileHashes.join(':'));
     }
   }
 

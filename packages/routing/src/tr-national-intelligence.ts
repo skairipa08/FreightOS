@@ -75,12 +75,28 @@ export function mapTruckProfileToKgmClass(params: {
   return 5;
 }
 
+const TURKISH_PLAZA_ALIASES: Readonly<Record<string, string>> = {
+  'MERMECİLER': 'MERMERCİLER',
+  'MERMECILER': 'MERMERCİLER',
+};
+
+export function normalizeTurkishPlazaName(value: string): string {
+  const collapsed = value
+    .trim()
+    .replace(/\s*-\s*/g, '-')
+    .replace(/\s+/g, ' ')
+    .toLocaleUpperCase('tr-TR');
+  return TURKISH_PLAZA_ALIASES[collapsed]
+    ?? collapsed.replace(/(^|[\s-])MERMEC[İI]LER(?=$|[\s-])/g, '$1MERMERCİLER');
+}
+
 function normPlaza(value: string): string {
-  return value.trim().replace(/\s*-\s*/g, '-').replace(/\s+/g, ' ').toUpperCase();
+  return normalizeTurkishPlazaName(value);
 }
 
 function validTariffDay(day: string): boolean {
-  const ms = Date.parse(day);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+  const ms = Date.parse(`${day}T00:00:00Z`);
   return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === day;
 }
 
@@ -141,12 +157,14 @@ export function evaluateTurkishKgmTariffEvents(params: {
   const resolvedBridges: Array<{ passage: KgmCorridorPassage; row: KgmTariffMatrixRow }> = [];
   const unresolvedPassages: string[] = [];
 
+  const ISO_INSTANT_T_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/;
   const seenCrossings = new Set<string>();
   for (let idx = 0; idx < passages.length; idx++) {
     const passage = passages[idx]!;
-    const instant = Date.parse(passage.crossingAtIso);
-    if (!Number.isFinite(instant) || !validTariffDay(passage.crossingAtIso.slice(0, 10))
-      || !/(Z|[+-]\d{2}:\d{2})$/.test(passage.crossingAtIso)) {
+    const trimmedCrossing = passage.crossingAtIso.trim();
+    const instant = Date.parse(trimmedCrossing);
+    if (!Number.isFinite(instant) || !validTariffDay(trimmedCrossing.slice(0, 10))
+      || !ISO_INSTANT_T_RE.test(trimmedCrossing)) {
       unresolvedPassages.push(passage.corridorCode + ':INVALID_CROSSING_TIME');
       continue;
     }

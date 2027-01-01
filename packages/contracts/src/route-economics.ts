@@ -34,6 +34,13 @@ export const turkishAuthorizedTariffSourceSchema = z.object({
 });
 export type TurkishAuthorizedTariffSource = z.infer<typeof turkishAuthorizedTariffSourceSchema>;
 
+export const tollCrossingEventSchema = z.object({
+  crossingAtIso: z.iso.datetime({ offset: true }),
+  tariffVersion: z.string().min(1).nullable(),
+  sourceDocument: z.string().min(1).nullable().optional(),
+});
+export type TollCrossingEvent = z.infer<typeof tollCrossingEventSchema>;
+
 export const routeEconomicsLegKindSchema = z.enum(['EMPTY', 'LOADED', 'DEADHEAD', 'RETURN_LOADED', 'MULTI_STOP']);
 
 const nonNegativeDecimalString = z.string().trim().regex(/^\d+(?:\.\d+)?$/);
@@ -56,7 +63,7 @@ export const routeEconomicsAlternativeInputSchema = z.strictObject({
   fuelCostTry: nonNegativeDecimalString.nullable(),
   tollCostTry: nonNegativeDecimalString.nullable(),
   tollTariffValidity: turkishTariffValidityStatusSchema.default('UNKNOWN'),
-  tollCrossingTimesIso: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/)).max(50).optional(),
+  tollCrossingTimesIso: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/)).max(50).optional(),
   tollTaxBasis: turkishTollTaxBasisSchema.default('KDV_INCLUSIVE'),
   tollOsmGapCount: z.number().int().nonnegative().default(0),
   ferryCostTry: nonNegativeDecimalString.nullable(),
@@ -73,6 +80,7 @@ export const routeEconomicsAlternativeInputSchema = z.strictObject({
   multiStop: z.boolean().default(false),
   dataSourceKind: z.enum(['LIVE_PROVIDER', 'FIXTURE_SYNTHETIC', 'UNAVAILABLE']).default('UNAVAILABLE'),
   tariffVersion: z.string().nullable().default(null),
+  tollCrossingEvents: z.array(tollCrossingEventSchema).max(50).optional(),
   vatRate: z.string().regex(/^0\.\d{1,4}$/).default('0.20'),
 });
 export type RouteEconomicsAlternativeInput = z.infer<typeof routeEconomicsAlternativeInputSchema>;
@@ -138,6 +146,7 @@ export const routeEconomicsComparisonRowSchema = z.object({
   warnings: z.array(z.string()),
   score: z.number().nullable(),
   tariffVersion: z.string().nullable(),
+  tollCrossingEvents: z.array(tollCrossingEventSchema).max(50).optional(),
   dataSourceKind: z.enum(['LIVE_PROVIDER', 'FIXTURE_SYNTHETIC', 'UNAVAILABLE']),
   multiStop: z.boolean(),
   legCount: z.number().int().positive(),

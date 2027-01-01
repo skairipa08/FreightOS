@@ -4,6 +4,7 @@ import {
   estimateRouteFuelAndRefueling,
   evaluateTurkishKgmTariffEvents,
   mapTruckProfileToKgmClass,
+  normalizeTurkishPlazaName,
   reconcileAndValidateTariffImportBatch,
   type KgmTariffMatrixRow,
 } from '@freightos/routing';
@@ -657,4 +658,156 @@ test('RE-02 tariff import validates, retains superseded versions, and quarantine
   assert.equal(crossSemantic.toPublish.length, 0);
   assert.equal(crossSemantic.quarantined.length, 1);
   assert.equal(crossSemantic.quarantined[0]!.reason, 'UNRESOLVED_SOURCE_PRICE_DELTA');
+});
+
+test('Wave 1 · LD-03: 2026 vs 2027 date filtering, MERMECİLER -> MERMERCİLER normalization, and missing pair UNAVAILABLE', () => {
+  assert.equal(normalizeTurkishPlazaName('Mermeciler'), 'MERMERCİLER');
+  assert.equal(normalizeTurkishPlazaName('MERMECILER'), 'MERMERCİLER');
+
+  const wave1Matrix: KgmTariffMatrixRow[] = [
+    {
+      corridorCode: 'TR_O4_ANADOLU',
+      corridorName: 'Anadolu Otoyolu (Çamlıca - Akıncı)',
+      operatorCode: 'KGM',
+      tariffVersion: 'KGM_2026_01',
+      entryPlaza: 'AKINCI',
+      exitPlaza: 'ANADOLU (ÇAMLICA)',
+      direction: 'BIDIRECTIONAL',
+      vehicleClass: 4,
+      amountTry: 550,
+      taxBasis: 'INCLUSIVE',
+      effectiveFrom: '2026-01-01',
+      effectiveTo: '2026-12-31',
+      isBotConcession: false,
+      bridgeIncludedMode: 'STANDALONE',
+      sourceDocument: '5-AnadoluOtoyoluCamlica-Akinci.pdf',
+      sourceSha256: 'ebf4e3d7'.padEnd(64, '0'),
+    },
+    {
+      corridorCode: 'TR_O4_ANADOLU',
+      corridorName: 'Anadolu Otoyolu (Çamlıca - Akıncı)',
+      operatorCode: 'KGM',
+      tariffVersion: 'KGM_2027_01',
+      entryPlaza: 'AKINCI',
+      exitPlaza: 'ANADOLU (ÇAMLICA)',
+      direction: 'BIDIRECTIONAL',
+      vehicleClass: 4,
+      amountTry: 863,
+      taxBasis: 'INCLUSIVE',
+      effectiveFrom: '2027-01-01',
+      effectiveTo: null,
+      isBotConcession: false,
+      bridgeIncludedMode: 'STANDALONE',
+      sourceDocument: '5-AnadoluOtoyoluCamlica-Akinci.pdf',
+      sourceSha256: 'd5d47c6d'.padEnd(64, '0'),
+    },
+    {
+      corridorCode: 'TR_O7_KMO_ANADOLU',
+      corridorName: 'Kuzey Marmara Otoyolu (Anadolu: Kurtköy - Akyazı)',
+      operatorCode: 'KMO_ANADOLU',
+      tariffVersion: 'BOT_2027_01',
+      entryPlaza: 'MERMERCİLER',
+      exitPlaza: 'TEM AKYAZI',
+      direction: 'BIDIRECTIONAL',
+      vehicleClass: 4,
+      amountTry: 980,
+      taxBasis: 'INCLUSIVE',
+      effectiveFrom: '2027-01-01',
+      effectiveTo: null,
+      isBotConcession: true,
+      bridgeIncludedMode: 'STANDALONE',
+      sourceDocument: '15-KMOAnadoluKurtkoy-Akyazi.pdf',
+      sourceSha256: 'f4812822'.padEnd(64, '0'),
+    },
+  ];
+
+  // 2026-12-31T20:59:59Z == 2026-12-31T23:59:59+03:00 (2026 tariff) vs 2026-12-31T21:00:00Z == 2027-01-01T00:00:00+03:00 (2027 tariff)
+  const rollover = evaluateTurkishKgmTariffEvents({
+    passages: [
+      {
+        passageId: 'p-2026',
+        corridorCode: 'TR_O4_ANADOLU',
+        entryPlaza: 'AKINCI',
+        exitPlaza: 'ANADOLU (ÇAMLICA)',
+        crossingAtIso: '2026-12-31T20:59:59Z',
+      },
+      {
+        passageId: 'p-2027',
+        corridorCode: 'TR_O4_ANADOLU',
+        entryPlaza: 'AKINCI',
+        exitPlaza: 'ANADOLU (ÇAMLICA)',
+        crossingAtIso: '2026-12-31T21:00:00Z',
+      },
+    ],
+    matrix: wave1Matrix,
+    vehicleClass: 4,
+    targetCurrency: 'TRY',
+    day: '2027-01-01',
+    exchange: [],
+  });
+  assert.equal(rollover.coverageStatus, 'VERIFIED_PRICED');
+  assert.equal(rollover.events.length, 2);
+  assert.equal(rollover.events[0]!.tariffVersion, 'KGM_2026_01');
+  assert.equal(rollover.events[0]!.amount, '550.00');
+  assert.equal(rollover.events[1]!.tariffVersion, 'KGM_2027_01');
+  assert.equal(rollover.events[1]!.amount, '863.00');
+  assert.equal(rollover.totalKnownTry, '1413.00');
+
+  // MERMECİLER typo in passage resolves to canonical MERMERCİLER row
+  const aliasRes = evaluateTurkishKgmTariffEvents({
+    passages: [
+      {
+        corridorCode: 'TR_O7_KMO_ANADOLU',
+        entryPlaza: 'MERMECİLER',
+        exitPlaza: 'TEM AKYAZI',
+        crossingAtIso: '2027-01-01T08:00:00+03:00',
+      },
+    ],
+    matrix: wave1Matrix,
+    vehicleClass: 4,
+    targetCurrency: 'TRY',
+    day: '2027-01-01',
+    exchange: [],
+  });
+  assert.equal(aliasRes.coverageStatus, 'VERIFIED_PRICED');
+  assert.equal(aliasRes.totalKnownTry, '980.00');
+
+  // Missing O-D pair or unsupported Avrasya tunnel MUST remain UNAVAILABLE (never 0.00)
+  const missingPair = evaluateTurkishKgmTariffEvents({
+    passages: [
+      {
+        corridorCode: 'TR_T_AVRASYA',
+        entryPlaza: 'KAZLIÇEŞME',
+        exitPlaza: 'GÖZTEPE',
+        crossingAtIso: '2027-01-01T09:00:00+03:00',
+      },
+    ],
+    matrix: wave1Matrix,
+    vehicleClass: 1,
+    targetCurrency: 'TRY',
+    day: '2027-01-01',
+    exchange: [],
+  });
+  assert.equal(missingPair.coverageStatus, 'UNAVAILABLE');
+  assert.equal(missingPair.events.length, 0);
+  assert.equal(missingPair.unresolvedPassages.length, 1);
+
+  // Challenger P2 regression: space-separated ISO instant MUST be rejected as INVALID_CROSSING_TIME
+  const spaceIsoRes = evaluateTurkishKgmTariffEvents({
+    passages: [
+      {
+        corridorCode: 'TR_O4_ANADOLU',
+        entryPlaza: 'GEBZE',
+        exitPlaza: 'AKINCI',
+        crossingAtIso: '2026-12-31 20:59:59Z',
+      },
+    ],
+    matrix: wave1Matrix,
+    vehicleClass: 1,
+    targetCurrency: 'TRY',
+    day: '2026-12-31',
+    exchange: [],
+  });
+  assert.equal(spaceIsoRes.coverageStatus, 'UNAVAILABLE');
+  assert.ok(spaceIsoRes.unresolvedPassages.includes('TR_O4_ANADOLU:INVALID_CROSSING_TIME'));
 });

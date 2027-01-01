@@ -28,6 +28,7 @@ if "valhalla" not in sys.modules:
     sys.modules["valhalla.midgard"] = midgard
     sys.modules["valhalla.midgard.utils"] = utils
 import build_dataset  # noqa: E402
+import build_toll_sqlite  # noqa: E402
 import gateway  # noqa: E402
 
 
@@ -564,6 +565,227 @@ class GatewayAuditTests(unittest.TestCase):
                 (root / "active.json").write_text(json.dumps(p), encoding="utf-8")
                 with self.assertRaises(ValueError):
                     gateway.GatewayState(root, max_alternates=1)
+        finally:
+            gateway.valhalla.Actor = old_actor
+
+    def test_wave1_build_toll_sqlite_2026_and_2027_and_dynamic_gateway_provenance(self) -> None:
+        raw_dir = Path(self.tmp.name) / "toll-raw"
+        out_dir = Path(self.tmp.name) / "toll-out"
+        raw_dir.mkdir(parents=True, exist_ok=True)
+        (raw_dir / "toll_gates.json").write_text(
+            json.dumps([
+                {"osmType": "node", "osmId": 1001, "name": "Gebze Gişeleri", "lon": 29.30, "lat": 40.50},
+                {"osmType": "node", "osmId": 1002, "name": "Körfez Gişeleri", "lon": 29.70, "lat": 40.60},
+            ]),
+            encoding="utf-8",
+        )
+        (raw_dir / "motorway_toll_gaps.json").write_text(json.dumps({"corridors": []}), encoding="utf-8")
+
+        sha2026 = "1" * 64
+        sha2027 = "2" * 64
+        rows_2026 = [{
+            "sourceDocument": "5-AnadoluOtoyoluCamlica-Akinci.pdf",
+            "sourceUrl": "https://www.kgm.gov.tr/2026/5.pdf",
+            "sourceSha256": sha2026,
+            "corridorCode": "TR_O4_ANADOLU",
+            "corridorName": "Anadolu Otoyolu (Çamlıca - Akıncı)",
+            "operatorCode": "KGM",
+            "entryPlaza": "GEBZE",
+            "exitPlaza": "KÖRFEZ",
+            "direction": "BIDIRECTIONAL",
+            "vehicleClass": 4,
+            "amountTry": 500.0,
+            "taxBasis": "INCLUSIVE",
+            "effectiveYear": 2026,
+            "effectiveFrom": "2026-01-01",
+            "effectiveTo": "2026-12-31",
+            "checkedUntil": "2026-12-31",
+            "tariffVersion": "KGM_2026_01",
+            "isBotConcession": False,
+            "bridgeIncludedMode": "STANDALONE",
+            "isUTurnPenalty": False,
+        }]
+        rows_2027 = [{
+            **rows_2026[0],
+            "sourceUrl": "https://www.kgm.gov.tr/2027/5.pdf",
+            "sourceSha256": sha2027,
+            "amountTry": 780.0,
+            "effectiveYear": 2027,
+            "effectiveFrom": "2027-01-01",
+            "effectiveTo": None,
+            "checkedUntil": "2027-01-01",
+            "tariffVersion": "KGM_2027_01",
+        }]
+        p2026 = Path(self.tmp.name) / "kgm-2026.json"
+        p2027 = Path(self.tmp.name) / "kgm-2027.json"
+        p2026.write_text(json.dumps(rows_2026), encoding="utf-8")
+        p2027.write_text(json.dumps(rows_2027), encoding="utf-8")
+
+        rc = build_toll_sqlite.main([
+            "--tariffs-json", str(p2026), str(p2027),
+            "--manifest",
+            "--raw-dir", str(raw_dir),
+            "--out-dir", str(out_dir),
+            "--skip-repo-outputs",
+        ])
+        self.assertEqual(rc, 0)
+        sqlite_path = out_dir / "tolls.sqlite"
+        self.assertTrue(sqlite_path.is_file())
+        self.assertTrue((out_dir / "toll_assets_postgis.json").is_file())
+
+        conn = sqlite3.connect(sqlite_path)
+        try:
+            src_rows = conn.execute(
+                "SELECT source_document, tariff_version, source_sha256, valid_from, valid_to, checked_until "
+                "FROM source ORDER BY valid_from"
+            ).fetchall()
+            self.assertEqual(
+                src_rows,
+                [
+                    ("5-AnadoluOtoyoluCamlica-Akinci.pdf", "KGM_2026_01", sha2026, "2026-01-01", "2026-12-31", "2026-12-31"),
+                    ("5-AnadoluOtoyoluCamlica-Akinci.pdf", "KGM_2027_01", sha2027, "2027-01-01", None, "2027-01-01"),
+                ],
+            )
+            with self.assertRaises(sqlite3.IntegrityError):
+                conn.execute(
+                    "INSERT INTO source (source_document, source_url, source_sha256, operator_code, tariff_version, valid_from, valid_to, checked_until, tax_basis, is_bot) "
+                    "VALUES ('5-AnadoluOtoyoluCamlica-Akinci.pdf', 'u', 's', 'KGM', 'KGM_2027_01', '2027-01-01', NULL, '2027-01-01', 'INCLUSIVE', 0)"
+                )
+        finally:
+            conn.close()
+
+        state = _make_state(str(sqlite_path))
+        edges = [
+            {"way_id": 1, "length": 1.0, "speed": 80.0, "road_class": "motorway", "names": ["O-4"], "begin_shape_index": 0, "end_shape_index": 0},
+            {"way_id": 2, "length": 1.0, "speed": 80.0, "road_class": "motorway", "names": ["O-4"], "begin_shape_index": 1, "end_shape_index": 1},
+        ]
+        geom = [(29.30, 40.50), (29.70, 40.60)]
+
+        ev_2026, unres_2026 = state._tariff_events(
+            edges, geom, datetime(2026, 12, 31, 20, 50, tzinfo=timezone.utc), 4, 4, None, "fp-2026"
+        )
+        self.assertEqual(unres_2026, [])
+        self.assertEqual(len(ev_2026), 1)
+        self.assertEqual(ev_2026[0]["amount"], "500.00")
+        self.assertEqual(ev_2026[0]["tariffVersion"], "KGM_2026_01")
+        self.assertEqual(ev_2026[0]["sourceDocument"], "5-AnadoluOtoyoluCamlica-Akinci.pdf")
+        self.assertEqual(ev_2026[0]["sourceSha256"], sha2026)
+        self.assertEqual(ev_2026[0]["source"], f"KGM_2026_01_PDF:5-AnadoluOtoyoluCamlica-Akinci.pdf#{sha2026[:12]}")
+        self.assertEqual(ev_2026[0]["effectiveTo"], "2026-12-31")
+
+        ev_2027, unres_2027 = state._tariff_events(
+            edges, geom, datetime(2026, 12, 31, 21, 5, tzinfo=timezone.utc), 10, 4, None, "fp-2027"
+        )
+        self.assertEqual(unres_2027, [])
+        self.assertEqual(len(ev_2027), 1)
+        self.assertEqual(ev_2027[0]["amount"], "780.00")
+        self.assertEqual(ev_2027[0]["tariffVersion"], "KGM_2027_01")
+        self.assertEqual(ev_2027[0]["sourceDocument"], "5-AnadoluOtoyoluCamlica-Akinci.pdf")
+        self.assertEqual(ev_2027[0]["sourceSha256"], sha2027)
+        self.assertEqual(ev_2027[0]["source"], f"KGM_2027_01_PDF:5-AnadoluOtoyoluCamlica-Akinci.pdf#{sha2027[:12]}")
+        self.assertEqual(ev_2027[0]["validFrom"], "2027-01-01")
+        self.assertIsNone(ev_2027[0]["effectiveTo"])
+        self.assertEqual(ev_2027[0]["checkedUntil"], "2027-01-01")
+
+    def test_wave1_van_avrasya_tunnel_marks_unsupported_unavailable_never_verified(self) -> None:
+        root = Path(self.tmp.name) / "avrdata"
+        self._make_dataset_root(root, "marmara-avr", {"datasetVersion": "20270101T000000Z-avr"})
+        build_dataset.activate_dataset(root, "marmara-avr")
+        (root / "restrictions").mkdir(parents=True, exist_ok=True)
+        (root / "restrictions" / "review.csv").write_text("osm_id,rule_id\n777001,AVR\n", encoding="utf-8")
+
+        class _AvrActor:
+            def __init__(self, _cfg: dict | None = None) -> None:
+                pass
+
+            def route(self, _req: dict) -> dict:
+                return {"trip": {"legs": [{"summary": {"length": 14.6, "time": 900, "has_toll": True, "has_ferry": False}, "shape": "avr-enc"}]}}
+
+            def trace_attributes(self, _req: dict) -> dict:
+                return {
+                    "edges": [
+                        {
+                            "way_id": 777001,
+                            "length": 14.6,
+                            "speed": 60.0,
+                            "road_class": "motorway",
+                            "toll": True,
+                            "tunnel": True,
+                            "names": ["Avrasya Tüneli"],
+                            "begin_shape_index": 0,
+                            "end_shape_index": 1,
+                        }
+                    ]
+                }
+
+        old_actor = gateway.valhalla.Actor
+        old_decode = gateway.decode_valhalla_shape
+        gateway.valhalla.Actor = _AvrActor
+        gateway.decode_valhalla_shape = lambda _s: [[28.97, 41.00], [29.04, 41.01]]
+        try:
+            gw = gateway.GatewayState(root, max_alternates=1)
+            van_res = gw.route({
+                "origin": {"lat": 41.00, "lng": 28.97},
+                "destination": {"lat": 41.01, "lng": 29.04},
+                "departureAtIso": "2027-01-01T10:00:00+03:00",
+                "profile": {
+                    "vehicleCategory": "VAN",
+                    "actualTotalCombinationKg": 2800,
+                    "technicalMaxCombinationKg": 3500,
+                    "totalHeightMm": 2100,
+                    "totalWidthMm": 1950,
+                    "totalLengthMm": 5200,
+                    "totalAxleCount": 2,
+                    "wheelbaseMm": 3100,
+                },
+            })
+            alt = van_res["alternatives"][0]
+            self.assertIn("TOLL_UNRESOLVED:AVR:UNSUPPORTED_TUNNEL_UNAVAILABLE", alt["warnings"])
+            self.assertNotIn("TOLL_ARCHIVE_VERIFIED", alt["warnings"])
+            self.assertNotIn("TOLL_ARCHIVE_VERIFIED_PARTIAL_CORRIDOR", alt["warnings"])
+            self.assertEqual(alt["tollEvents"], [])
+
+            with self.assertRaises(ValueError) as ctx:
+                gw.route({
+                    "origin": {"lat": 41.00, "lng": 28.97},
+                    "destination": {"lat": 41.01, "lng": 29.04},
+                    "departureAtIso": "2027-01-01T10:00:00+03:00",
+                    "profile": {
+                        "vehicleCategory": "TRACTOR",
+                        "actualTotalCombinationKg": 40000,
+                        "technicalMaxCombinationKg": 40000,
+                        "totalHeightMm": 4000,
+                        "totalWidthMm": 2550,
+                        "totalLengthMm": 16500,
+                        "totalAxleCount": 5,
+                    },
+                })
+            self.assertEqual(str(ctx.exception), "NO_TRUCK_ROUTE")
+        finally:
+            gateway.valhalla.Actor = old_actor
+            gateway.decode_valhalla_shape = old_decode
+
+    def test_naive_departure_at_iso_rejected_fail_closed(self) -> None:
+        root = Path(self.tmp.name) / "naivedep"
+        self._make_dataset_root(root, "marmara-naive", {"datasetVersion": "20261231T000000Z-naive"})
+        build_dataset.activate_dataset(root, "marmara-naive")
+
+        class _StubActor:
+            def __init__(self, _cfg: dict | None = None) -> None:
+                pass
+
+        old_actor = gateway.valhalla.Actor
+        gateway.valhalla.Actor = _StubActor
+        try:
+            gw = gateway.GatewayState(root, max_alternates=1)
+            with self.assertRaises(ValueError) as ctx:
+                gw.route({
+                    'origin': {'lat': 40.9, 'lng': 29.3},
+                    'destination': {'lat': 40.7, 'lng': 29.9},
+                    'departureAtIso': '2026-12-31T23:30:00',
+                    'profile': {'grossWeightKg': 3400, 'axles': 2, 'vehicleCategory': 'VAN'},
+                })
+            self.assertIn('INVALID_DEPARTURE_AT_ISO', str(ctx.exception))
         finally:
             gateway.valhalla.Actor = old_actor
 

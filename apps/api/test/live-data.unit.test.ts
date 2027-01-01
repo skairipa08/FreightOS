@@ -1,4 +1,7 @@
 import { createServer } from 'node:http';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -11,6 +14,7 @@ import { CustomRoutingAdapter, providerJson, MetNorwayAdapter, OpenMeteoWeatherA
 import { classifyEpdkFuelCategory, evaluateProviderFreshness } from '../src/live-data/freshness';
 import { ResilientHttpClient, sanitizeErrorMessage } from '../src/live-data/http-client';
 import {
+  fetchKgmTariffCatalog,
   parseEpdkLpgResponse,
   parseEpdkPetrolResponse,
   parseTcmbXml,
@@ -382,5 +386,93 @@ test('SEC-08 redirect stream closes before the original deadline and POST never 
   } finally {
     server.closeAllConnections();
     server.close();
+  }
+});
+
+test('Wave 1 · fetchKgmTariffCatalog loads semicolon-separated 2026+2027 JSON files and rejects invalid rows', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'freightos-kgm-multi-'));
+  try {
+    const f2026 = join(dir, 'kgm-2026.json');
+    const f2027 = join(dir, 'kgm-2027.json');
+    const baseEntry = {
+      sourceDocument: '1-15Temmuz-FSM.pdf',
+      sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/1-15Temmuz-FSM.pdf',
+      corridorCode: 'TR_B_15TEMMUZ_FSM',
+      corridorName: '15 Temmuz Şehitler ve FSM Köprüleri',
+      operatorCode: 'KGM',
+      entryPlaza: 'AVRUPA/ANADOLU',
+      exitPlaza: 'ANADOLU/AVRUPA',
+      direction: 'BIDIRECTIONAL',
+      vehicleClass: 1,
+      vehicleClassLabel: '1. Sınıf',
+      taxBasis: 'INCLUSIVE',
+      isBotConcession: false,
+      bridgeIncludedMode: 'STANDALONE',
+      isFullCorridor: true,
+      isUTurnPenalty: false,
+      verificationLevel: 'OFFICIAL_PDF_PARSED',
+    };
+    writeFileSync(
+      f2026,
+      JSON.stringify([
+        {
+          ...baseEntry,
+          sourceSha256: '432c81143779b91cb293f5993ab4ca64ec7856fd019b0e94577a266a0528df92',
+          tariffVersion: 'KGM_2026_01',
+          amountTry: 59,
+          effectiveYear: 2026,
+          effectiveFrom: '2026-01-01',
+          effectiveTo: '2026-12-31',
+        },
+      ]),
+      'utf8',
+    );
+    writeFileSync(
+      f2027,
+      JSON.stringify([
+        {
+          ...baseEntry,
+          sourceSha256: 'f494c51ecf460916c787ea92badc4c9041176710470c0fb3ff0511c85187ce24',
+          tariffVersion: 'KGM_2027_01',
+          amountTry: 75,
+          effectiveYear: 2027,
+          effectiveFrom: '2027-01-01',
+          effectiveTo: null,
+        },
+        {
+          ...baseEntry,
+          sourceSha256: 'f494c51ecf460916c787ea92badc4c9041176710470c0fb3ff0511c85187ce24',
+          tariffVersion: 'KGM_2027_01',
+          amountTry: 0, // MUST be rejected
+          effectiveYear: 2027,
+          effectiveFrom: '2027-01-01',
+          effectiveTo: null,
+        },
+      ]),
+      'utf8',
+    );
+
+    const html = '<a href="/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/1-15Temmuz-FSM.pdf">FSM</a>';
+    const fakeHttp = new ResilientHttpClient(
+      async () => undefined,
+      async () => ({
+        status: 200,
+        headers: { 'last-modified': 'Thu, 31 Dec 2026 20:03:06 GMT' },
+        body: Buffer.from(html, 'utf8'),
+      }),
+    );
+
+    const catalog = await fetchKgmTariffCatalog(fakeHttp, 5000, 0, `${f2026}; ${f2027}`);
+    assert.equal(catalog.entries.length, 2);
+    assert.equal(catalog.rejected, 1);
+    assert.equal(catalog.rejectedSamples.length, 1);
+    assert.equal(catalog.entries[0]!.tariffVersion, 'KGM_2026_01');
+    assert.equal(catalog.entries[0]!.amountTry, 59);
+    assert.equal(catalog.entries[1]!.tariffVersion, 'KGM_2027_01');
+    assert.equal(catalog.entries[1]!.amountTry, 75);
+    assert.equal(catalog.entries[1]!.effectiveYear, 2027);
+    assert.match(catalog.sha256, /^[a-f0-9]{64}$/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

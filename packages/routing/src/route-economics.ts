@@ -14,9 +14,12 @@ import type {
 import {
   evaluateTurkishTariffValidity,
   evaluateTurkishTariffValidityForDates,
+  evaluateTurkishTariffValidityForEvents,
+  getTurkishTariffPublishingSummary,
   isValidTurkishCalendarDay,
   resolveTurkishTariffDateIstanbul,
   splitTurkishTollVat,
+  TURKISH_TARIFF_2027_CHECKED_UNTIL,
   TURKISH_TARIFF_2027_VERIFIED_EFFECTIVE_FROM,
   TURKISH_TARIFF_VERIFIED_UNTIL,
   TURKISH_TOLL_DEFAULT_VAT_RATE,
@@ -85,7 +88,7 @@ const EXCLUDED_FROM_VEHICLE_OP = [
   'TRAFFIC',
 ] as const;
 
-const CROSSING_ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+const CROSSING_ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/;
 
 function parseDec(v: string | null | undefined): Decimal | null {
   if (v === null || v === undefined || v.trim() === '') return null;
@@ -136,6 +139,25 @@ function deriveTollTaxBasis(
   if (hasGross && hasNet) return 'UNKNOWN';
   if (hasNet) return 'KDV_EXCLUSIVE';
   return 'KDV_INCLUSIVE';
+}
+
+function extractSourceDocumentFromTollEvent(event: TollChargeEvent): string | null {
+  const direct = (event as { sourceDocument?: unknown }).sourceDocument;
+  if (typeof direct === 'string' && direct.trim().length > 0) {
+    return direct.trim();
+  }
+  const src = typeof event.source === 'string' ? event.source.trim() : '';
+  if (src.length > 0) {
+    const pdfPrefixMatch = /_PDF:([^#\s]+)(?:#|\s|$)/i.exec(src);
+    if (pdfPrefixMatch?.[1]) return pdfPrefixMatch[1].trim();
+    if (/^[^\s#]+\.pdf$/i.test(src)) return src;
+  }
+  const key = typeof event.chargeKey === 'string' ? event.chargeKey.trim() : '';
+  if (key.length > 0) {
+    const keyPdfMatch = /(?:^|[:|])([^\s:|#]+\.pdf)(?:$|[#:|])/i.exec(key);
+    if (keyPdfMatch?.[1]) return keyPdfMatch[1].trim();
+  }
+  return null;
 }
 
 /**
@@ -236,6 +258,13 @@ export function deriveRouteEconomicsInputFromAlternative(
   const tollCrossingTimesIso = tollEvents
     .map(e => e.crossingAt)
     .filter((t): t is string => typeof t === 'string' && CROSSING_ISO_RE.test(t));
+  const tollCrossingEvents = tollEvents
+    .filter((e): e is TollChargeEvent & { crossingAt: string } => typeof e.crossingAt === 'string' && CROSSING_ISO_RE.test(e.crossingAt))
+    .map(e => ({
+      crossingAtIso: e.crossingAt,
+      tariffVersion: typeof e.tariffVersion === 'string' && e.tariffVersion.trim().length > 0 ? e.tariffVersion.trim() : null,
+      sourceDocument: extractSourceDocumentFromTollEvent(e),
+    }));
   const eventVersions = Array.from(
     new Set(tollEvents.map(e => e.tariffVersion).filter((v): v is string => typeof v === 'string' && v.trim().length > 0)),
   );
@@ -301,6 +330,7 @@ export function deriveRouteEconomicsInputFromAlternative(
           ? 'FIXTURE_SYNTHETIC'
           : 'UNAVAILABLE',
     tariffVersion: eventVersions.length === 1 ? eventVersions[0] : null,
+    tollCrossingEvents: tollCrossingEvents.length > 0 ? tollCrossingEvents : undefined,
     vatRate: opts?.vatRate ?? TURKISH_TOLL_DEFAULT_VAT_RATE,
   };
 }
@@ -414,6 +444,16 @@ export function compareRouteEconomics(
         );
       }
     }
+    const rawCrossingEvents = alt.tollCrossingEvents ?? [];
+    for (const ev of rawCrossingEvents) {
+      if (!resolveTurkishTariffDateIstanbul(ev.crossingAtIso)) {
+        throw new RouteEconomicsValidationError(
+          'INVALID_CROSSING_TIME',
+          'Geçersiz gişe geçiş zamanı (açık saat dilimi ofseti zorunludur).',
+          { alternativeId: alt.alternativeId, crossingTimeIso: ev.crossingAtIso },
+        );
+      }
+    }
     const datesToCheck = rawCrossingTimes.length > 0 ? rawCrossingTimes : [effectiveDateIso];
 
     // Require POSITIVE evidence for toll-free classification; missing data is NEVER zero.
@@ -446,12 +486,17 @@ export function compareRouteEconomics(
     const derivedTariff = verifiedTollFree
       ? {
           status: 'VALID' as const,
-          checkedDates: datesToCheck.map(d => resolveTurkishTariffDateIstanbul(d)!).filter((v, i, a) => a.indexOf(v) === i).sort(),
+          checkedDates: (rawCrossingEvents.length > 0 ? rawCrossingEvents.map(e => e.crossingAtIso) : datesToCheck)
+            .map(d => resolveTurkishTariffDateIstanbul(d)!)
+            .filter((v, i, a) => a.indexOf(v) === i)
+            .sort(),
           transitionDetected: false,
           checkedUntil: null,
           matrixIngested: true,
         }
-      : evaluateTurkishTariffValidityForDates(datesToCheck, alt.tariffVersion);
+      : rawCrossingEvents.length > 0
+        ? evaluateTurkishTariffValidityForEvents(rawCrossingEvents)
+        : evaluateTurkishTariffValidityForDates(datesToCheck, alt.tariffVersion);
 
     const tariffValidity = derivedTariff.status;
     const tariffMatrixPending = !verifiedTollFree && tariffValidity === 'VALID' && !derivedTariff.matrixIngested;
@@ -821,6 +866,7 @@ export function compareRouteEconomics(
       warnings: e.rowWarnings,
       score,
       tariffVersion: e.alt.tariffVersion,
+      ...(e.alt.tollCrossingEvents !== undefined ? { tollCrossingEvents: e.alt.tollCrossingEvents } : {}),
       dataSourceKind: e.effectiveDataSourceKind,
       multiStop: e.alt.multiStop,
       legCount: e.alt.legCount,
@@ -866,8 +912,17 @@ export function compareRouteEconomics(
     row.rank = idx + 1;
   });
 
-  if (evaluateTurkishTariffValidity(effectiveDateIso) === 'EXPIRED_AFTER_CHECKED_UNTIL') {
+  const publishingSummary = getTurkishTariffPublishingSummary();
+  if (
+    publishingSummary.published2027Status !== 'INGESTED'
+    && evaluateTurkishTariffValidity(effectiveDateIso) === 'EXPIRED_AFTER_CHECKED_UNTIL'
+  ) {
     warnings.add('TURKISH_TARIFF_SOURCES_EXPIRED_AFTER_2026_12_31');
+  } else if (
+    publishingSummary.published2027Status === 'INGESTED'
+    && evaluateTurkishTariffValidity(effectiveDateIso, 'KGM_2027_01') === 'EXPIRED_AFTER_CHECKED_UNTIL'
+  ) {
+    warnings.add(`TURKISH_TARIFF_SOURCES_EXPIRED_AFTER_${TURKISH_TARIFF_2027_CHECKED_UNTIL.replace(/-/g, '_')}`);
   }
 
   return {
@@ -880,7 +935,7 @@ export function compareRouteEconomics(
     effectiveDateSource,
     tariffSourcesVerifiedUntil: TURKISH_TARIFF_VERIFIED_UNTIL,
     tariff2027VerifiedEffectiveFrom: TURKISH_TARIFF_2027_VERIFIED_EFFECTIVE_FROM,
-    published2027Status: 'SOURCES_VERIFIED_MATRIX_PENDING',
+    published2027Status: publishingSummary.published2027Status,
     financialsRedacted: redact,
     tollFreeMatchesCheapest,
     rows: preliminaryRows,

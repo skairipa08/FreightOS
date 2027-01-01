@@ -22,7 +22,8 @@ import { toTurkeyLocalDate } from './tr-national-intelligence';
  * - Effective date on all 20 PDFs: `01/01/2027 Saat 00:00'dan itibaren geçerlidir.` (`Europe/Istanbul`).
  * - No statutory end date is published; `checkedUntil` is strictly pinned to `'2027-01-01'`
  *   without speculative extension.
- * - `matrixIngested` is `false` until the full row-level plaza fare matrix is re-ingested from the 2027 PDFs.
+ * - `matrixIngested` is tracked per source document (`1..20`); all 20 verified 2027 matrices
+ *   are marked `matrixIngested: true` upon Wave 1 extraction + SQLite/DB ingestion support.
  *
  * All published rates are `KDV_INCLUSIVE` (20% standard TR VAT on highway tolls).
  */
@@ -56,26 +57,26 @@ export const TURKISH_AUTHORIZED_TARIFF_SOURCES_2026: readonly TurkishAuthorizedT
 ];
 
 export const TURKISH_AUTHORIZED_TARIFF_SOURCES_2027: readonly TurkishAuthorizedTariffSource[] = [
-  { sourceId: 1, sourceDocument: '1-15Temmuz-FSM.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/1-15Temmuz-FSM.pdf', sourceSha256: 'f494c51ecf460916c787ea92badc4c9041176710470c0fb3ff0511c85187ce24', operatorCode: 'KGM', tariffVersion: 'KGM_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: false, taxBasis: 'KDV_INCLUSIVE', isBot: false },
-  { sourceId: 2, sourceDocument: '2-Osmangazi.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/2-Osmangazi.pdf', sourceSha256: 'd9819e14586cad6c4bb7a2e33e8878fa5891963c81817266b5a9f36436b91cab', operatorCode: 'OTOYOL_AS', tariffVersion: 'BOT_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: false, taxBasis: 'KDV_INCLUSIVE', isBot: true },
-  { sourceId: 3, sourceDocument: '3-YSSKoprusu.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/3-YSSKoprusu.pdf', sourceSha256: '44812bedd8c547eef33079ffd1e0266a709c46e0b00c73a296ed9f1a2a2e11c4', operatorCode: 'ICA_YSS', tariffVersion: 'BOT_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: false, taxBasis: 'KDV_INCLUSIVE', isBot: true },
-  { sourceId: 4, sourceDocument: '4-1915Canakkale.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/4-1915Canakkale.pdf', sourceSha256: '2cfdfedd23aa095c686e9b4218722497d762c80a98c41331604956e22bcad919', operatorCode: 'CANAKKALE_OTOYOL', tariffVersion: 'BOT_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: false, taxBasis: 'KDV_INCLUSIVE', isBot: true },
-  { sourceId: 5, sourceDocument: '5-AnadoluOtoyoluCamlica-Akinci.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/5-AnadoluOtoyoluCamlica-Akinci.pdf', sourceSha256: 'd5d47c6d8d3b92cb2103644ab6a03b3f342e8fa567fb103a7643b56d5c0b6057', operatorCode: 'KGM', tariffVersion: 'KGM_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: false, taxBasis: 'KDV_INCLUSIVE', isBot: false },
-  { sourceId: 6, sourceDocument: '6-Izmir-Cesme.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/6-Izmir-Cesme.pdf', sourceSha256: '2145441b82a7058570b21d5304b8c1a683f232d6f3f574014d6852a9dc13afc9', operatorCode: 'KGM', tariffVersion: 'KGM_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: false, taxBasis: 'KDV_INCLUSIVE', isBot: false },
-  { sourceId: 7, sourceDocument: '7-Izmir-Aydin.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/7-Izmir-Aydin.pdf', sourceSha256: '366a009e91920a9ad498fb84d7f70611523f85ee96993b9bfe0a21cd3dfd6a89', operatorCode: 'KGM', tariffVersion: 'KGM_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: false, taxBasis: 'KDV_INCLUSIVE', isBot: false },
-  { sourceId: 8, sourceDocument: '8-CukurovaOtoyoluAdana-Gaziantep.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/8-CukurovaOtoyoluAdana-Gaziantep.pdf', sourceSha256: '4185e824a785263dab82d79a1359b82336b6ccde2974070793d545afe86a496d', operatorCode: 'KGM', tariffVersion: 'KGM_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: false, taxBasis: 'KDV_INCLUSIVE', isBot: false },
-  { sourceId: 9, sourceDocument: '9-CukurovaOtoyoluGaziantep-Sanliurfa.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/9-CukurovaOtoyoluGaziantep-Sanliurfa.pdf', sourceSha256: 'bdf8ba565de596d26890d1477595965694e4d8ae5bf91a146e1f5fe2a7180d26', operatorCode: 'KGM', tariffVersion: 'KGM_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: false, taxBasis: 'KDV_INCLUSIVE', isBot: false },
-  { sourceId: 10, sourceDocument: '10-CukurovaOtoyoluNigde-Mersin-Adana.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/10-CukurovaOtoyoluNigde-Mersin-Adana.pdf', sourceSha256: 'eda60784b871b0e4aa5730372777476710a2ec3f15abda6352b2c629013da957', operatorCode: 'KGM', tariffVersion: 'KGM_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: false, taxBasis: 'KDV_INCLUSIVE', isBot: false },
-  { sourceId: 11, sourceDocument: '11-AvrupaOtoyoluMahmutbey-Edirne.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/11-AvrupaOtoyoluMahmutbey-Edirne.pdf', sourceSha256: '8457eb5728ecb28ed6ec71c78c88fa9568b3fec21101f29e89569598412cff38', operatorCode: 'KGM', tariffVersion: 'KGM_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: false, taxBasis: 'KDV_INCLUSIVE', isBot: false },
-  { sourceId: 12, sourceDocument: '12-Gebze-Orhangazi-Izmir.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/12-Gebze-Orhangazi-Izmir.pdf', sourceSha256: 'e4e9447b8386972f0fed794882e046ff6043c69b5a7cda3a9f7bcc0de382cee0', operatorCode: 'OTOYOL_AS', tariffVersion: 'BOT_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: false, taxBasis: 'KDV_INCLUSIVE', isBot: true },
-  { sourceId: 13, sourceDocument: '13-YSSKuzeyCevreYolu.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/13-YSSKuzeyCevreYolu.pdf', sourceSha256: 'f61bc2fe1bf6d41e1af1fea2affd16b7686c7a7b94d337c3d870d9a522407615', operatorCode: 'ICA_YSS', tariffVersion: 'BOT_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: false, taxBasis: 'KDV_INCLUSIVE', isBot: true },
-  { sourceId: 14, sourceDocument: '14-KMOAvrupaKinali-Odayeri.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/14-KMOAvrupaKinali-Odayeri.pdf', sourceSha256: 'c55fe4624cc2c1f5d0d466b5a4ad624df1654c8a44824d64f0d2d751963d8756', operatorCode: 'KMO_AVRUPA', tariffVersion: 'BOT_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: false, taxBasis: 'KDV_INCLUSIVE', isBot: true },
-  { sourceId: 15, sourceDocument: '15-KMOAnadoluKurtkoy-Akyazi.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/15-KMOAnadoluKurtkoy-Akyazi.pdf', sourceSha256: 'f4812822c0f697ae76b78ca8eff6da613d1838c65b2453507cd85b5837dcfd84', operatorCode: 'KMO_ANADOLU', tariffVersion: 'BOT_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: false, taxBasis: 'KDV_INCLUSIVE', isBot: true },
-  { sourceId: 16, sourceDocument: '16-Menemen-Aliaga-Candarli.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/16-Menemen-Aliaga-Candarli.pdf', sourceSha256: '200f2eef05dba6eb0b48f14e1e7bb9cc5237ae62d5cdd26ed95b1eeae2654de0', operatorCode: 'IZMIR_OTOYOL_MAC', tariffVersion: 'BOT_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: false, taxBasis: 'KDV_INCLUSIVE', isBot: true },
-  { sourceId: 17, sourceDocument: '17-Ankara-Nigde.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/17-Ankara-Nigde.pdf', sourceSha256: '4a8893b104bccd71e5eb0cd8c9a3bb8cf481abe985bf8d57efbb0c0968e86283', operatorCode: 'ERG_ANKARA_NIGDE', tariffVersion: 'BOT_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: false, taxBasis: 'KDV_INCLUSIVE', isBot: true },
-  { sourceId: 18, sourceDocument: '18-Malkara-Canakkale.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/18-Malkara-Canakkale.pdf', sourceSha256: 'a7c617f6bbacb6356072e7de70f73e54867e9e56ddec1cccea5558deaaa0c673', operatorCode: 'CANAKKALE_OTOYOL', tariffVersion: 'BOT_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: false, taxBasis: 'KDV_INCLUSIVE', isBot: true },
-  { sourceId: 19, sourceDocument: '19-Aydin-Denizli.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/19-Aydin-Denizli.pdf', sourceSha256: '0981dade5ffb1ba0c55350e90f564e0a3c25fba6cc919cbbbe8a7228f99191e1', operatorCode: 'FERNAS_AYDIN_DENIZLI', tariffVersion: 'BOT_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: false, taxBasis: 'KDV_INCLUSIVE', isBot: true },
-  { sourceId: 20, sourceDocument: '20-Cesmeli-KizkalesiTR.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/20-Cesmeli-KizkalesiTR.pdf', sourceSha256: '511af7ab9fc2ff9a263d900c5e77d6046f63fd0bfe2d536a48c1c2dc7bcd99e8', operatorCode: 'CESMELI_KIZKALESI', tariffVersion: 'BOT_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: false, taxBasis: 'KDV_INCLUSIVE', isBot: true },
+  { sourceId: 1, sourceDocument: '1-15Temmuz-FSM.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/1-15Temmuz-FSM.pdf', sourceSha256: 'f494c51ecf460916c787ea92badc4c9041176710470c0fb3ff0511c85187ce24', operatorCode: 'KGM', tariffVersion: 'KGM_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: true, taxBasis: 'KDV_INCLUSIVE', isBot: false },
+  { sourceId: 2, sourceDocument: '2-Osmangazi.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/2-Osmangazi.pdf', sourceSha256: 'd9819e14586cad6c4bb7a2e33e8878fa5891963c81817266b5a9f36436b91cab', operatorCode: 'OTOYOL_AS', tariffVersion: 'BOT_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: true, taxBasis: 'KDV_INCLUSIVE', isBot: true },
+  { sourceId: 3, sourceDocument: '3-YSSKoprusu.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/3-YSSKoprusu.pdf', sourceSha256: '44812bedd8c547eef33079ffd1e0266a709c46e0b00c73a296ed9f1a2a2e11c4', operatorCode: 'ICA_YSS', tariffVersion: 'BOT_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: true, taxBasis: 'KDV_INCLUSIVE', isBot: true },
+  { sourceId: 4, sourceDocument: '4-1915Canakkale.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/4-1915Canakkale.pdf', sourceSha256: '2cfdfedd23aa095c686e9b4218722497d762c80a98c41331604956e22bcad919', operatorCode: 'CANAKKALE_OTOYOL', tariffVersion: 'BOT_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: true, taxBasis: 'KDV_INCLUSIVE', isBot: true },
+  { sourceId: 5, sourceDocument: '5-AnadoluOtoyoluCamlica-Akinci.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/5-AnadoluOtoyoluCamlica-Akinci.pdf', sourceSha256: 'd5d47c6d8d3b92cb2103644ab6a03b3f342e8fa567fb103a7643b56d5c0b6057', operatorCode: 'KGM', tariffVersion: 'KGM_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: true, taxBasis: 'KDV_INCLUSIVE', isBot: false },
+  { sourceId: 6, sourceDocument: '6-Izmir-Cesme.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/6-Izmir-Cesme.pdf', sourceSha256: '2145441b82a7058570b21d5304b8c1a683f232d6f3f574014d6852a9dc13afc9', operatorCode: 'KGM', tariffVersion: 'KGM_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: true, taxBasis: 'KDV_INCLUSIVE', isBot: false },
+  { sourceId: 7, sourceDocument: '7-Izmir-Aydin.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/7-Izmir-Aydin.pdf', sourceSha256: '366a009e91920a9ad498fb84d7f70611523f85ee96993b9bfe0a21cd3dfd6a89', operatorCode: 'KGM', tariffVersion: 'KGM_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: true, taxBasis: 'KDV_INCLUSIVE', isBot: false },
+  { sourceId: 8, sourceDocument: '8-CukurovaOtoyoluAdana-Gaziantep.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/8-CukurovaOtoyoluAdana-Gaziantep.pdf', sourceSha256: '4185e824a785263dab82d79a1359b82336b6ccde2974070793d545afe86a496d', operatorCode: 'KGM', tariffVersion: 'KGM_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: true, taxBasis: 'KDV_INCLUSIVE', isBot: false },
+  { sourceId: 9, sourceDocument: '9-CukurovaOtoyoluGaziantep-Sanliurfa.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/9-CukurovaOtoyoluGaziantep-Sanliurfa.pdf', sourceSha256: 'bdf8ba565de596d26890d1477595965694e4d8ae5bf91a146e1f5fe2a7180d26', operatorCode: 'KGM', tariffVersion: 'KGM_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: true, taxBasis: 'KDV_INCLUSIVE', isBot: false },
+  { sourceId: 10, sourceDocument: '10-CukurovaOtoyoluNigde-Mersin-Adana.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/10-CukurovaOtoyoluNigde-Mersin-Adana.pdf', sourceSha256: 'eda60784b871b0e4aa5730372777476710a2ec3f15abda6352b2c629013da957', operatorCode: 'KGM', tariffVersion: 'KGM_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: true, taxBasis: 'KDV_INCLUSIVE', isBot: false },
+  { sourceId: 11, sourceDocument: '11-AvrupaOtoyoluMahmutbey-Edirne.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/11-AvrupaOtoyoluMahmutbey-Edirne.pdf', sourceSha256: '8457eb5728ecb28ed6ec71c78c88fa9568b3fec21101f29e89569598412cff38', operatorCode: 'KGM', tariffVersion: 'KGM_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: true, taxBasis: 'KDV_INCLUSIVE', isBot: false },
+  { sourceId: 12, sourceDocument: '12-Gebze-Orhangazi-Izmir.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/12-Gebze-Orhangazi-Izmir.pdf', sourceSha256: 'e4e9447b8386972f0fed794882e046ff6043c69b5a7cda3a9f7bcc0de382cee0', operatorCode: 'OTOYOL_AS', tariffVersion: 'BOT_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: true, taxBasis: 'KDV_INCLUSIVE', isBot: true },
+  { sourceId: 13, sourceDocument: '13-YSSKuzeyCevreYolu.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/13-YSSKuzeyCevreYolu.pdf', sourceSha256: 'f61bc2fe1bf6d41e1af1fea2affd16b7686c7a7b94d337c3d870d9a522407615', operatorCode: 'ICA_YSS', tariffVersion: 'BOT_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: true, taxBasis: 'KDV_INCLUSIVE', isBot: true },
+  { sourceId: 14, sourceDocument: '14-KMOAvrupaKinali-Odayeri.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/14-KMOAvrupaKinali-Odayeri.pdf', sourceSha256: 'c55fe4624cc2c1f5d0d466b5a4ad624df1654c8a44824d64f0d2d751963d8756', operatorCode: 'KMO_AVRUPA', tariffVersion: 'BOT_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: true, taxBasis: 'KDV_INCLUSIVE', isBot: true },
+  { sourceId: 15, sourceDocument: '15-KMOAnadoluKurtkoy-Akyazi.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/15-KMOAnadoluKurtkoy-Akyazi.pdf', sourceSha256: 'f4812822c0f697ae76b78ca8eff6da613d1838c65b2453507cd85b5837dcfd84', operatorCode: 'KMO_ANADOLU', tariffVersion: 'BOT_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: true, taxBasis: 'KDV_INCLUSIVE', isBot: true },
+  { sourceId: 16, sourceDocument: '16-Menemen-Aliaga-Candarli.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/16-Menemen-Aliaga-Candarli.pdf', sourceSha256: '200f2eef05dba6eb0b48f14e1e7bb9cc5237ae62d5cdd26ed95b1eeae2654de0', operatorCode: 'IZMIR_OTOYOL_MAC', tariffVersion: 'BOT_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: true, taxBasis: 'KDV_INCLUSIVE', isBot: true },
+  { sourceId: 17, sourceDocument: '17-Ankara-Nigde.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/17-Ankara-Nigde.pdf', sourceSha256: '4a8893b104bccd71e5eb0cd8c9a3bb8cf481abe985bf8d57efbb0c0968e86283', operatorCode: 'ERG_ANKARA_NIGDE', tariffVersion: 'BOT_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: true, taxBasis: 'KDV_INCLUSIVE', isBot: true },
+  { sourceId: 18, sourceDocument: '18-Malkara-Canakkale.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/18-Malkara-Canakkale.pdf', sourceSha256: 'a7c617f6bbacb6356072e7de70f73e54867e9e56ddec1cccea5558deaaa0c673', operatorCode: 'CANAKKALE_OTOYOL', tariffVersion: 'BOT_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: true, taxBasis: 'KDV_INCLUSIVE', isBot: true },
+  { sourceId: 19, sourceDocument: '19-Aydin-Denizli.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/19-Aydin-Denizli.pdf', sourceSha256: '0981dade5ffb1ba0c55350e90f564e0a3c25fba6cc919cbbbe8a7228f99191e1', operatorCode: 'FERNAS_AYDIN_DENIZLI', tariffVersion: 'BOT_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: true, taxBasis: 'KDV_INCLUSIVE', isBot: true },
+  { sourceId: 20, sourceDocument: '20-Cesmeli-KizkalesiTR.pdf', sourceUrl: 'https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/20-Cesmeli-KizkalesiTR.pdf', sourceSha256: '511af7ab9fc2ff9a263d900c5e77d6046f63fd0bfe2d536a48c1c2dc7bcd99e8', operatorCode: 'CESMELI_KIZKALESI', tariffVersion: 'BOT_2027_01', validFrom: '2027-01-01', checkedUntil: '2027-01-01', effectiveTo: null, verifiedAtUtc: TURKISH_TARIFF_2027_VERIFIED_AT_UTC, matrixIngested: true, taxBasis: 'KDV_INCLUSIVE', isBot: true },
 ];
 
 export const TURKISH_AUTHORIZED_TARIFF_SOURCES_ALL: readonly TurkishAuthorizedTariffSource[] = [
@@ -86,7 +87,7 @@ export const TURKISH_AUTHORIZED_TARIFF_SOURCES_ALL: readonly TurkishAuthorizedTa
 /**
  * Verbatim standalone bridge fares extracted from the 4 official 2027 KGM/BOT PDFs
  * (KDV inclusive, effective `2027-01-01T00:00:00+03:00`).
- * Motorway plaza matrices remain pending full re-ingestion (`matrixIngested: false`).
+ * Full motorway plaza matrices are also extracted & validated in Wave 1.
  */
 export const TURKISH_BRIDGE_TARIFFS_2027_VERIFIED = [
   {
@@ -145,7 +146,7 @@ export function isValidTurkishCalendarDay(day: string): boolean {
 export function resolveTurkishTariffDateIstanbul(dateOrInstant: string): string | null {
   const trimmed = dateOrInstant.trim();
   if (isValidTurkishCalendarDay(trimmed)) return trimmed;
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/.test(trimmed)) {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/.test(trimmed)) {
     return null;
   }
   const dayPart = trimmed.slice(0, 10);
@@ -158,8 +159,41 @@ export function resolveTurkishTariffDateIstanbul(dateOrInstant: string): string 
 
 export function isTurkishTariffVersionMatrixIngested(tariffVersion: string | null | undefined): boolean {
   if (!tariffVersion || tariffVersion.trim() === '') return false;
-  const matches = TURKISH_AUTHORIZED_TARIFF_SOURCES_ALL.filter(s => s.tariffVersion === tariffVersion);
+  const trimmed = tariffVersion.trim();
+  const matches = TURKISH_AUTHORIZED_TARIFF_SOURCES_ALL.filter(s => s.tariffVersion === trimmed);
   return matches.length > 0 && matches.every(s => s.matrixIngested === true);
+}
+
+export function isTurkishTariffSourceMatrixIngested(
+  sourceDocument: string | null | undefined,
+  tariffVersion?: string | null,
+): boolean {
+  if (!sourceDocument || sourceDocument.trim() === '') return false;
+  const doc = sourceDocument.trim();
+  const trimmedVersion = tariffVersion?.trim();
+  const matches = TURKISH_AUTHORIZED_TARIFF_SOURCES_ALL.filter(
+    s => s.sourceDocument === doc && (!trimmedVersion || s.tariffVersion === trimmedVersion),
+  );
+  return matches.length > 0 && matches.every(s => s.matrixIngested === true);
+}
+
+export interface TurkishTariffPublishingSummary {
+  published2027Status: 'INGESTED' | 'SOURCES_VERIFIED_MATRIX_PENDING' | 'UNAVAILABLE';
+  ingestedCount: number;
+  totalCount: number;
+}
+
+export function getTurkishTariffPublishingSummary(): TurkishTariffPublishingSummary {
+  const totalCount = TURKISH_AUTHORIZED_TARIFF_SOURCES_2027.length;
+  if (totalCount === 0) {
+    return { published2027Status: 'UNAVAILABLE', ingestedCount: 0, totalCount: 0 };
+  }
+  const ingestedCount = TURKISH_AUTHORIZED_TARIFF_SOURCES_2027.filter(s => s.matrixIngested === true).length;
+  const published2027Status =
+    ingestedCount === totalCount
+      ? 'INGESTED'
+      : 'SOURCES_VERIFIED_MATRIX_PENDING';
+  return { published2027Status, ingestedCount, totalCount };
 }
 
 export function getTurkishTariffCheckedUntil(tariffVersion: string | null | undefined): string | null {
@@ -193,16 +227,50 @@ export function evaluateTurkishTariffValidity(
   return 'UNKNOWN';
 }
 
-export function evaluateTurkishTariffValidityForDates(
-  datesOrInstants: readonly string[],
-  tariffVersion: string | null | undefined,
-): {
+export interface TurkishTariffCrossingEventInput {
+  crossingAtIso: string;
+  tariffVersion: string | null;
+  sourceDocument?: string | null;
+}
+
+export interface TurkishTariffValidityEvaluation {
   status: TurkishTariffValidityStatus;
   checkedDates: string[];
   transitionDetected: boolean;
   checkedUntil: string | null;
   matrixIngested: boolean;
-} {
+}
+
+function evaluateMatchesOnDate(
+  matches: readonly TurkishAuthorizedTariffSource[],
+  localDate: string,
+): TurkishTariffValidityStatus {
+  if (matches.length === 0) return 'UNKNOWN';
+  if (
+    matches.some(
+      s =>
+        localDate >= s.validFrom
+        && localDate <= s.checkedUntil
+        && (s.effectiveTo == null || localDate <= s.effectiveTo),
+    )
+  ) {
+    return 'VALID';
+  }
+  if (
+    matches.every(
+      s => localDate > s.checkedUntil || (s.effectiveTo != null && localDate > s.effectiveTo),
+    )
+  ) {
+    return 'EXPIRED_AFTER_CHECKED_UNTIL';
+  }
+  if (matches.every(s => localDate < s.validFrom)) return 'NOT_YET_EFFECTIVE';
+  return 'UNKNOWN';
+}
+
+export function evaluateTurkishTariffValidityForDates(
+  datesOrInstants: readonly string[],
+  tariffVersion: string | null | undefined,
+): TurkishTariffValidityEvaluation {
   if (!tariffVersion || tariffVersion.trim() === '') {
     const checkedDates: string[] = [];
     for (const raw of datesOrInstants) {
@@ -236,6 +304,88 @@ export function evaluateTurkishTariffValidityForDates(
     transitionDetected: checkedDates.length > 1,
     checkedUntil: getTurkishTariffCheckedUntil(tariffVersion),
     matrixIngested: isTurkishTariffVersionMatrixIngested(tariffVersion),
+  };
+}
+
+export function evaluateTurkishTariffValidityForEvents(
+  events: readonly TurkishTariffCrossingEventInput[],
+): TurkishTariffValidityEvaluation {
+  if (events.length === 0) {
+    return {
+      status: 'UNKNOWN',
+      checkedDates: [],
+      transitionDetected: false,
+      checkedUntil: null,
+      matrixIngested: false,
+    };
+  }
+
+  const checkedDates: string[] = [];
+  let worst: TurkishTariffValidityStatus = 'VALID';
+  let allMatrixIngested = true;
+  let minCheckedUntil: string | null = null;
+  let expiredCheckedUntil: string | null = null;
+
+  for (const ev of events) {
+    const localDate = resolveTurkishTariffDateIstanbul(ev.crossingAtIso);
+    if (!localDate) {
+      worst = 'UNKNOWN';
+      allMatrixIngested = false;
+      continue;
+    }
+    if (!checkedDates.includes(localDate)) checkedDates.push(localDate);
+
+    const version = ev.tariffVersion?.trim();
+    if (!version) {
+      worst = 'UNKNOWN';
+      allMatrixIngested = false;
+      continue;
+    }
+
+    let matches = TURKISH_AUTHORIZED_TARIFF_SOURCES_ALL.filter(s => s.tariffVersion === version);
+    if (ev.sourceDocument !== undefined && ev.sourceDocument !== null) {
+      const doc = ev.sourceDocument.trim();
+      if (!doc) {
+        matches = [];
+      } else {
+        matches = matches.filter(s => s.sourceDocument === doc);
+      }
+    }
+
+    if (matches.length === 0) {
+      worst = 'UNKNOWN';
+      allMatrixIngested = false;
+      continue;
+    }
+
+    const eventIngested = matches.every(s => s.matrixIngested === true);
+    if (!eventIngested) allMatrixIngested = false;
+
+    const eventCheckedUntil = matches.reduce(
+      (min, s) => (s.checkedUntil < min ? s.checkedUntil : min),
+      matches[0].checkedUntil,
+    );
+    if (minCheckedUntil === null || eventCheckedUntil < minCheckedUntil) {
+      minCheckedUntil = eventCheckedUntil;
+    }
+
+    const eventStatus = evaluateMatchesOnDate(matches, localDate);
+    if (eventStatus === 'EXPIRED_AFTER_CHECKED_UNTIL') {
+      if (expiredCheckedUntil === null || eventCheckedUntil < expiredCheckedUntil) {
+        expiredCheckedUntil = eventCheckedUntil;
+      }
+    }
+    if (VALIDITY_SEVERITY[eventStatus] > VALIDITY_SEVERITY[worst]) {
+      worst = eventStatus;
+    }
+  }
+
+  return {
+    status: worst,
+    checkedDates: checkedDates.sort(),
+    transitionDetected: checkedDates.length > 1,
+    checkedUntil: expiredCheckedUntil ?? minCheckedUntil,
+    matrixIngested: allMatrixIngested,
   };
 }
 

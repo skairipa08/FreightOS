@@ -21,6 +21,7 @@ import {
 } from '@freightos/routing';
 import { CONFIG, type Config } from '../config';
 import { Database } from '../database';
+import { istanbulDate } from '../istanbul-time';
 import { resolveConfiguredUnitCost } from '../unit-economics';
 import { evaluateProviderFreshness, LIVE_DATA_PROVIDER_POLICIES } from './freshness';
 import { ResilientHttpClient, sanitizeErrorMessage, sha256Hex } from './http-client';
@@ -400,6 +401,27 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
         await tx.tollTariffRecord.update({
           where: { id: sup.existingId },
           data: { effectiveTo: new Date(`${sup.newEffectiveTo}T00:00:00Z`) },
+        });
+      }
+
+      // When 2027 rows are cleanly published (or idempotently verified), atomically close any remaining
+      // open pre-2027 KGM_TOLLS rows (e.g. renamed plazas or cross-corridor 2026 entries) at 2026-12-31.
+      const hasPublished2027Rows = effectiveToPublish.some(
+        (e) => typeof e.effectiveFrom === 'string' && e.effectiveFrom >= '2027-01-01',
+      );
+      const hasClean2027Batch =
+        hasPublished2027Rows
+        || (status === 'SUCCEEDED'
+          && idempotentNoop
+          && normalizedIncoming.some((e) => typeof e.effectiveFrom === 'string' && e.effectiveFrom >= '2027-01-01'));
+      if (hasClean2027Batch) {
+        await tx.tollTariffRecord.updateMany({
+          where: {
+            provider: 'KGM_TOLLS',
+            effectiveFrom: { lt: new Date('2027-01-01T00:00:00Z') },
+            effectiveTo: null,
+          },
+          data: { effectiveTo: new Date('2026-12-31T00:00:00Z') },
         });
       }
 
@@ -1849,41 +1871,72 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  async getTollTariffs(vehicleClass?: number, corridorSearch?: string) {
+  async getTollTariffs(
+    vehicleClass?: number,
+    corridorSearch?: string,
+    effectiveDate?: string,
+    tariffVersion?: string,
+  ) {
+    const cleanVersion = tariffVersion?.trim() || undefined;
+    const activeDateStr = effectiveDate ?? (!cleanVersion ? istanbulDate() : undefined);
+    const activeDate = activeDateStr ? new Date(`${activeDateStr}T00:00:00Z`) : undefined;
+
     const rows = await this.db.tollTariffRecord.findMany({
       where: {
         ...(vehicleClass ? { vehicleClass } : {}),
         ...(corridorSearch ? { corridorName: { contains: corridorSearch, mode: 'insensitive' } } : {}),
+        ...(cleanVersion ? { tariffVersion: cleanVersion } : {}),
+        ...(activeDate
+          ? {
+              AND: [
+                { OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: activeDate } }] },
+                { OR: [{ effectiveTo: null }, { effectiveTo: { gte: activeDate } }] },
+              ],
+            }
+          : {}),
       },
-      orderBy: [{ corridorName: 'asc' }, { entryPlaza: 'asc' }, { exitPlaza: 'asc' }, { vehicleClass: 'asc' }],
-      take: 500,
+      orderBy: [
+        { corridorName: 'asc' },
+        { entryPlaza: 'asc' },
+        { exitPlaza: 'asc' },
+        { vehicleClass: 'asc' },
+        { effectiveFrom: 'asc' },
+      ],
     });
-    return rows.map((r) => ({
-      provider: r.provider,
-      sourceDocument: r.sourceDocument,
-      sourceUrl: r.sourceUrl,
-      corridorCode: r.corridorCode,
-      corridorName: r.corridorName,
-      operatorCode: r.operatorCode,
-      tariffVersion: r.tariffVersion,
-      entryPlaza: r.entryPlaza,
-      exitPlaza: r.exitPlaza,
-      direction: r.direction,
-      vehicleClass: r.vehicleClass,
-      vehicleClassLabel: r.vehicleClassLabel,
-      amountTry: r.amountTry.toFixed(2),
-      currency: r.currency,
-      taxBasis: r.taxBasis,
-      effectiveYear: r.effectiveYear,
-      effectiveFrom: r.effectiveFrom ? r.effectiveFrom.toISOString().slice(0, 10) : null,
-      effectiveTo: r.effectiveTo ? r.effectiveTo.toISOString().slice(0, 10) : null,
-      isBotConcession: r.isBotConcession,
-      bridgeIncludedMode: r.bridgeIncludedMode,
-      includedBridgeCode: r.includedBridgeCode,
-      verificationLevel: r.verificationLevel,
-      sourceSha256: r.sourceSha256,
-      fetchedAt: r.fetchedAt.toISOString(),
-    }));
+    const allowedTaxBasis = new Set(['INCLUSIVE', 'EXCLUSIVE', 'KDV_INCLUSIVE', 'KDV_EXCLUSIVE', 'UNKNOWN']);
+    return rows.map((r) => {
+      const taxBasis = allowedTaxBasis.has(r.taxBasis)
+        ? (r.taxBasis as 'INCLUSIVE' | 'EXCLUSIVE' | 'KDV_INCLUSIVE' | 'KDV_EXCLUSIVE' | 'UNKNOWN')
+        : ('UNKNOWN' as const);
+      const freshness: LiveDataFreshness = r.verificationLevel === 'NEEDS_REVIEW' ? 'PARTIAL' : 'LIVE';
+      return {
+        provider: r.provider,
+        sourceDocument: r.sourceDocument,
+        sourceUrl: r.sourceUrl,
+        corridorCode: r.corridorCode,
+        corridorName: r.corridorName,
+        operatorCode: r.operatorCode,
+        tariffVersion: r.tariffVersion,
+        entryPlaza: r.entryPlaza,
+        exitPlaza: r.exitPlaza,
+        direction: r.direction,
+        vehicleClass: r.vehicleClass,
+        vehicleClassLabel: r.vehicleClassLabel,
+        amountTry: r.amountTry.toFixed(2),
+        currency: r.currency,
+        taxBasis,
+        effectiveYear: r.effectiveYear,
+        effectiveFrom: r.effectiveFrom ? r.effectiveFrom.toISOString().slice(0, 10) : `${r.effectiveYear}-01-01`,
+        effectiveTo: r.effectiveTo ? r.effectiveTo.toISOString().slice(0, 10) : null,
+        isBotConcession: r.isBotConcession,
+        bridgeIncludedMode: r.bridgeIncludedMode,
+        includedBridgeCode: r.includedBridgeCode,
+        verificationLevel: r.verificationLevel,
+        sourceSha256: r.sourceSha256,
+        fetchedAt: r.fetchedAt.toISOString(),
+        freshness,
+      };
+    });
   }
 
   async getDatasetSnapshots() {

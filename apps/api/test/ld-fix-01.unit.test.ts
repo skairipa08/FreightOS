@@ -11,6 +11,7 @@ import {
   evaluateTurkishTrafficDelay,
   evaluateWeatherRoadRisk,
   inferTurkishProvincePlates,
+  normalizeTurkishPlazaName,
   selectEpdkProvinceBatch,
   selectWeatherSnapshotForArrival,
   toTurkeyLocalDate,
@@ -611,4 +612,94 @@ test('AUD-20/21/22/23: traffic proxy labeling, uncalibrated estimate status, wea
     }
   }
   assert.equal(seen.size, 81);
+});
+
+test('Wave 1 · LD-FIX-01: 2026->2027 tariff rollover boundary, MERMECİLER normalization, and missing pair UNAVAILABLE', () => {
+  assert.equal(normalizeTurkishPlazaName('MERMECİLER'), 'MERMERCİLER');
+  const rows: KgmTariffMatrixRow[] = [
+    {
+      corridorCode: 'TR_O7_KMO_ANADOLU',
+      corridorName: 'Kuzey Marmara Otoyolu (Anadolu)',
+      operatorCode: 'KMO_ANADOLU',
+      tariffVersion: 'BOT_2026_07',
+      entryPlaza: 'MERMERCİLER',
+      exitPlaza: 'TEM AKYAZI',
+      direction: 'BIDIRECTIONAL',
+      vehicleClass: 4,
+      amountTry: 650,
+      taxBasis: 'INCLUSIVE',
+      effectiveFrom: '2026-07-01',
+      effectiveTo: '2026-12-31',
+      isBotConcession: true,
+      bridgeIncludedMode: 'STANDALONE',
+      sourceDocument: '15-KMOAnadoluKurtkoy-Akyazi.pdf',
+      sourceSha256: '4c6e5e6d'.padEnd(64, '0'),
+    },
+    {
+      corridorCode: 'TR_O7_KMO_ANADOLU',
+      corridorName: 'Kuzey Marmara Otoyolu (Anadolu)',
+      operatorCode: 'KMO_ANADOLU',
+      tariffVersion: 'BOT_2027_01',
+      entryPlaza: 'MERMERCİLER',
+      exitPlaza: 'TEM AKYAZI',
+      direction: 'BIDIRECTIONAL',
+      vehicleClass: 4,
+      amountTry: 980,
+      taxBasis: 'INCLUSIVE',
+      effectiveFrom: '2027-01-01',
+      effectiveTo: null,
+      isBotConcession: true,
+      bridgeIncludedMode: 'STANDALONE',
+      sourceDocument: '15-KMOAnadoluKurtkoy-Akyazi.pdf',
+      sourceSha256: 'f4812822'.padEnd(64, '0'),
+    },
+  ];
+
+  const pre = evaluateTurkishKgmTariffEvents({
+    passages: [{
+      corridorCode: 'TR_O7_KMO_ANADOLU',
+      entryPlaza: 'MERMECİLER',
+      exitPlaza: 'TEM AKYAZI',
+      crossingAtIso: '2026-12-31T20:59:59Z',
+    }],
+    matrix: rows,
+    vehicleClass: 4,
+    targetCurrency: 'TRY',
+    day: '2026-12-31',
+    exchange: FX,
+  });
+  assert.equal(pre.events[0]!.tariffVersion, 'BOT_2026_07');
+  assert.equal(pre.events[0]!.amount, '650.00');
+
+  const post = evaluateTurkishKgmTariffEvents({
+    passages: [{
+      corridorCode: 'TR_O7_KMO_ANADOLU',
+      entryPlaza: 'MERMECİLER',
+      exitPlaza: 'TEM AKYAZI',
+      crossingAtIso: '2026-12-31T21:00:00Z',
+    }],
+    matrix: rows,
+    vehicleClass: 4,
+    targetCurrency: 'TRY',
+    day: '2027-01-01',
+    exchange: FX,
+  });
+  assert.equal(post.events[0]!.tariffVersion, 'BOT_2027_01');
+  assert.equal(post.events[0]!.amount, '980.00');
+
+  const miss = evaluateTurkishKgmTariffEvents({
+    passages: [{
+      corridorCode: 'TR_O7_KMO_ANADOLU',
+      entryPlaza: 'BİLİNMEYEN',
+      exitPlaza: 'TEM AKYAZI',
+      crossingAtIso: '2027-01-01T08:00:00+03:00',
+    }],
+    matrix: rows,
+    vehicleClass: 4,
+    targetCurrency: 'TRY',
+    day: '2027-01-01',
+    exchange: FX,
+  });
+  assert.equal(miss.coverageStatus, 'UNAVAILABLE');
+  assert.equal(miss.unresolvedPassages.length, 1);
 });
