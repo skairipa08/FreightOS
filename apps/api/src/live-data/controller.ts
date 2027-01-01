@@ -1,4 +1,4 @@
-import { Body, Controller, ForbiddenException, Get, Inject, Module, Post, Query, Req } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Inject, Module, Post, Query, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
   liveDataSyncRequestSchema,
@@ -74,9 +74,29 @@ class LiveDataController {
   tolls(
     @Query('vehicleClass') vehicleClass?: string,
     @Query('corridor') corridor?: string,
+    @Query('effectiveDate') effectiveDate?: string,
+    @Query('tariffVersion') tariffVersion?: string,
   ) {
     const cls = vehicleClass && /^[1-6]$/.test(vehicleClass) ? Number(vehicleClass) : undefined;
-    return this.service.getTollTariffs(cls, corridor?.trim().slice(0, 80) || undefined);
+    let validEffectiveDate: string | undefined;
+    if (effectiveDate !== undefined && effectiveDate.trim() !== '') {
+      const trimmed = effectiveDate.trim();
+      const ms = /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? Date.parse(`${trimmed}T00:00:00Z`) : Number.NaN;
+      if (!Number.isFinite(ms) || new Date(ms).toISOString().slice(0, 10) !== trimmed) {
+        throw new BadRequestException({
+          code: 'INVALID_EFFECTIVE_DATE',
+          message: 'effectiveDate YYYY-MM-DD biçiminde geçerli bir takvim günü olmalıdır.',
+        });
+      }
+      validEffectiveDate = trimmed;
+    }
+    const cleanVersion = tariffVersion?.trim().slice(0, 40) || undefined;
+    return this.service.getTollTariffs(
+      cls,
+      corridor?.trim().slice(0, 80) || undefined,
+      validEffectiveDate,
+      cleanVersion,
+    );
   }
 
   @Get('datasets')

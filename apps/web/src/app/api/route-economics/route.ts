@@ -3,6 +3,7 @@ import { routeEconomicsCompareRequestSchema } from '@freightos/contracts';
 import {
   compareRouteEconomics,
   evaluateTurkishTariffValidity,
+  getTurkishTariffPublishingSummary,
   resolveTurkishTariffDateIstanbul,
   RouteEconomicsValidationError,
   TURKISH_AUTHORIZED_TARIFF_SOURCES_2026,
@@ -43,7 +44,7 @@ export async function GET(req: NextRequest) {
       verifiedUntil: TURKISH_TARIFF_VERIFIED_UNTIL,
       tariff2027VerifiedEffectiveFrom: TURKISH_TARIFF_2027_VERIFIED_EFFECTIVE_FROM,
       tariff2027CheckedUntil: TURKISH_TARIFF_2027_CHECKED_UNTIL,
-      published2027Status: 'SOURCES_VERIFIED_MATRIX_PENDING',
+      published2027Status: getTurkishTariffPublishingSummary().published2027Status,
       defaultVatRate: TURKISH_TOLL_DEFAULT_VAT_RATE,
       taxBasis: 'KDV_INCLUSIVE',
       validityOnDate: evaluateTurkishTariffValidity(effectiveDateIso),

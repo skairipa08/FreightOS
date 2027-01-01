@@ -128,11 +128,23 @@ export function RouteEconomicsPanel({
       </div>
 
       <p style={{ margin: '0 0 10px', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-        {tr(
-          `2026 KGM/YİD matrisi ${comparison.tariffSourcesVerifiedUntil} (Europe/Istanbul) tarihine kadar doğrulandı. 2027 resmî KGM/YİD PDF kaynakları (01.01.2027 00:00 TRT yürürlüklü) doğrulandı; tam gişe matrisi yeniden içe aktarılana kadar 2027 geçişleri fail-closed (kısmi) tutulur. Eksik maliyetler asla sıfır sayılmaz veya tam toplam olarak sunulmaz.`,
-          `2026 KGM/BOT matrix verified through ${comparison.tariffSourcesVerifiedUntil} (Europe/Istanbul). Official 2027 KGM/BOT PDFs (effective 2027-01-01 00:00 TRT) are source-verified; fares remain fail-closed (partial) until the full plaza matrix is re-ingested. Partial costs are never promoted to complete totals.`,
-          `KGM/BOT-Matrix 2026 geprüft bis ${comparison.tariffSourcesVerifiedUntil} (Europe/Istanbul). Offizielle KGM/BOT-PDFs 2027 (ab 01.01.2027 00:00 TRT) quellenverifiziert; bis zur Matrix-Übernahme fail-closed (teilweise).`,
-        )}
+        {comparison.published2027Status === 'INGESTED'
+          ? tr(
+              `2026 KGM/YİD matrisi ${comparison.tariffSourcesVerifiedUntil} (Europe/Istanbul) tarihine kadar doğrulandı. 2027 resmî KGM/YİD tarife matrisi (${comparison.tariff2027VerifiedEffectiveFrom ?? '2027-01-01'} 00:00 TRT yürürlüklü, KDV dâhil) içe aktarıldı; yalnızca doğrulanmış geçişler tam toplama girer, desteklenmeyen kesimler UNAVAILABLE/kısmi kalır.`,
+              `2026 KGM/BOT matrix verified through ${comparison.tariffSourcesVerifiedUntil} (Europe/Istanbul). Official 2027 KGM/BOT tariff matrix (effective ${comparison.tariff2027VerifiedEffectiveFrom ?? '2027-01-01'} 00:00 TRT, VAT inclusive) is ingested; unsupported segments remain UNAVAILABLE/partial and are never treated as zero.`,
+              `KGM/BOT-Matrix 2026 geprüft bis ${comparison.tariffSourcesVerifiedUntil} (Europe/Istanbul). Offizielle KGM/BOT-Tarifmatrix 2027 (ab ${comparison.tariff2027VerifiedEffectiveFrom ?? '2027-01-01'} 00:00 TRT, inkl. MwSt.) ist eingespielt; nicht unterstützte Abschnitte bleiben UNAVAILABLE/teilweise.`,
+            )
+          : comparison.published2027Status === 'UNAVAILABLE'
+            ? tr(
+                `2026 KGM/YİD matrisi ${comparison.tariffSourcesVerifiedUntil} (Europe/Istanbul) tarihine kadar doğrulandı. 2027 resmî KGM/YİD tarife kaynakları henüz kullanılamıyor (UNAVAILABLE); eksik maliyetler asla sıfır sayılmaz veya tam toplam olarak sunulmaz.`,
+                `2026 KGM/BOT matrix verified through ${comparison.tariffSourcesVerifiedUntil} (Europe/Istanbul). Official 2027 KGM/BOT tariff sources are currently UNAVAILABLE; missing costs are never treated as zero or promoted to complete totals.`,
+                `KGM/BOT-Matrix 2026 geprüft bis ${comparison.tariffSourcesVerifiedUntil} (Europe/Istanbul). Offizielle KGM/BOT-Tarifquellen 2027 sind derzeit UNAVAILABLE; fehlende Kosten werden nie als null gezählt.`,
+              )
+            : tr(
+                `2026 KGM/YİD matrisi ${comparison.tariffSourcesVerifiedUntil} (Europe/Istanbul) tarihine kadar doğrulandı. 2027 resmî KGM/YİD PDF kaynakları (01.01.2027 00:00 TRT yürürlüklü) doğrulandı; tam gişe matrisi yeniden içe aktarılana kadar 2027 geçişleri fail-closed (kısmi) tutulur. Eksik maliyetler asla sıfır sayılmaz veya tam toplam olarak sunulmaz.`,
+                `2026 KGM/BOT matrix verified through ${comparison.tariffSourcesVerifiedUntil} (Europe/Istanbul). Official 2027 KGM/BOT PDFs (effective 2027-01-01 00:00 TRT) are source-verified; fares remain fail-closed (partial) until the full plaza matrix is re-ingested. Partial costs are never promoted to complete totals.`,
+                `KGM/BOT-Matrix 2026 geprüft bis ${comparison.tariffSourcesVerifiedUntil} (Europe/Istanbul). Offizielle KGM/BOT-PDFs 2027 (ab 01.01.2027 00:00 TRT) quellenverifiziert; bis zur Matrix-Übernahme fail-closed (teilweise).`,
+              )}
       </p>
 
       {comparison.excludedUnverifiedCount > 0 && (

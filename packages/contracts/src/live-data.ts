@@ -146,19 +146,26 @@ export const tollTariffResponseSchema = z.object({
   sourceDocument: z.string(),
   sourceUrl: z.string(),
   corridorName: z.string(),
+  operatorCode: z.string().optional(),
+  tariffVersion: z.string(),
   entryPlaza: z.string(),
   exitPlaza: z.string(),
+  direction: z.string(),
   vehicleClass: z.number().int().min(1).max(6),
   vehicleClassLabel: z.string(),
   amountTry: z.string(),
   currency: z.string(),
+  taxBasis: z.enum(['INCLUSIVE', 'EXCLUSIVE', 'KDV_INCLUSIVE', 'KDV_EXCLUSIVE', 'UNKNOWN']),
   effectiveYear: z.number().int(),
+  effectiveFrom: z.string(),
+  effectiveTo: z.string().nullable(),
   isBotConcession: z.boolean(),
   verificationLevel: liveDataVerificationLevelSchema,
   sourceSha256: z.string().nullable(),
   fetchedAt: z.string(),
   freshness: liveDataFreshnessSchema,
 });
+export type TollTariffResponse = z.infer<typeof tollTariffResponseSchema>;
 
 export const kgmTariffEntryImportSchema = z.object({
   sourceDocument: z.string().min(1),

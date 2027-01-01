@@ -97,6 +97,7 @@ import {
   compareRouteEconomics,
   deriveRouteEconomicsInputFromAlternative,
   evaluateTurkishTariffValidity,
+  getTurkishTariffPublishingSummary,
   resolveTurkishTariffDateIstanbul,
   RouteEconomicsValidationError,
   planFuelStops,
@@ -182,6 +183,30 @@ function crossingTimesEqual(
   const clientMs = clientTimes.map(t => Date.parse(t)).sort((x, y) => x - y);
   const serverMs = serverList.map(t => Date.parse(t)).sort((x, y) => x - y);
   return clientMs.every((t, idx) => Number.isFinite(t) && t === serverMs[idx]);
+}
+
+function crossingEventsEqual(
+  clientEvents: RouteEconomicsCompareRequest['alternatives'][number]['tollCrossingEvents'],
+  serverEvents: RouteEconomicsCompareRequest['alternatives'][number]['tollCrossingEvents'],
+): boolean {
+  if (clientEvents === undefined) return true;
+  const serverList = serverEvents ?? [];
+  if (clientEvents.length !== serverList.length) return false;
+  const canonicalize = (
+    events: NonNullable<RouteEconomicsCompareRequest['alternatives'][number]['tollCrossingEvents']>,
+  ) =>
+    events
+      .map((ev) => {
+        const ms = Date.parse(ev.crossingAtIso);
+        if (!Number.isFinite(ms)) return null;
+        const ver = ev.tariffVersion ? ev.tariffVersion.trim() : '';
+        const doc = ev.sourceDocument ? ev.sourceDocument.trim() : '';
+        return `${ms}|${ver}|${doc}`;
+      })
+      .sort((a, b) => (a ?? '').localeCompare(b ?? ''));
+  const clientNorm = canonicalize(clientEvents);
+  const serverNorm = canonicalize(serverList);
+  return clientNorm.every((val, idx) => val !== null && val === serverNorm[idx]);
 }
 
 const snapshotListSchema = z.object({
@@ -2110,6 +2135,9 @@ export class RoutingService {
             if (!crossingTimesEqual(alt.tollCrossingTimesIso, serverDerived.tollCrossingTimesIso)) {
               mismatches.push('tollCrossingTimesIso');
             }
+            if (!crossingEventsEqual(alt.tollCrossingEvents, serverDerived.tollCrossingEvents)) {
+              mismatches.push('tollCrossingEvents');
+            }
 
             const costKeys = [
               'fuelCostTry',
@@ -2232,7 +2260,7 @@ export class RoutingService {
       verifiedUntil: TURKISH_TARIFF_VERIFIED_UNTIL,
       tariff2027VerifiedEffectiveFrom: TURKISH_TARIFF_2027_VERIFIED_EFFECTIVE_FROM,
       tariff2027CheckedUntil: TURKISH_TARIFF_2027_CHECKED_UNTIL,
-      published2027Status: 'SOURCES_VERIFIED_MATRIX_PENDING' as const,
+      published2027Status: getTurkishTariffPublishingSummary().published2027Status,
       defaultVatRate: TURKISH_TOLL_DEFAULT_VAT_RATE,
       taxBasis: 'KDV_INCLUSIVE' as const,
       effectiveDateIso,

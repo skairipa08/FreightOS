@@ -26,6 +26,8 @@ import {
   deriveRouteEconomicsInputFromAlternative,
   evaluateTurkishTariffValidity,
   getAllTrRestFacilities,
+  getTurkishTariffPublishingSummary,
+  isTurkishTariffSourceMatrixIngested,
   isTurkishTariffVersionMatrixIngested,
   planSmartRestStops,
   resolveTurkishTariffDateIstanbul,
@@ -470,7 +472,7 @@ test('ROUTE-ECONOMICS-FIX-02: preserves 2026 hashes, verifies 2027 official sour
     assert.ok(s2027);
     assert.notEqual(s2026.sourceSha256, s2027.sourceSha256, `SHA must differ for #${s2026.sourceId}`);
     assert.equal(s2026.matrixIngested, true);
-    assert.equal(s2027.matrixIngested, false);
+    assert.equal(s2027.matrixIngested, true);
     assert.equal(s2026.effectiveTo, '2026-12-31');
     assert.equal(s2027.effectiveTo, null);
     assert.equal(s2027.checkedUntil, '2027-01-01');
@@ -483,12 +485,19 @@ test('ROUTE-ECONOMICS-FIX-02: preserves 2026 hashes, verifies 2027 official sour
   assert.equal(TURKISH_BRIDGE_TARIFFS_2027_VERIFIED[2].faresByClassTry[1], '125.00');
   assert.equal(TURKISH_BRIDGE_TARIFFS_2027_VERIFIED[3].faresByClassTry[1], '1290.00');
 
-  // Versioned validity: never extend validity without evidence!
+  // Versioned validity & per-document matrix ingestion status: never extend validity without evidence!
   assert.equal(isTurkishTariffVersionMatrixIngested('KGM_2026_01'), true);
   assert.equal(isTurkishTariffVersionMatrixIngested('BOT_2026_07'), true);
-  assert.equal(isTurkishTariffVersionMatrixIngested('KGM_2027_01'), false);
-  assert.equal(isTurkishTariffVersionMatrixIngested('BOT_2027_01'), false);
+  assert.equal(isTurkishTariffVersionMatrixIngested('KGM_2027_01'), true);
+  assert.equal(isTurkishTariffVersionMatrixIngested('BOT_2027_01'), true);
   assert.equal(isTurkishTariffVersionMatrixIngested(null), false);
+  assert.equal(isTurkishTariffSourceMatrixIngested('5-AnadoluOtoyoluCamlica-Akinci.pdf', 'KGM_2027_01'), true);
+  assert.equal(isTurkishTariffSourceMatrixIngested('unknown-tunnel.pdf', 'KGM_2027_01'), false);
+  assert.deepEqual(getTurkishTariffPublishingSummary(), {
+    published2027Status: 'INGESTED',
+    ingestedCount: 20,
+    totalCount: 20,
+  });
 
   assert.equal(evaluateTurkishTariffValidity('2026-12-31', 'KGM_2026_01'), 'VALID');
   assert.equal(evaluateTurkishTariffValidity('2027-01-01', 'KGM_2026_01'), 'EXPIRED_AFTER_CHECKED_UNTIL');
@@ -500,7 +509,7 @@ test('ROUTE-ECONOMICS-FIX-02: preserves 2026 hashes, verifies 2027 official sour
   assert.equal(evaluateTurkishTariffValidity('2027-01-01', 'BOT_2027_01'), 'VALID');
   assert.equal(evaluateTurkishTariffValidity('2027-01-02', 'BOT_2027_01'), 'EXPIRED_AFTER_CHECKED_UNTIL');
 
-  // Un-ingested 2027 source CANNOT be promoted to FULL verified total cost!
+  // Ingested 2027 matrix on 2027-01-01 is VALID and FULL when provenance is verified.
   const res2027 = compareRouteEconomics(
     routeEconomicsCompareRequestSchema.parse({
       rankingMode: 'COST',
@@ -508,7 +517,7 @@ test('ROUTE-ECONOMICS-FIX-02: preserves 2026 hashes, verifies 2027 official sour
       alternatives: [
         {
           alternativeId: 'alt-2027',
-          label: 'O-4 2027 (Matrix Pending)',
+          label: 'O-4 2027 (Ingested)',
           isTollFree: false,
           tollFreeEvidence: 'HAS_TOLL_EVENTS',
           dataSourceKind: 'LIVE_PROVIDER',
@@ -526,11 +535,121 @@ test('ROUTE-ECONOMICS-FIX-02: preserves 2026 hashes, verifies 2027 official sour
     { trustedProvenanceByAltId: new Set(['alt-2027']) },
   );
   assert.equal(res2027.rows[0].costs.tollTariffValidity, 'VALID');
-  assert.equal(res2027.rows[0].costs.tariffMatrixPending, true);
-  assert.equal(res2027.rows[0].costs.economicScope, 'PARTIAL');
-  assert.equal(res2027.rows[0].costs.verifiedTotalCostTry, null);
-  assert.ok(res2027.rows[0].warnings.includes('TARIFF_MATRIX_NOT_INGESTED'));
-  assert.ok(res2027.rows[0].costs.unknownComponents.includes('TOLL_TARIFF_MATRIX_PENDING'));
+  assert.equal(res2027.rows[0].costs.tariffMatrixPending, false);
+  assert.equal(res2027.rows[0].costs.economicScope, 'FULL');
+  assert.equal(res2027.rows[0].costs.verifiedTotalCostTry, '9500.00');
+
+  // Conservative checkedUntil: '2027-01-01' MUST still expire on '2027-01-02'!
+  const expired2027 = compareRouteEconomics(
+    routeEconomicsCompareRequestSchema.parse({
+      rankingMode: 'COST',
+      effectiveDateIso: '2027-01-02',
+      alternatives: [
+        {
+          alternativeId: 'alt-2027-exp',
+          label: 'O-4 2027-01-02 (Past checkedUntil)',
+          isTollFree: false,
+          tollFreeEvidence: 'HAS_TOLL_EVENTS',
+          dataSourceKind: 'LIVE_PROVIDER',
+          tariffVersion: 'KGM_2027_01',
+          actualDistanceKm: 413,
+          drivingMinutes: 250,
+          fuelCostTry: '5200.00',
+          tollCostTry: '1500.00',
+          ferryCostTry: '0.00',
+          driverCostTry: '1250.00',
+          vehicleOperatingCostTry: '1800.00',
+        },
+      ],
+    }),
+    { trustedProvenanceByAltId: new Set(['alt-2027-exp']) },
+  );
+  assert.equal(expired2027.rows[0].costs.tollTariffValidity, 'EXPIRED_AFTER_CHECKED_UNTIL');
+  assert.equal(expired2027.rows[0].costs.economicScope, 'PARTIAL');
+  assert.equal(expired2027.rows[0].costs.verifiedTotalCostTry, null);
+
+  // Fail-closed regression: unknown/un-ingested sourceDocument or un-ingested matrix CANNOT be promoted to FULL!
+  const unknownSourceRes = compareRouteEconomics(
+    routeEconomicsCompareRequestSchema.parse({
+      rankingMode: 'COST',
+      effectiveDateIso: '2027-01-01',
+      alternatives: [
+        {
+          alternativeId: 'alt-unknown-src',
+          label: 'Un-ingested Private Tunnel',
+          isTollFree: false,
+          tollFreeEvidence: 'HAS_TOLL_EVENTS',
+          dataSourceKind: 'LIVE_PROVIDER',
+          tariffVersion: null,
+          tollCrossingEvents: [
+            {
+              crossingAtIso: '2027-01-01T10:00:00+03:00',
+              tariffVersion: 'AVR_2027_01',
+              sourceDocument: 'avrasya-tuneli.pdf',
+            },
+          ],
+          actualDistanceKm: 20,
+          drivingMinutes: 20,
+          fuelCostTry: '300.00',
+          tollCostTry: '300.00',
+          ferryCostTry: '0.00',
+          driverCostTry: '200.00',
+          vehicleOperatingCostTry: '200.00',
+        },
+      ],
+    }),
+    { trustedProvenanceByAltId: new Set(['alt-unknown-src']) },
+  );
+  assert.equal(unknownSourceRes.rows[0].costs.tollTariffValidity, 'UNKNOWN');
+  assert.equal(unknownSourceRes.rows[0].costs.economicScope, 'PARTIAL');
+  assert.equal(unknownSourceRes.rows[0].costs.verifiedTotalCostTry, null);
+  assert.ok(unknownSourceRes.rows[0].warnings.includes('TARIFF_VERSION_OR_DATE_UNVERIFIED'));
+
+  // Explicit un-ingested matrix fixture (matrixIngested: false) preserves TARIFF_MATRIX_NOT_INGESTED / PARTIAL guard
+  const sampleDoc = TURKISH_AUTHORIZED_TARIFF_SOURCES_2027.find(s => s.sourceDocument === '1-15Temmuz-FSM.pdf')!;
+  const prevIngested = sampleDoc.matrixIngested;
+  (sampleDoc as { matrixIngested: boolean }).matrixIngested = false;
+  try {
+    const pendingRes = compareRouteEconomics(
+      routeEconomicsCompareRequestSchema.parse({
+        rankingMode: 'COST',
+        effectiveDateIso: '2027-01-01',
+        alternatives: [
+          {
+            alternativeId: 'alt-2027-pending',
+            label: 'Un-ingested Source Fixture',
+            isTollFree: false,
+            tollFreeEvidence: 'HAS_TOLL_EVENTS',
+            dataSourceKind: 'LIVE_PROVIDER',
+            tariffVersion: 'KGM_2027_01',
+            tollCrossingEvents: [
+              {
+                crossingAtIso: '2027-01-01T10:00:00+03:00',
+                tariffVersion: 'KGM_2027_01',
+                sourceDocument: '1-15Temmuz-FSM.pdf',
+              },
+            ],
+            actualDistanceKm: 50,
+            drivingMinutes: 40,
+            fuelCostTry: '500.00',
+            tollCostTry: '426.00',
+            ferryCostTry: '0.00',
+            driverCostTry: '300.00',
+            vehicleOperatingCostTry: '400.00',
+          },
+        ],
+      }),
+      { trustedProvenanceByAltId: new Set(['alt-2027-pending']) },
+    );
+    assert.equal(pendingRes.rows[0].costs.tollTariffValidity, 'VALID');
+    assert.equal(pendingRes.rows[0].costs.tariffMatrixPending, true);
+    assert.equal(pendingRes.rows[0].costs.economicScope, 'PARTIAL');
+    assert.equal(pendingRes.rows[0].costs.verifiedTotalCostTry, null);
+    assert.ok(pendingRes.rows[0].warnings.includes('TARIFF_MATRIX_NOT_INGESTED'));
+    assert.ok(pendingRes.rows[0].costs.unknownComponents.includes('TOLL_TARIFF_MATRIX_PENDING'));
+  } finally {
+    (sampleDoc as { matrixIngested?: boolean }).matrixIngested = prevIngested;
+  }
 });
 
 test('ROUTE-ECONOMICS-FIX-02: removes default LIVE_PROVIDER and rejects forged client provenance & conflicting tariff claims', () => {
@@ -957,7 +1076,7 @@ test('ROUTE-ECONOMICS-FIX-02: RoutingService enforces tenant isolation, rejects 
   assert.equal(tariffs.effectiveDateIso, '2027-01-01');
   assert.equal(tariffs.validityOnDate, 'EXPIRED_AFTER_CHECKED_UNTIL');
   assert.equal(tariffs.validity2027OnDate, 'VALID');
-  assert.equal(tariffs.published2027Status, 'SOURCES_VERIFIED_MATRIX_PENDING');
+  assert.equal(tariffs.published2027Status, 'INGESTED');
   assert.equal(tariffs.sources.length, 20);
   assert.equal(tariffs.sources2027.length, 20);
   assert.throws(() => service.getTurkishTariffs(reqA, '2026-02-31'), (err: unknown) => err instanceof BadRequestException);
@@ -1580,4 +1699,192 @@ test('F1 & F6 adversarial: unverified client overrides/null or partial snapshots
   });
   assert.equal(Number.isFinite(nanRes.rows[0].totalJourneyMinutes), true);
   assert.equal(nanRes.rows[0].actualDistanceKm, 0);
+});
+
+test('G12 · Wave 1: midnight year-rollover & same-day mixed KGM+BOT tollCrossingEvents validate FULL + reject tampered events', async () => {
+  // 1. Midnight year-rollover (2026-12-31T23:30+03:00 KGM_2026_01 + 2027-01-01T00:30+03:00 KGM_2027_01) -> VALID & FULL
+  const rolloverRes = compareRouteEconomics(
+    routeEconomicsCompareRequestSchema.parse({
+      rankingMode: 'COST',
+      departureAtIso: '2026-12-31T23:00:00+03:00',
+      alternatives: [
+        {
+          alternativeId: 'g12-rollover',
+          label: 'O-4 Gece Yarısı Geçişi (2026 -> 2027)',
+          isTollFree: false,
+          tollFreeEvidence: 'HAS_TOLL_EVENTS',
+          dataSourceKind: 'LIVE_PROVIDER',
+          tariffVersion: null,
+          tollCrossingTimesIso: [
+            '2026-12-31T23:30:00+03:00',
+            '2027-01-01T00:30:00+03:00',
+          ],
+          tollCrossingEvents: [
+            {
+              crossingAtIso: '2026-12-31T23:30:00+03:00',
+              tariffVersion: 'KGM_2026_01',
+              sourceDocument: '5-AnadoluOtoyoluCamlica-Akinci.pdf',
+            },
+            {
+              crossingAtIso: '2027-01-01T00:30:00+03:00',
+              tariffVersion: 'KGM_2027_01',
+              sourceDocument: '5-AnadoluOtoyoluCamlica-Akinci.pdf',
+            },
+          ],
+          actualDistanceKm: 413,
+          drivingMinutes: 250,
+          fuelCostTry: '5200.00',
+          tollCostTry: '1500.00',
+          ferryCostTry: '0.00',
+          driverCostTry: '1250.00',
+          vehicleOperatingCostTry: '1800.00',
+          revenueTry: '15000.00',
+        },
+      ],
+    }),
+    { trustedProvenanceByAltId: new Set(['g12-rollover']) },
+  );
+  assert.equal(rolloverRes.rows[0].costs.tollTariffValidity, 'VALID');
+  assert.equal(rolloverRes.rows[0].costs.tariffMatrixPending, false);
+  assert.equal(rolloverRes.rows[0].costs.economicScope, 'FULL');
+  assert.equal(rolloverRes.rows[0].costs.verifiedTotalCostTry, '9500.00');
+  assert.equal(rolloverRes.rows[0].costs.netProfitTry, '5500.00');
+  assert.ok(rolloverRes.rows[0].warnings.includes('TOLL_CROSSING_DATE_TRANSITION'));
+  assert.deepEqual(rolloverRes.rows[0].costs.checkedTariffDatesIso, ['2026-12-31', '2027-01-01']);
+
+  // 2. Same-day mixed KGM + BOT (2027-01-01: KGM_2027_01 + BOT_2027_01) derived from snapshot alternative
+  const mixedSnap = buildSnapshotResponseFixture({ zeroRest: true });
+  const baseEvent = mixedSnap.alternatives[0]!.tollSummary.events[0]!;
+  const iso = mixedSnap.evaluatedAt;
+  const mixedAlt = mixedSnap.alternatives[0]!;
+  mixedAlt.tollSummary.coverageStatus = 'VERIFIED_PRICED';
+  mixedAlt.tollSummary.unknownTollKm = 0;
+  mixedAlt.tollSummary.knownTotalAmount = '4113.00';
+  mixedAlt.tollSummary.completeTotalAmount = '4113.00';
+  mixedAlt.tollSummary.events = [
+    {
+      ...baseEvent,
+      chargeEventId: 'ev-kgm-2027',
+      chargeKey: 'TR_O4_ANADOLU|s0|GEBZE|AKINCI|4',
+      operator: 'KGM',
+      crossingAt: '2027-01-01T08:00:00+03:00',
+      amount: '863.00',
+      normalizedAmount: '863.00',
+      tariffVersion: 'KGM_2027_01',
+      source: 'KGM_2027_01_PDF:5-AnadoluOtoyoluCamlica-Akinci.pdf#d5d47c6d8d3b',
+      calculatedAt: iso,
+    },
+    {
+      ...baseEvent,
+      chargeEventId: 'ev-bot-2027',
+      chargeKey: 'TR_B_OSMANGAZI|x0|DİLOVASI|ALTINOVA|4|2027-01-01',
+      operator: 'OTOYOL_AS',
+      chargeType: 'BRIDGE',
+      crossingAt: '2027-01-01T09:30:00+03:00',
+      amount: '3250.00',
+      normalizedAmount: '3250.00',
+      tariffVersion: 'BOT_2027_01',
+      source: 'BOT_2027_01_PDF:2-Osmangazi.pdf#d9819e14586c',
+      calculatedAt: iso,
+    },
+  ];
+  const derivedMixed = deriveRouteEconomicsInputFromAlternative(mixedAlt, {
+    parentDataSourceKind: 'LIVE_PROVIDER',
+    provenanceVerified: true,
+  });
+  assert.equal(derivedMixed.tariffVersion, null);
+  assert.equal(derivedMixed.tollCrossingEvents?.length, 2);
+
+  const mixedSvc = makeSnapshotRoutingService(mixedSnap);
+  const mixedCmp = await mixedSvc.service.compareEconomics(
+    mixedSvc.req,
+    routeEconomicsCompareRequestSchema.parse({
+      snapshotId: mixedSvc.snapId,
+      departureAtIso: '2027-01-01T07:30:00+03:00',
+      alternatives: [derivedMixed],
+    }),
+  );
+  assert.equal(mixedCmp.rows[0].costs.tollTariffValidity, 'VALID');
+  assert.equal(mixedCmp.rows[0].costs.tariffMatrixPending, false);
+  assert.equal(mixedCmp.rows[0].costs.economicScope, 'FULL');
+  assert.ok(mixedCmp.rows[0].costs.verifiedTotalCostTry !== null);
+
+  // 3. Adversarial Wave 0 F1: tampering with tollCrossingEvents MUST fail with 400 SNAPSHOT_INPUT_MISMATCH
+  const tamperedCases: Array<{
+    name: string;
+    events: NonNullable<typeof derivedMixed.tollCrossingEvents>;
+  }> = [
+    {
+      name: 'tampered tariffVersion',
+      events: [
+        { ...derivedMixed.tollCrossingEvents![0]!, tariffVersion: 'KGM_2026_01' },
+        derivedMixed.tollCrossingEvents![1]!,
+      ],
+    },
+    {
+      name: 'tampered crossingAtIso',
+      events: [
+        { ...derivedMixed.tollCrossingEvents![0]!, crossingAtIso: '2026-12-31T23:55:00+03:00' },
+        derivedMixed.tollCrossingEvents![1]!,
+      ],
+    },
+    {
+      name: 'tampered sourceDocument',
+      events: [
+        { ...derivedMixed.tollCrossingEvents![0]!, sourceDocument: '1-15Temmuz-FSM.pdf' },
+        derivedMixed.tollCrossingEvents![1]!,
+      ],
+    },
+    {
+      name: 'dropped crossing event',
+      events: [derivedMixed.tollCrossingEvents![0]!],
+    },
+  ];
+  for (const tc of tamperedCases) {
+    await assert.rejects(
+      () =>
+        mixedSvc.service.compareEconomics(
+          mixedSvc.req,
+          routeEconomicsCompareRequestSchema.parse({
+            snapshotId: mixedSvc.snapId,
+            departureAtIso: '2027-01-01T07:30:00+03:00',
+            alternatives: [{ ...derivedMixed, tollCrossingEvents: tc.events }],
+          }),
+        ),
+      (err: unknown) => {
+        if (!(err instanceof BadRequestException)) return false;
+        const body = err.getResponse() as { code?: string; details?: { mismatchedFields?: string[] } };
+        return body?.code === 'SNAPSHOT_INPUT_MISMATCH'
+          && Boolean(body?.details?.mismatchedFields?.includes('tollCrossingEvents'));
+      },
+      `Tampered tollCrossingEvents (${tc.name}) MUST reject with SNAPSHOT_INPUT_MISMATCH`,
+    );
+  }
+
+  // Challenger P1 regression: 6-digit microseconds from Python datetime.isoformat() MUST NOT be dropped
+  const microSnap = buildSnapshotResponseFixture({ zeroRest: true });
+  const microAlt = microSnap.alternatives[0]!;
+  microAlt.tollSummary.coverageStatus = 'VERIFIED_PRICED';
+  microAlt.tollSummary.unknownTollKm = 0;
+  const microEvent = microAlt.tollSummary.events[0]!;
+  microEvent.crossingAt = '2027-01-01T10:04:31.920000+03:00';
+  microEvent.tariffVersion = 'KGM_2027_01';
+  microEvent.source = 'KGM_2027_01_PDF:5-AnadoluOtoyoluCamlica-Akinci.pdf#d5d47c6d8d3b';
+  const microSvc = makeSnapshotRoutingService(microSnap);
+  const microDerived = deriveRouteEconomicsInputFromAlternative(microAlt, {
+    parentDataSourceKind: 'LIVE_PROVIDER',
+    provenanceVerified: true,
+  });
+  assert.equal(microDerived.tollCrossingTimesIso?.length, 1);
+  assert.equal(microDerived.tollCrossingEvents?.length, 1);
+  const microRes = await microSvc.service.compareEconomics(
+    microSvc.req,
+    routeEconomicsCompareRequestSchema.parse({
+      snapshotId: microSvc.snapId,
+      departureAtIso: '2027-01-01T09:00:00+03:00',
+      alternatives: [microDerived],
+    }),
+  );
+  assert.equal(microRes.rows[0].costs.tollTariffValidity, 'VALID');
+  assert.equal(microRes.rows[0].costs.economicScope, 'FULL');
 });

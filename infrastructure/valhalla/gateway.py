@@ -666,9 +666,31 @@ class GatewayState:
         events: list[dict[str, Any]] = []
         conn = sqlite3.connect(self.db_path.as_uri() + '?mode=ro', uri=True)
         try:
+            s_cols = {r[1] for r in conn.execute('PRAGMA table_info(source)')}
+            p_cols = {r[1] for r in conn.execute('PRAGMA table_info(price)')}
+            s_doc_expr = 's.source_document' if 'source_document' in s_cols else 'NULL'
+            s_sha_expr = 's.source_sha256' if 'source_sha256' in s_cols else 'NULL'
+            s_tver_expr = 's.tariff_version' if 'tariff_version' in s_cols else 'p.tariff_version'
+            s_vfrom_expr = 's.valid_from' if 'valid_from' in s_cols else 'p.valid_from'
+            s_vto_expr = (
+                's.valid_to'
+                if 'valid_to' in s_cols
+                else ('p.valid_to' if 'valid_to' in p_cols else 'NULL')
+            )
+            s_chk_expr = 's.checked_until' if 'checked_until' in s_cols else 'NULL'
+
+            def _format_source(eff_tver: str, s_doc: str | None, s_sha: str | None) -> str:
+                if s_doc and s_sha:
+                    return f'{eff_tver}_PDF:{s_doc}#{s_sha[:12]}'
+                if s_doc:
+                    return f'{eff_tver}_PDF:{s_doc}'
+                return f'{eff_tver}_OFFICIAL_PDF'
+
             # AUD-01-R: ONE window per INCLUDED session: (bridge_ref, entry_dt, exit_dt, entry_shape, exit_shape)
             included_bridge_windows: list[tuple[str, datetime, datetime, int, int]] = []
-            motorway_rows: list[tuple[str, int, str, str, str, str, int, str | None, str, str, str, datetime]] = []
+            motorway_rows: list[
+                tuple[str, int, str, str, str, str, int, str | None, str, str, str, datetime, str | None, str | None, str | None, str | None, str | None]
+            ] = []
 
             if toll_schema == 'ld03':
                 for ccode, sessions in sessions_by_corridor.items():
@@ -683,7 +705,8 @@ class GatewayState:
                             continue
                         cross_date_tr = exit_dt.astimezone(TR_TZ).date().isoformat()
                         row = conn.execute(
-                            """SELECT p.kurus, p.bridge, p.mode, p.tariff_version, p.direction, s.tax_basis
+                            f"""SELECT p.kurus, p.bridge, p.mode, p.tariff_version, p.direction, s.tax_basis,
+                                      {s_doc_expr}, {s_sha_expr}, {s_tver_expr}, {s_vfrom_expr}, {s_vto_expr}, {s_chk_expr}
                                FROM price p JOIN source s ON p.source_id = s.id
                                WHERE p.corridor_code = ? AND p.entry = ? AND p.exit = ?
                                  AND p.class = ? AND p.is_uturn = 0
@@ -693,7 +716,8 @@ class GatewayState:
                         ).fetchone()
                         if not row:
                             row = conn.execute(
-                                """SELECT p.kurus, p.bridge, p.mode, p.tariff_version, p.direction, s.tax_basis
+                                f"""SELECT p.kurus, p.bridge, p.mode, p.tariff_version, p.direction, s.tax_basis,
+                                          {s_doc_expr}, {s_sha_expr}, {s_tver_expr}, {s_vfrom_expr}, {s_vto_expr}, {s_chk_expr}
                                    FROM price p JOIN source s ON p.source_id = s.id
                                    WHERE p.corridor_code = ? AND p.entry = ? AND p.exit = ?
                                      AND p.class = ? AND p.is_uturn = 0
@@ -705,13 +729,15 @@ class GatewayState:
                         if not row:
                             unresolved_segments.append(f'{ccode}:UNPRICED_PAIR:{entry_station}->{exit_station}@{cross_date_tr}')
                             continue
-                        kurus, bridge_ref, mode, tver, direction, tax_basis = row
+                        kurus, bridge_ref, mode, tver, direction, tax_basis, s_doc, s_sha, s_tver, s_vfrom, s_vto, s_chk = row
+                        eff_tver = str(tver or s_tver or cross_date_tr)
                         if mode == 'INCLUDED' and bridge_ref:
                             # AUD-01-R: EXACTLY ONE window per INCLUDED session!
                             included_bridge_windows.append((bridge_ref, entry_dt, exit_dt, entry_bs, exit_es))
                         motorway_rows.append((
                             ccode, si, entry_road, entry_station, exit_station, entry_op,
-                            int(kurus), bridge_ref, mode, tver, tax_basis, exit_dt,
+                            int(kurus), bridge_ref, mode, eff_tver, tax_basis, exit_dt,
+                            s_doc, s_sha, s_vfrom, s_vto, s_chk,
                         ))
 
                 consumed_windows: set[int] = set()
@@ -734,7 +760,8 @@ class GatewayState:
                         continue
                     b_date_tr = b_dt.astimezone(TR_TZ).date().isoformat()
                     row = conn.execute(
-                        """SELECT p.kurus, p.tariff_version, s.tax_basis
+                        f"""SELECT p.kurus, p.tariff_version, s.tax_basis,
+                                  {s_doc_expr}, {s_sha_expr}, {s_tver_expr}, {s_vfrom_expr}, {s_vto_expr}, {s_chk_expr}
                            FROM price p JOIN source s ON p.source_id = s.id
                            WHERE p.corridor_code = ? AND p.class = ? AND p.is_uturn = 0
                              AND p.valid_from <= ? AND (p.valid_to IS NULL OR p.valid_to >= ?)
@@ -744,7 +771,8 @@ class GatewayState:
                     if not row:
                         unresolved_segments.append(f'{bcode}:UNPRICED_BRIDGE_CROSSING_{seq_id}@{b_date_tr}')
                         continue
-                    kurus, tver, tax_basis = row
+                    kurus, tver, tax_basis, s_doc, s_sha, s_tver, s_vfrom, s_vto, s_chk = row
+                    eff_tver = str(tver or s_tver or b_date_tr)
                     key = '|'.join((fingerprint, bcode, f'x{seq_id}', start, end, str(cls), b_dt.isoformat()))
                     events.append({
                         'chargeEventId': key,
@@ -753,16 +781,21 @@ class GatewayState:
                         'operator': op,
                         'chargeType': 'BRIDGE',
                         'segmentId': f'{bcode}#x{seq_id}',
-                        'crossingAt': b_dt.isoformat(),
+                        'crossingAt': b_dt.isoformat(timespec='milliseconds'),
                         'vehicleClass': str(cls),
                         'amount': f'{int(kurus) // 100}.{int(kurus) % 100:02d}',
                         'currency': 'TRY',
                         'normalizedAmount': None,
                         'normalizedCurrency': 'TRY',
                         'taxBasis': tax_basis or 'INCLUSIVE',
-                        'tariffVersion': tver or b_date_tr,
-                        'source': 'KGM_2026_OFFICIAL_PDF',
-                        'calculatedAt': datetime.now(timezone.utc).isoformat(),
+                        'tariffVersion': eff_tver,
+                        'source': _format_source(eff_tver, s_doc, s_sha),
+                        'sourceDocument': s_doc,
+                        'sourceSha256': s_sha,
+                        'validFrom': s_vfrom,
+                        'effectiveTo': s_vto,
+                        'checkedUntil': s_chk,
+                        'calculatedAt': datetime.now(timezone.utc).isoformat(timespec='milliseconds'),
                         'coverageStatus': 'VERIFIED_PRICED',
                         'vignetteOwnership': 'NOT_APPLICABLE',
                         'vignetteValidityWindow': None,
@@ -772,7 +805,7 @@ class GatewayState:
                         'manualOverride': None,
                     })
 
-                for ccode, si, road, start, end, op, kurus, _bridge_ref, _mode, tver, tax_basis, exit_dt in motorway_rows:
+                for ccode, si, road, start, end, op, kurus, _bridge_ref, _mode, tver, tax_basis, exit_dt, s_doc, s_sha, s_vfrom, s_vto, s_chk in motorway_rows:
                     key = '|'.join((fingerprint, ccode, f's{si}', start, end, str(cls), exit_dt.isoformat()))
                     events.append({
                         'chargeEventId': key,
@@ -781,16 +814,21 @@ class GatewayState:
                         'operator': op,
                         'chargeType': 'DISTANCE_TOLL',
                         'segmentId': f'{ccode}#s{si}:{start}->{end}',
-                        'crossingAt': exit_dt.isoformat(),
+                        'crossingAt': exit_dt.isoformat(timespec='milliseconds'),
                         'vehicleClass': str(cls),
                         'amount': f'{kurus // 100}.{kurus % 100:02d}',
                         'currency': 'TRY',
                         'normalizedAmount': None,
                         'normalizedCurrency': 'TRY',
                         'taxBasis': tax_basis or 'INCLUSIVE',
-                        'tariffVersion': tver or exit_dt.astimezone(TR_TZ).date().isoformat(),
-                        'source': 'KGM_2026_OFFICIAL_PDF',
-                        'calculatedAt': datetime.now(timezone.utc).isoformat(),
+                        'tariffVersion': tver,
+                        'source': _format_source(tver, s_doc, s_sha),
+                        'sourceDocument': s_doc,
+                        'sourceSha256': s_sha,
+                        'validFrom': s_vfrom,
+                        'effectiveTo': s_vto,
+                        'checkedUntil': s_chk,
+                        'calculatedAt': datetime.now(timezone.utc).isoformat(timespec='milliseconds'),
                         'coverageStatus': 'VERIFIED_PRICED',
                         'vignetteOwnership': 'NOT_APPLICABLE',
                         'vignetteValidityWindow': None,
@@ -910,7 +948,12 @@ class GatewayState:
                 raise ValueError('AVOID_COUNTRY_CONFLICT')
 
             dep_raw = str(req.get('departureAtIso') or datetime.now(TR_TZ).isoformat())
-            dt = datetime.fromisoformat(dep_raw.replace('Z', '+00:00')).astimezone(TR_TZ)
+            if 'T' not in dep_raw:
+                raise ValueError('INVALID_DEPARTURE_AT_ISO_FORMAT')
+            parsed_dep = datetime.fromisoformat(dep_raw.replace('Z', '+00:00'))
+            if parsed_dep.tzinfo is None or parsed_dep.utcoffset() is None:
+                raise ValueError('INVALID_DEPARTURE_AT_ISO_OFFSET_REQUIRED')
+            dt = parsed_dep.astimezone(TR_TZ)
             profile = req['profile']
             avoid_tolls = bool(req.get('avoidTolls'))
             avoid_ferry = bool(req.get('avoidFerry', True))
@@ -993,12 +1036,13 @@ class GatewayState:
 
                     # Conservative restriction review check (if CSV attached)
                     review_warnings: list[str] = []
+                    review_rules: set[str] = set()
                     if self.review and edges:
-                        rules = set().union(*(self.review.get(e.get('way_id', -1), set()) for e in edges))
+                        review_rules = set().union(*(self.review.get(e.get('way_id', -1), set()) for e in edges))
                         heavy = profile.get('vehicleCategory') != 'VAN' or (profile.get('actualTotalCombinationKg') or 0) > 3500
-                        if heavy and rules.intersection({'B15', 'FSM', 'AVR'}):
+                        if heavy and review_rules.intersection({'B15', 'FSM', 'AVR'}):
                             continue
-                        review_warnings = [f'OSM_REVIEW_{r}' for r in sorted(rules)]
+                        review_warnings = [f'OSM_REVIEW_{r}' for r in sorted(review_rules)]
 
                     minutes = max(1, round(float(summary['time']) / 60.0))
                     segments, toll_km, free_km, unknown_km = self._build_segments(edges, uid)
@@ -1024,6 +1068,13 @@ class GatewayState:
                         edges, geometry, dt, minutes,
                         profile.get('totalAxleCount'), profile.get('wheelbaseMm'), uid,
                     )
+
+                    has_avrasya_tunnel = 'AVR' in review_rules or any(
+                        bool(e.get('tunnel')) and any('avrasya' in norm(str(n)) for n in (e.get('names') or []))
+                        for e in edges
+                    )
+                    if has_avrasya_tunnel and 'AVR:UNSUPPORTED_TUNNEL_UNAVAILABLE' not in unresolved_segments:
+                        unresolved_segments.append('AVR:UNSUPPORTED_TUNNEL_UNAVAILABLE')
 
                     # AUD-03: Unresolved segments OR missing OSM toll tags ALWAYS prevent complete/zero status!
                     osm_tag_missing = bool(

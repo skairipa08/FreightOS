@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { evaluateRequirementRules } from '@freightos/documents';
-import { evaluateTurkishTariffValidity, formatLocalIsoInTimeZone, simulateDriverHours } from '@freightos/routing';
+import {
+  evaluateTurkishTariffValidity,
+  evaluateTurkishTariffValidityForEvents,
+  formatLocalIsoInTimeZone,
+  simulateDriverHours,
+} from '@freightos/routing';
 import { generateRecurringOccurrences } from '@freightos/matching';
 import { computeInvoicePaymentStatus } from '@freightos/documents';
 import {
@@ -143,6 +148,23 @@ describe('WP3 · 2026-12-31 -> 2027-01-01 Calendar Rollover (Europe/Istanbul)', 
     assert.equal(evaluateTurkishTariffValidity('2026-12-31', 'BOT_2026_07'), 'VALID');
     assert.equal(evaluateTurkishTariffValidity('2027-01-01', 'BOT_2026_07'), 'EXPIRED_AFTER_CHECKED_UNTIL');
     assert.equal(evaluateTurkishTariffValidity('2027-01-01'), 'EXPIRED_AFTER_CHECKED_UNTIL');
+  });
+
+  it('Wave 1: 2027 KGM/BOT tariffs activate at midnight TRT (21:00Z), stay pinned to checkedUntil 2027-01-01, and validate mixed midnight events', () => {
+    assert.equal(evaluateTurkishTariffValidity('2026-12-31T20:59:59Z', 'KGM_2027_01'), 'NOT_YET_EFFECTIVE');
+    assert.equal(evaluateTurkishTariffValidity('2026-12-31T21:00:00Z', 'KGM_2027_01'), 'VALID');
+    assert.equal(evaluateTurkishTariffValidity('2027-01-01T20:59:59Z', 'BOT_2027_01'), 'VALID');
+    assert.equal(evaluateTurkishTariffValidity('2027-01-01T21:00:00Z', 'KGM_2027_01'), 'EXPIRED_AFTER_CHECKED_UNTIL');
+    assert.equal(evaluateTurkishTariffValidity('2027-01-01T21:00:00Z', 'BOT_2027_01'), 'EXPIRED_AFTER_CHECKED_UNTIL');
+
+    const rolloverEvents = evaluateTurkishTariffValidityForEvents([
+      { crossingAtIso: '2026-12-31T20:30:00Z', tariffVersion: 'KGM_2026_01', sourceDocument: '5-AnadoluOtoyoluCamlica-Akinci.pdf' },
+      { crossingAtIso: '2026-12-31T21:30:00Z', tariffVersion: 'KGM_2027_01', sourceDocument: '5-AnadoluOtoyoluCamlica-Akinci.pdf' },
+    ]);
+    assert.equal(rolloverEvents.status, 'VALID');
+    assert.equal(rolloverEvents.transitionDetected, true);
+    assert.deepEqual(rolloverEvents.checkedDates, ['2026-12-31', '2027-01-01']);
+    assert.equal(rolloverEvents.matrixIngested, true);
   });
 
   it('driver-hour window across Thu 2026-12-31 -> Fri 2027-01-01 enforces 54h weekly & 90h fortnightly limits without premature reset', () => {

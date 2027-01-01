@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { PrismaClient } from '@prisma/client';
+import supertest from 'supertest';
+import { createApp } from '../src/app';
+import { hashPassword } from '../src/auth';
 import { LiveDataService } from '../src/live-data/service';
 import type { Config } from '../src/config';
-import type { Database } from '../src/database';
+import { Database } from '../src/database';
 import type { KgmTariffEntryImport } from '../src/live-data/providers';
 
 function makeEntry(overrides: Partial<KgmTariffEntryImport> = {}): KgmTariffEntryImport {
@@ -240,4 +244,217 @@ test('RE-02 PostgreSQL: concurrency, rollback, overlapping versions, idempotency
     await cleanup();
     await db.$disconnect();
   }
+});
+
+test('Wave 1 · PostgreSQL + HTTP: 2027 atomic pre-2027 closure, >500 tolls query, effectiveDate/tariffVersion filter, 400 invalid date & /routing/tariffs/tr INGESTED', async (t) => {
+  assert.equal(new URL(process.env.DATABASE_URL!).pathname, '/freightos_test');
+  const origin = 'http://127.0.0.1:3192';
+  process.env.WEB_ORIGINS = origin;
+
+  const app = await createApp();
+  await app.init();
+  const db = app.get(Database);
+  const liveData = app.get(LiveDataService);
+  const server = supertest(app.getHttpServer());
+
+  const suf = randomUUID().slice(0, 8);
+  const corridor = `Wave1 Test Anadolu ${suf}`;
+  const corridorCode = `TR_O4_W1_${suf.toUpperCase()}`;
+  const orgId = randomUUID();
+  const userId = randomUUID();
+  const email = `w1-tariffs-${suf}@example.test`;
+  const password = process.env.DEV_SEED_PASSWORD ?? 'Wave1TestPassword!2027';
+
+  // Preserve any pre-existing open pre-2027 KGM_TOLLS rows outside this test corridor
+  const preExistingOpen = await db.tollTariffRecord.findMany({
+    where: {
+      provider: 'KGM_TOLLS',
+      corridorName: { not: corridor },
+      effectiveFrom: { lt: new Date('2027-01-01T00:00:00Z') },
+      effectiveTo: null,
+    },
+    select: { id: true },
+  });
+
+  t.after(async () => {
+    try {
+      await db.tollTariffRecord.deleteMany({ where: { corridorName: corridor } });
+      await db.liveDataSyncRun.deleteMany({
+        where: { providerId: 'KGM_TOLLS', sourceUrl: { contains: `wave1-re02-${suf}` } },
+      });
+      if (preExistingOpen.length > 0) {
+        await db.tollTariffRecord.updateMany({
+          where: { id: { in: preExistingOpen.map((r) => r.id) } },
+          data: { effectiveTo: null },
+        });
+      }
+      await db.auditLog.deleteMany({ where: { organizationId: orgId } });
+      await db.billingUsage.deleteMany({ where: { organizationId: orgId } });
+      await db.serviceMeterEvent.deleteMany({ where: { organizationId: orgId } });
+      await db.session.deleteMany({ where: { userId } });
+      await db.organizationMembership.deleteMany({ where: { organizationId: orgId } });
+      await db.organization.deleteMany({ where: { id: orgId } });
+      await db.user.deleteMany({ where: { id: userId } });
+    } finally {
+      await app.close();
+    }
+  });
+
+  const passwordHash = await hashPassword(password);
+  await db.user.create({
+    data: { id: userId, email, passwordHash, firstName: 'Wave1', lastName: 'Tester', emailVerifiedAt: new Date() },
+  });
+  await db.organization.create({
+    data: { id: orgId, name: `Wave1 Org ${suf}`, currency: 'TRY', timeZone: 'Europe/Istanbul', locale: 'tr', activities: ['CARRIER'] },
+  });
+  await db.organizationMembership.create({
+    data: { userId, organizationId: orgId, role: 'OWNER' },
+  });
+
+  const loginRes = await server
+    .post('/api/v1/auth/login')
+    .set('Origin', origin)
+    .send({ email, password })
+    .expect(200);
+  const cookie = (loginRes.headers['set-cookie'] as unknown as string[])[0]!.split(';')[0]!;
+  const headers = { Origin: origin, Cookie: cookie, 'X-Organization-Id': orgId };
+
+  const baseMeta = {
+    sourceUrl: `https://www.kgm.gov.tr/test/wave1-re02-${suf}.pdf`,
+    httpStatus: 200,
+    sha256: '1'.repeat(64),
+    startedAt: new Date('2026-12-31T23:55:00Z'),
+    finishedAt: new Date('2027-01-01T00:00:00Z'),
+    durationMs: 12,
+    sourcePublishedAt: new Date('2026-12-31T20:00:00Z'),
+    freshWindowHours: 24,
+    licenseTag: 'OFFICIAL_PUBLIC',
+    pdfCount: 1,
+    pdfUrls: [`https://www.kgm.gov.tr/test/wave1-re02-${suf}.pdf`],
+  };
+
+  // 1. Seed 2026 open rows including a renamed/removed plaza NOT present in 2027 batch
+  const pub2026 = await liveData.publishKgmTariffBatchAtomic({
+    ...baseMeta,
+    entries: [
+      makeEntry({
+        sourceDocument: '5-AnadoluOtoyoluCamlica-Akinci.pdf',
+        corridorCode,
+        corridorName: corridor,
+        operatorCode: 'KGM',
+        tariffVersion: 'KGM_2026_01',
+        entryPlaza: 'GEBZE',
+        exitPlaza: 'KÖRFEZ',
+        vehicleClass: 4,
+        amountTry: 550,
+        effectiveYear: 2026,
+        effectiveFrom: '2026-01-01',
+        effectiveTo: null,
+        isBotConcession: false,
+        sourceSha256: '1'.repeat(64),
+      }),
+      makeEntry({
+        sourceDocument: '15-KMOAnadoluKurtkoy-Akyazi.pdf',
+        corridorCode,
+        corridorName: corridor,
+        operatorCode: 'KMO_ANADOLU',
+        tariffVersion: 'BOT_2026_07',
+        entryPlaza: 'ESKİ MERMECİLER',
+        exitPlaza: 'AKYAZI',
+        vehicleClass: 4,
+        amountTry: 640,
+        effectiveYear: 2026,
+        effectiveFrom: '2026-07-01',
+        effectiveTo: null,
+        isBotConcession: true,
+        sourceSha256: '3'.repeat(64),
+      }),
+    ],
+  });
+  assert.equal(pub2026.status, 'SUCCEEDED');
+  assert.equal(pub2026.recordsPersisted, 2);
+
+  // 2. Publish 2027 batch with 520 entries (> 500 to verify no silent truncation) without ESKİ MERMECİLER
+  const entries2027: KgmTariffEntryImport[] = Array.from({ length: 520 }, (_, idx) => {
+    const cls = ((idx % 6) + 1) as 1 | 2 | 3 | 4 | 5 | 6;
+    const pairIdx = Math.floor(idx / 6);
+    return makeEntry({
+      sourceDocument: '5-AnadoluOtoyoluCamlica-Akinci.pdf',
+      corridorCode,
+      corridorName: corridor,
+      operatorCode: 'KGM',
+      tariffVersion: 'KGM_2027_01',
+      entryPlaza: pairIdx === 0 ? 'GEBZE' : `GİRİŞ-${pairIdx}`,
+      exitPlaza: pairIdx === 0 ? 'KÖRFEZ' : `ÇIKIŞ-${pairIdx}`,
+      vehicleClass: cls,
+      vehicleClassLabel: `${cls}. Sınıf`,
+      amountTry: 100 + cls * 50 + pairIdx,
+      effectiveYear: 2027,
+      effectiveFrom: '2027-01-01',
+      effectiveTo: null,
+      isBotConcession: false,
+      sourceSha256: '2'.repeat(64),
+    });
+  });
+
+  const pub2027 = await liveData.publishKgmTariffBatchAtomic({
+    ...baseMeta,
+    sha256: '2'.repeat(64),
+    entries: entries2027,
+  });
+  assert.equal(pub2027.status, 'SUCCEEDED');
+  assert.equal(pub2027.recordsPersisted, 520);
+
+  // 3. Both open pre-2027 rows (including renamed/removed plaza) MUST now be closed at 2026-12-31
+  const closed2026Rows = await db.tollTariffRecord.findMany({
+    where: { corridorName: corridor, effectiveFrom: { lt: new Date('2027-01-01T00:00:00Z') } },
+    orderBy: { entryPlaza: 'asc' },
+  });
+  assert.equal(closed2026Rows.length, 2);
+  for (const r of closed2026Rows) {
+    assert.equal(r.effectiveTo?.toISOString().slice(0, 10), '2026-12-31');
+  }
+
+  // 4. HTTP GET /api/v1/live-data/tolls filtering & >500 non-truncation & 400 invalid date
+  const res2026 = await server
+    .get('/api/v1/live-data/tolls')
+    .query({ corridor, effectiveDate: '2026-12-31' })
+    .set(headers)
+    .expect(200);
+  assert.equal(res2026.body.length, 2);
+  assert.ok(res2026.body.every((r: { effectiveTo: string | null }) => r.effectiveTo === '2026-12-31'));
+
+  const res2027 = await server
+    .get('/api/v1/live-data/tolls')
+    .query({ corridor, effectiveDate: '2027-01-01' })
+    .set(headers)
+    .expect(200);
+  assert.equal(res2027.body.length, 520);
+  assert.ok(res2027.body.every((r: { tariffVersion: string; effectiveTo: string | null }) => r.tariffVersion === 'KGM_2027_01' && r.effectiveTo === null));
+
+  const resVersion = await server
+    .get('/api/v1/live-data/tolls')
+    .query({ corridor, tariffVersion: 'BOT_2026_07' })
+    .set(headers)
+    .expect(200);
+  assert.equal(resVersion.body.length, 1);
+  assert.equal(resVersion.body[0].entryPlaza, 'ESKİ MERMECİLER');
+
+  const badDateRes = await server
+    .get('/api/v1/live-data/tolls')
+    .query({ effectiveDate: '2026-02-31' })
+    .set(headers)
+    .expect(400);
+  assert.equal(badDateRes.body.code, 'INVALID_REQUEST');
+
+  // 5. HTTP GET /api/v1/routing/tariffs/tr reports published2027Status === 'INGESTED'
+  const trTariffs = await server
+    .get('/api/v1/routing/tariffs/tr')
+    .query({ date: '2027-01-01' })
+    .set(headers)
+    .expect(200);
+  assert.equal(trTariffs.body.published2027Status, 'INGESTED');
+  assert.equal(trTariffs.body.validity2027OnDate, 'VALID');
+  assert.equal(trTariffs.body.validityOnDate, 'EXPIRED_AFTER_CHECKED_UNTIL');
+  assert.equal(trTariffs.body.sources2027.length, 20);
 });

@@ -1,26 +1,26 @@
 """
-FreightOS LD-03 — Compile versioned KGM 2026 + YID/BOT SQLite toll archive & PostGIS seed JSON.
+FreightOS LD-03 — Compile versioned KGM 2026 + 2027 + YID/BOT SQLite toll archive & PostGIS seed JSON.
 
 Inputs:
-  - %LOCALAPPDATA%/FreightOS/ld03-dev/kgm-2026-tariffs.json (20 official 2026 PDFs, 12,396 rows)
-  - D:/FreightOS-valhalla-data/toll-raw/toll_gates.json (728 OSM toll booths)
-  - D:/FreightOS-valhalla-data/toll-raw/major_bridges.json (filtered strictly to 5 real toll bridges / 10 OSM ways)
+  - One or more KGM tariff JSON files via `--tariffs-json` (e.g. 2026 + 2027)
+  - D:/FreightOS-valhalla-data/toll-raw/toll_gates.json (OSM toll booths)
   - D:/FreightOS-valhalla-data/toll-raw/motorway_toll_gaps.json (OSM missing toll=* tag audit)
 
 Outputs:
-  - D:/FreightOS-valhalla-data/toll/tolls.sqlite (loaded live by gateway.py)
-  - D:/FreightOS-valhalla-data/toll/toll_assets_postgis.json (for PostgreSQL/PostGIS TollAssetLocation)
-  - kaynaklar/LD-03_04/osm-toll-gap-audit.json (committed audit evidence)
-  - kaynaklar/LD-03_04/verified-bridges.json (committed bridge OSM way provenance)
-  - apps/web/public/turkey-toll-assets.json (lightweight UI map overlay)
+  - <out-dir>/tolls.sqlite (loaded live by gateway.py)
+  - <out-dir>/toll_assets_postgis.json (for PostgreSQL/PostGIS TollAssetLocation)
+  - Unless `--skip-repo-outputs`:
+    - kaynaklar/LD-03_04/osm-toll-gap-audit.json (committed audit evidence)
+    - kaynaklar/LD-03_04/verified-bridges.json (committed bridge OSM way provenance)
+    - apps/web/public/turkey-toll-assets.json (lightweight UI map overlay)
 """
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import re
 import sqlite3
-import sys
 import unicodedata
 from pathlib import Path
 from typing import Any
@@ -167,17 +167,142 @@ def norm_key(s: str) -> str:
     return " ".join(s.split())
 
 
-def main() -> int:
+def _load_manifest_metadata(manifest_paths: list[Path]) -> dict[tuple[str, str], dict[str, Any]]:
+    meta: dict[tuple[str, str], dict[str, Any]] = {}
+    for mp in manifest_paths:
+        if not mp.is_file():
+            continue
+        payload = json.loads(mp.read_text(encoding="utf-8"))
+        default_year = payload.get("effectiveYear")
+        default_checked = payload.get("checkedUntil")
+        for doc in payload.get("documents", []):
+            sdoc = str(doc.get("sourceDocument") or "").strip()
+            if not sdoc:
+                continue
+            eff_from = str(doc.get("effectiveFrom") or "").strip()
+            eff_year = doc.get("effectiveYear") or default_year or (2027 if eff_from >= "2027-01-01" else 2026)
+            tver = str(doc.get("tariffVersion") or "").strip()
+            if not tver and eff_from:
+                prefix = "BOT" if doc.get("isBotConcession") else "KGM"
+                tver = f"{prefix}_{eff_from[:7].replace('-', '_')}"
+            entry = {
+                "validFrom": doc.get("validFrom") or eff_from or None,
+                "effectiveTo": doc.get("effectiveTo"),
+                "checkedUntil": doc.get("checkedUntil") or default_checked,
+                "effectiveYear": int(eff_year) if eff_year else None,
+            }
+            if tver:
+                meta[(sdoc, tver)] = entry
+            meta.setdefault((sdoc, ""), entry)
+    return meta
+
+
+def _derive_validity(
+    row: dict[str, Any],
+    manifest_meta: dict[tuple[str, str], dict[str, Any]],
+) -> tuple[str, str | None, str]:
+    sdoc = str(row["sourceDocument"])
+    tver = str(row["tariffVersion"])
+    m = manifest_meta.get((sdoc, tver)) or manifest_meta.get((sdoc, ""))
+    raw_eff_year = row.get("effectiveYear") or (m.get("effectiveYear") if m else None)
+    valid_from = str(row.get("effectiveFrom") or (m.get("validFrom") if m else "") or "")
+    if not valid_from:
+        valid_from = "2027-01-01" if (raw_eff_year is not None and int(raw_eff_year) >= 2027) else "2026-01-01"
+
+    is_pre_2027 = (
+        (raw_eff_year is not None and int(raw_eff_year) < 2027)
+        or valid_from < "2027-01-01"
+    )
+    valid_to = row.get("effectiveTo")
+    if valid_to is None and m and m.get("effectiveTo") is not None:
+        valid_to = m["effectiveTo"]
+    if valid_to is None and is_pre_2027:
+        valid_to = "2026-12-31"
+
+    checked_until = row.get("checkedUntil") or (m.get("checkedUntil") if m else None)
+    if not checked_until:
+        checked_until = "2026-12-31" if is_pre_2027 else "2027-01-01"
+
+    return valid_from, valid_to, str(checked_until)
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Compile versioned KGM + YID/BOT SQLite toll archive")
+    parser.add_argument(
+        "legacy_tariffs_json",
+        nargs="?",
+        type=Path,
+        default=None,
+        help="Optional positional single tariff JSON path (legacy)",
+    )
+    parser.add_argument(
+        "--tariffs-json",
+        nargs="+",
+        type=Path,
+        default=None,
+        help="One or more KGM tariff JSON files (e.g. 2026 and 2027)",
+    )
+    parser.add_argument(
+        "--manifest",
+        nargs="*",
+        type=Path,
+        default=None,
+        help="Optional provenance manifest JSON file(s)",
+    )
+    parser.add_argument(
+        "--raw-dir",
+        type=Path,
+        default=Path("D:/FreightOS-valhalla-data/toll-raw"),
+        help="Directory containing toll_gates.json and motorway_toll_gaps.json",
+    )
+    parser.add_argument(
+        "--out-dir",
+        type=Path,
+        default=Path("D:/FreightOS-valhalla-data/toll"),
+        help="Output directory for tolls.sqlite and toll_assets_postgis.json",
+    )
+    parser.add_argument(
+        "--skip-repo-outputs",
+        action="store_true",
+        help="Do not write evidence/UI files inside the repository working tree",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
     local_app = Path(os.environ.get("LOCALAPPDATA", "."))
-    tariffs_path = Path(sys.argv[1]) if len(sys.argv) > 1 else local_app / "FreightOS" / "ld03-dev" / "kgm-2026-tariffs.json"
-    raw_dir = Path("D:/FreightOS-valhalla-data/toll-raw")
-    out_dir = Path("D:/FreightOS-valhalla-data/toll")
+    if args.tariffs_json:
+        tariffs_paths = list(args.tariffs_json)
+    elif args.legacy_tariffs_json is not None:
+        tariffs_paths = [args.legacy_tariffs_json]
+    else:
+        tariffs_paths = [local_app / "FreightOS" / "ld03-dev" / "kgm-2026-tariffs.json"]
+
+    manifest_paths = (
+        list(args.manifest)
+        if args.manifest is not None
+        else [
+            Path("kaynaklar/LD-03_04/kgm-2026-provenance-manifest.json"),
+            Path("kaynaklar/LD-03_04/kgm-2027-provenance-manifest.json"),
+        ]
+    )
+    manifest_meta = _load_manifest_metadata(manifest_paths)
+
+    raw_dir: Path = args.raw_dir
+    out_dir: Path = args.out_dir
     out_dir.mkdir(parents=True, exist_ok=True)
     db_path = out_dir / "tolls.sqlite"
     if db_path.exists():
         db_path.unlink()
 
-    tariffs: list[dict[str, Any]] = json.loads(tariffs_path.read_text(encoding="utf-8"))
+    tariffs: list[dict[str, Any]] = []
+    for tp in tariffs_paths:
+        loaded = json.loads(tp.read_text(encoding="utf-8"))
+        if not isinstance(loaded, list):
+            raise ValueError(f"Expected JSON array in {tp}")
+        tariffs.extend(loaded)
+
     osm_gates: list[dict[str, Any]] = json.loads((raw_dir / "toll_gates.json").read_text(encoding="utf-8"))
     gaps_payload: dict[str, Any] = json.loads((raw_dir / "motorway_toll_gaps.json").read_text(encoding="utf-8"))
 
@@ -280,15 +405,17 @@ def main() -> int:
         """
         CREATE TABLE source (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
-          source_document TEXT UNIQUE NOT NULL,
+          source_document TEXT NOT NULL,
           source_url TEXT NOT NULL,
           source_sha256 TEXT NOT NULL,
           operator_code TEXT NOT NULL,
           tariff_version TEXT NOT NULL,
           valid_from TEXT NOT NULL,
+          valid_to TEXT,
           checked_until TEXT NOT NULL,
           tax_basis TEXT NOT NULL,
-          is_bot INTEGER NOT NULL
+          is_bot INTEGER NOT NULL,
+          UNIQUE(source_document, tariff_version)
         );
 
         CREATE TABLE price (
@@ -346,47 +473,51 @@ def main() -> int:
         """
     )
 
-    source_ids: dict[str, int] = {}
-    for row in tariffs:
-        sdoc = row["sourceDocument"]
-        if sdoc not in source_ids:
+    source_ids: dict[tuple[str, str], int] = {}
+    price_batch: list[tuple[Any, ...]] = []
+    for r in tariffs:
+        sdoc = r["sourceDocument"]
+        tver = r["tariffVersion"]
+        src_key = (sdoc, tver)
+        valid_from, valid_to, checked_until = _derive_validity(r, manifest_meta)
+        if src_key not in source_ids:
             cur.execute(
-                """INSERT INTO source (source_document, source_url, source_sha256, operator_code, tariff_version, valid_from, checked_until, tax_basis, is_bot)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                """INSERT INTO source (source_document, source_url, source_sha256, operator_code, tariff_version, valid_from, valid_to, checked_until, tax_basis, is_bot)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     sdoc,
-                    row["sourceUrl"],
-                    row["sourceSha256"],
-                    row["operatorCode"],
-                    row["tariffVersion"],
-                    row["effectiveFrom"],
-                    "2026-12-31",
-                    row["taxBasis"],
-                    1 if row["isBotConcession"] else 0,
+                    r["sourceUrl"],
+                    r["sourceSha256"],
+                    r["operatorCode"],
+                    tver,
+                    valid_from,
+                    valid_to,
+                    checked_until,
+                    r["taxBasis"],
+                    1 if r["isBotConcession"] else 0,
                 ),
             )
-            source_ids[sdoc] = int(cur.lastrowid)
+            source_ids[src_key] = int(cur.lastrowid)
 
-    price_batch = [
-        (
-            source_ids[r["sourceDocument"]],
-            r["corridorCode"],
-            r["corridorName"],
-            r["operatorCode"],
-            r["entryPlaza"],
-            r["exitPlaza"],
-            r["direction"],
-            int(r["vehicleClass"]),
-            int(round(float(r["amountTry"]) * 100)),
-            r["effectiveFrom"],
-            r.get("effectiveTo"),
-            r["tariffVersion"],
-            r.get("includedBridgeCode"),
-            r.get("bridgeIncludedMode", "STANDALONE"),
-            1 if r.get("isUTurnPenalty") else 0,
+        price_batch.append(
+            (
+                source_ids[src_key],
+                r["corridorCode"],
+                r["corridorName"],
+                r["operatorCode"],
+                r["entryPlaza"],
+                r["exitPlaza"],
+                r["direction"],
+                int(r["vehicleClass"]),
+                int(round(float(r["amountTry"]) * 100)),
+                valid_from,
+                valid_to,
+                tver,
+                r.get("includedBridgeCode"),
+                r.get("bridgeIncludedMode", "STANDALONE"),
+                1 if r.get("isUTurnPenalty") else 0,
+            )
         )
-        for r in tariffs
-    ]
     cur.executemany(
         """INSERT INTO price (source_id, corridor_code, road, operator_code, entry, exit, direction, class, kurus, valid_from, valid_to, tariff_version, bridge, mode, is_uturn)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
@@ -467,67 +598,72 @@ def main() -> int:
         encoding="utf-8",
     )
 
-    # Save committed evidence artifacts under kaynaklar/LD-03_04/
-    ev_dir = Path("kaynaklar/LD-03_04")
-    ev_dir.mkdir(parents=True, exist_ok=True)
-    (ev_dir / "osm-toll-gap-audit.json").write_text(
-        json.dumps(gaps_payload, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-    (ev_dir / "verified-bridges.json").write_text(
-        json.dumps(VERIFIED_BRIDGE_SPECS, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+    ui_bytes = 0
+    ui_plazas_count = 0
+    if not args.skip_repo_outputs:
+        # Save committed evidence artifacts under kaynaklar/LD-03_04/
+        ev_dir = Path("kaynaklar/LD-03_04")
+        ev_dir.mkdir(parents=True, exist_ok=True)
+        (ev_dir / "osm-toll-gap-audit.json").write_text(
+            json.dumps(gaps_payload, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        (ev_dir / "verified-bridges.json").write_text(
+            json.dumps(VERIFIED_BRIDGE_SPECS, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
 
-    # Lightweight UI overlay JSON for nationwide PilotMap (bridges + deduplicated plazas by name)
-    seen_ui_plazas: set[tuple[str, str]] = set()
-    ui_plazas: list[dict[str, Any]] = []
-    for g in matched_gates:
-        k = (g["corridorCode"], g["plazaName"])
-        if k in seen_ui_plazas:
-            continue
-        seen_ui_plazas.add(k)
-        ui_plazas.append({
-            "t": "plaza",
-            "name": g["plazaName"],
-            "corridor": g["corridorCode"],
-            "op": g["operatorCode"],
-            "lng": round(g["lng"], 4),
-            "lat": round(g["lat"], 4),
-        })
-    ui_bridges = [
-        {
-            "t": "bridge",
-            "name": b["plazaName"],
-            "corridor": b["corridorCode"],
-            "op": b["operatorCode"],
-            "lng": round(b["lng"], 4),
-            "lat": round(b["lat"], 4),
-        }
-        for b in VERIFIED_BRIDGE_SPECS
-    ]
-    ui_out = Path("apps/web/public/turkey-toll-assets.json")
-    ui_out.parent.mkdir(parents=True, exist_ok=True)
-    ui_out.write_text(
-        json.dumps(
+        # Lightweight UI overlay JSON for nationwide PilotMap (bridges + deduplicated plazas by name)
+        seen_ui_plazas: set[tuple[str, str]] = set()
+        ui_plazas: list[dict[str, Any]] = []
+        for g in matched_gates:
+            k = (g["corridorCode"], g["plazaName"])
+            if k in seen_ui_plazas:
+                continue
+            seen_ui_plazas.add(k)
+            ui_plazas.append({
+                "t": "plaza",
+                "name": g["plazaName"],
+                "corridor": g["corridorCode"],
+                "op": g["operatorCode"],
+                "lng": round(g["lng"], 4),
+                "lat": round(g["lat"], 4),
+            })
+        ui_bridges = [
             {
-                "datasetId": "turkey-probe-a1a01197",
-                "attribution": "© OpenStreetMap contributors · ODbL / KGM 2026",
-                "bridges": ui_bridges,
-                "plazas": ui_plazas,
-            },
-            ensure_ascii=False,
-            separators=(",", ":"),
-        ),
-        encoding="utf-8",
-    )
+                "t": "bridge",
+                "name": b["plazaName"],
+                "corridor": b["corridorCode"],
+                "op": b["operatorCode"],
+                "lng": round(b["lng"], 4),
+                "lat": round(b["lat"], 4),
+            }
+            for b in VERIFIED_BRIDGE_SPECS
+        ]
+        ui_out = Path("apps/web/public/turkey-toll-assets.json")
+        ui_out.parent.mkdir(parents=True, exist_ok=True)
+        ui_out.write_text(
+            json.dumps(
+                {
+                    "datasetId": "turkey-probe-a1a01197",
+                    "attribution": "© OpenStreetMap contributors · ODbL / KGM 2026+2027",
+                    "bridges": ui_bridges,
+                    "plazas": ui_plazas,
+                },
+                ensure_ascii=False,
+                separators=(",", ":"),
+            ),
+            encoding="utf-8",
+        )
+        ui_plazas_count = len(ui_plazas)
+        ui_bytes = ui_out.stat().st_size
 
     print(
         f"BUILT tolls.sqlite ({db_path.stat().st_size} B): "
         f"sources={len(source_ids)} prices={len(price_batch)} "
         f"bridge_ways={sum(len(b['osmWayIds']) for b in VERIFIED_BRIDGE_SPECS)} "
         f"matched_gates={len(matched_gates)} excluded_non_highway={excluded_gates} "
-        f"ui_plazas={len(ui_plazas)} ui_bytes={ui_out.stat().st_size}"
+        f"ui_plazas={ui_plazas_count} ui_bytes={ui_bytes}"
     )
     return 0
 
