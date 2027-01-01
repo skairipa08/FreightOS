@@ -1,3 +1,4 @@
+import { convert, decimal, money } from '@freightos/cpie';
 import type {
   AlternativeStatusMatrix,
   DataSourceKind,
@@ -2202,6 +2203,26 @@ export class TruckRoutingEngine {
               waitEvents: dyn.waitEventsSummary.events,
             });
 
+            const isHourUnit = (u: string | null | undefined) => {
+              const norm = (u ?? '').trim().toLowerCase();
+              return norm === 'h' || norm === 'hr' || norm === 'hrs' || norm === 'hour' || norm === 'hours';
+            };
+            const resolveHourlyRate = (cat: 'DRIVER' | 'WAIT'): string | null => {
+              const line = econ.lines.find(
+                l => l.category === cat && l.status !== 'MISSING' && l.status !== 'NOT_APPLICABLE' && isHourUnit(l.unit) && l.unitPrice !== null,
+              );
+              if (!line || line.unitPrice === null) return null;
+              if (line.currency === econ.currency) return line.unitPrice;
+              const conv = convert(
+                decimal(line.unitPrice),
+                line.currency,
+                econ.currency,
+                options.finance?.date ?? dayUtc,
+                options.finance?.exchange ?? [],
+              );
+              return conv ? money(conv.value) : null;
+            };
+
             const scenarios =
               request.enableEnvironmentalSensitivity !== false && !redact
                 ? buildEconomicScenarios({
@@ -2211,6 +2232,8 @@ export class TruckRoutingEngine {
                     environmentalFuelImpact,
                     trafficDelayMinutes: effectiveTrafficSummary.totalDelayMinutes ?? 0,
                     borderWaitMinutes: dyn.waitEventsSummary.totalKnownWaitMinutes,
+                    driverHourlyCost: resolveHourlyRate('DRIVER'),
+                    waitHourlyCost: resolveHourlyRate('WAIT'),
                   })
                 : null;
 

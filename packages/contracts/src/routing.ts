@@ -1,6 +1,15 @@
 import { z } from 'zod';
 import { country, idSchema } from './index';
-import { decimalInput, evidenceClass, exchangeInput, financeCurrency, sourceSchema } from './finance';
+import {
+  appliedCalibrationSchema,
+  breakEvenThresholdsSchema,
+  costBehaviorSummarySchema,
+  decimalInput,
+  evidenceClass,
+  exchangeInput,
+  financeCurrency,
+  sourceSchema,
+} from './finance';
 import { energySchema } from './finance';
 import { vehicleTypeSchema } from './vehicles';
 
@@ -873,6 +882,10 @@ export const routeEconomicSummarySchema = z.object({
   weatherFuelDeltaLitres: z.string().nullable().optional(),
   weatherFuelDeltaCost: z.string().nullable().optional(),
   borderWaitCost: z.string().nullable().optional(),
+  decisionIntelligenceVersion: z.literal('0.2.0').optional(),
+  costBehavior: costBehaviorSummarySchema.nullable().optional(),
+  breakEvenSummary: breakEvenThresholdsSchema.nullable().optional(),
+  appliedCalibrations: z.array(appliedCalibrationSchema).optional(),
 });
 
 export const routeAlternativeSchema = z.object({

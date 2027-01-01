@@ -11,6 +11,7 @@ import { FormField } from '@/components/ui/form-field';
 import { StatusBadge } from '@/components/ui/feedback';
 import { useFinanceCopy } from './finance-copy';
 import { amountField, DecimalField, FinanceError, FinanceSelect, OptionalRecord, PrimarySubmit, today } from './finance-ui';
+import { useOperationsApi } from './operations-api';
 import { formText, OperationResult, OperationTable } from './operations-ui';
 
 type Entry = z.infer<typeof entryView>;
@@ -218,6 +219,7 @@ function EntryList({ entries, reverse }: { entries: Entry[]; reverse?: (entry: E
 
 export function FinanceVariance({ organizationId, queryKey, trip }: FinanceProps & { trip: TripItem }) {
   const request = useWorkspaceRequest();
+  const { operationApi } = useOperationsApi();
   const { locale, label, money, rate } = useFinanceCopy();
   const client = useQueryClient();
   const [estimateId, setEstimateId] = useState('');
@@ -268,6 +270,11 @@ export function FinanceVariance({ organizationId, queryKey, trip }: FinanceProps
     queryKey: [...queryKey, 'calibration-proposals'],
     queryFn: ({ signal }) => request('/pilot/calibration/proposals', cpieCalibrationProposalViewSchema.array(), { organizationId, signal }),
   });
+  const calibrationAccuracy = useQuery({
+    queryKey: [...queryKey, 'calibration-accuracy'],
+    retry: false,
+    queryFn: ({ signal }) => operationApi.getPilotCalibrationAccuracy(organizationId, signal),
+  });
   const proposeCal = useMutation({
     mutationFn: (body: z.infer<typeof createCalibrationProposalInputSchema>) =>
       request('/pilot/calibration/proposals', cpieCalibrationProposalViewSchema, { organizationId, method: 'POST', body }),
@@ -280,7 +287,10 @@ export function FinanceVariance({ organizationId, queryKey, trip }: FinanceProps
         method: 'PATCH',
         body: reviewCalibrationProposalInputSchema.parse({ decision, reviewNote }),
       }),
-    onSuccess: () => void client.invalidateQueries({ queryKey: [...queryKey, 'calibration-proposals'] }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: [...queryKey, 'calibration-proposals'] });
+      void client.invalidateQueries({ queryKey: [...queryKey, 'calibration-accuracy'] });
+    },
   });
   const data = variance.data;
   const candidates=allFleetRows.filter(r=>r.tripId!==trip.id && (!vehicleOnly||r.vehicleId===trip.vehicleId));
@@ -355,8 +365,60 @@ export function FinanceVariance({ organizationId, queryKey, trip }: FinanceProps
             <div><dt>Sürüş / Bekleme Süreleri</dt><dd>{actuals.data.timing.estimatedDriveHours ?? '—'}h est · {actuals.data.timing.actualTripHours ?? '—'}h gerçek · {actuals.data.timing.recordedWaitHours ?? '—'}h bekleme</dd></div>
           </dl>
           <p className="finance-meta" style={{ margin: 0 }}>
-            Kalibrasyon için en az üç farklı, belgeli ve mutabakatlı sefer seçin. Onaylanan öneri referans olarak tutulur. Mevcut teklifleri değiştirmez.
+            {label('calibrationActiveNotice')}
           </p>
+          {calibrationAccuracy.data && !calibrationAccuracy.data.redactedByRole && (
+            <section className="private-panel" aria-label={label('calibrationAccuracyTitle')}>
+              <h3>{label('calibrationAccuracyTitle')}</h3>
+              <div className="finance-metrics" style={{ marginBottom: 10 }}>
+                <div>
+                  <span>{locale === 'en' ? 'Sample trips' : locale === 'de' ? 'Stichprobe (Fahrten)' : 'Örneklem (sefer)'}</span>
+                  <strong>{calibrationAccuracy.data.sampleCount}</strong>
+                </div>
+                <div>
+                  <span>{locale === 'en' ? 'Overall MAE' : locale === 'de' ? 'Gesamt-MAE' : 'Genel MAE'}</span>
+                  <strong>{calibrationAccuracy.data.overallMaePct !== null ? `%${calibrationAccuracy.data.overallMaePct}` : '—'}</strong>
+                </div>
+                <div>
+                  <span>{locale === 'en' ? 'Overall Bias' : locale === 'de' ? 'Gesamt-Bias' : 'Genel Sapma (Bias)'}</span>
+                  <strong>{calibrationAccuracy.data.overallBiasPct != null ? `%${calibrationAccuracy.data.overallBiasPct}` : '—'}</strong>
+                </div>
+              </div>
+              <dl className="finance-compact">
+                {calibrationAccuracy.data.activeByScope.map((scopeRow, idx) => (
+                  <div key={`${scopeRow.targetScope}-${scopeRow.vehicleId ?? 'company'}-${idx}`}>
+                    <dt>
+                      {label(scopeRow.targetScope)}
+                      {' · '}
+                      {scopeRow.vehicleId
+                        ? (allFleetRows.find(r => r.vehicleId === scopeRow.vehicleId)?.vehicle ?? (scopeRow.vehicleId === trip.vehicleId ? trip.vehiclePlate : scopeRow.vehicleId))
+                        : (locale === 'en' ? 'Company' : locale === 'de' ? 'Unternehmen' : 'Şirket')}
+                    </dt>
+                    <dd>
+                      {scopeRow.isBaselineDefault
+                        ? `${scopeRow.activeValue} (${locale === 'en' ? 'Baseline default' : locale === 'de' ? 'Basisstandard' : 'Baz değer'})`
+                        : `v${scopeRow.versionNumber ?? '?'} = ${scopeRow.activeValue} (${scopeRow.evidenceCount} ${locale === 'en' ? 'trips' : locale === 'de' ? 'Fahrten' : 'sefer'})`}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              {calibrationAccuracy.data.beforeVsAfter.some(b => b.sampleCount > 0) && (
+                <dl className="finance-compact" style={{ marginTop: 8 }}>
+                  {calibrationAccuracy.data.beforeVsAfter.filter(b => b.sampleCount > 0).map(b => (
+                    <div key={b.targetScope}>
+                      <dt>{label(b.targetScope)} ({b.sampleCount})</dt>
+                      <dd>
+                        {locale === 'en' ? 'Before MAE' : locale === 'de' ? 'Vorher MAE' : 'Önce MAE'}: {b.maeBeforePct !== null ? `%${b.maeBeforePct}` : '—'}
+                        {' → '}
+                        {locale === 'en' ? 'After MAE' : locale === 'de' ? 'Nachher MAE' : 'Sonra MAE'}: {b.maeAfterPct !== null ? `%${b.maeAfterPct}` : '—'}
+                        {b.biasPct !== null ? ` · Bias: %${b.biasPct}` : ''}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+            </section>
+          )}
           {actuals.data.hasRealData && (
             <form className="private-form" onSubmit={(e: FormEvent<HTMLFormElement>) => {
               e.preventDefault();
@@ -412,6 +474,7 @@ export function FinanceVariance({ organizationId, queryKey, trip }: FinanceProps
                   <strong>v{p.versionNumber} · {p.targetScope} = {p.proposedValue} {p.unit}</strong> · <StatusBadge tone={p.status === 'APPROVED' ? 'success' : p.status === 'REJECTED' ? 'danger' : 'warning'}>{{APPROVED:'Onaylandı',REJECTED:'Reddedildi',PROPOSED:'İncelemede',ROLLED_BACK:'Geri alındı'}[p.status]}</StatusBadge>
                   <p>{p.vehicleId?allFleetRows.find(r=>r.vehicleId===p.vehicleId)?.vehicle??(p.vehicleId===trip.vehicleId?trip.vehiclePlate:p.vehicleId):'Şirket'} {p.active?'· Geçerli öneri':''} {p.rollback?.reason}</p>
                   {p.active && <form onSubmit={e=>{e.preventDefault();reviewCal.mutate({id:p.id,decision:'ROLLBACK',reviewNote:String(new FormData(e.currentTarget).get('note')).trim()});}}>
+                    <p className="finance-meta" style={{ margin: '4px 0' }}>{label('calibrationActiveNotice')}</p>
                     <FormField label="Geri alma gerekçesi"><input name="note" required pattern=".*\S.*\S.*\S.*" maxLength={400}/></FormField>
                     <Button type="submit" disabled={reviewCal.isPending}>Onayı geri al</Button></form>}
                   <div className="finance-meta">{p.rationale} (Kanıt: {p.evidenceCount} sefer)</div>

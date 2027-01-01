@@ -98,7 +98,20 @@ export const objectiveWeights = z
   .strictObject({ profit: weight, emptyKm: weight, distance: weight, profitPerDay: weight, utilisation: weight })
   .refine((w) => Object.values(w).filter((x) => x > 0).length >= 2);
 export type ObjectiveWeights = z.infer<typeof objectiveWeights>;
-const allocationBasis = z.enum(['WEIGHT', 'PLANNED_TONNE_KM']);
+const allocationBasis = z.enum(['WEIGHT', 'VOLUME_M3', 'PALLETS', 'LDM', 'PLANNED_TONNE_KM', 'PLANNED_LDM_KM']);
+export const consolidationAllocationBasis = allocationBasis;
+export const partialLoadProfitabilitySchema = z.object({
+  jobId: z.string(),
+  revenue: z.string(),
+  directCost: z.string(),
+  allocatedCommonCost: z.string().nullable(),
+  totalAllocatedCost: z.string().nullable(),
+  allocatedProfit: z.string().nullable(),
+  allocatedMargin: z.string().nullable(),
+  marginalAcceptanceFloor: z.string(),
+  fullAllocatedBreakEvenRate: z.string().nullable(),
+});
+export type PartialLoadProfitability = z.infer<typeof partialLoadProfitabilitySchema>;
 export const planObjective = z.enum(['PROFIT', 'EMPTY_KM', 'DISTANCE', 'PROFIT_DAY', 'UTILISATION', 'WEIGHTED']);
 export const planRequest = z
   .strictObject({
@@ -280,11 +293,20 @@ export const manifestView = z.object({
       toll: z.string(),
       shares: z.record(z.string(), z.string()),
       unallocated: z.string().optional(),
+      allocationFailureReason: z.string().nullable().optional(),
+      partialLoadEconomics: z.array(partialLoadProfitabilitySchema).optional(),
       legs: z.array(z.object({ purchased: z.string(), cost: z.string() })),
     })
     .optional(),
   jobs: z.array(
-    z.object({ id: z.string(), title: z.string(), shipment: consignment.optional(), weightKg: z.number() }),
+    z.object({
+      id: z.string(),
+      title: z.string(),
+      shipment: consignment.optional(),
+      weightKg: z.number(),
+      volumeM3: z.number().nullable().optional(),
+      pallets: z.number().nullable().optional(),
+    }),
   ),
   stops: manifestStop.array(),
   review: z.string().array(),
@@ -385,6 +407,8 @@ export const manifestView = z.object({
       difference: z.string().nullable(),
       settled: z.boolean(),
       shares: z.record(z.string(), z.string()),
+      allocationFailureReason: z.string().nullable().optional(),
+      partialLoadEconomics: z.array(partialLoadProfitabilitySchema).optional(),
     })
     .nullable(),
 });

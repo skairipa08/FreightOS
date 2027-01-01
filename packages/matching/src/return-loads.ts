@@ -1,3 +1,4 @@
+import { decimal } from '@freightos/cpie';
 import type { ReturnLoadCandidate } from '@freightos/contracts';
 import { evaluateReturnLoadEconomics } from './economics';
 import { compareCandidates, evaluateCandidatePair } from './ranker';
@@ -106,8 +107,8 @@ export function rankReturnLoadCandidates(candidates: readonly ReturnLoadCandidat
       && a.returnEconomics.economicScope === 'FULL' && b.returnEconomics.economicScope === 'FULL'
       && a.returnEconomics.incrementalProfit !== null && b.returnEconomics.incrementalProfit !== null
     ) {
-      const diff = Number(b.returnEconomics.incrementalProfit) - Number(a.returnEconomics.incrementalProfit);
-      if (Number.isFinite(diff) && diff !== 0) return diff > 0 ? 1 : -1;
+      const cmp = decimal(b.returnEconomics.incrementalProfit).cmp(a.returnEconomics.incrementalProfit);
+      if (cmp !== 0) return cmp;
     }
     return baseDiff;
   });

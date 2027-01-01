@@ -1,8 +1,8 @@
 import { Body, Controller, Get, HttpCode, Module, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiParam, ApiTags } from '@nestjs/swagger';
-import { actualSummary, calculationInput, calculationResult, entryInput, entryView, estimateView, finalizeInput, financeOverview,
+import { actualSummary, calculationAnalysisResultSchema, calculationAnalyzeInputSchema, calculationInput, calculationResult, entryInput, entryView, estimateView, finalizeInput, financeOverview,
   financeOverviewQuerySchema, idSchema, profileInput, profileView, reversalInput, scenariosInput, scenariosView, varianceView,
-  type CalculationInput, type EntryInput, type FinanceOverviewQuery, type FinanceProfileInput } from '@freightos/contracts';
+  type CalculationAnalyzeInput, type CalculationInput, type EntryInput, type FinanceOverviewQuery, type FinanceProfileInput } from '@freightos/contracts';
 import { z } from 'zod';
 import { AuthorizationModule, OrganizationAccess } from './authorization';
 import { FinanceEstimates } from './finance-estimates';
@@ -67,6 +67,14 @@ class FinanceController {
   @Contract({ ...scoped, body: calculationInput, result: calculationResult })
   calculate(@Req() request: ApiRequest, @Body(new SchemaPipe(calculationInput)) input: CalculationInput) {
     return this.estimates.preview(request, input);
+  }
+
+  @Post('estimates/analyze')
+  @HttpCode(200)
+  @OrganizationAccess('finance-estimate')
+  @Contract({ ...scoped, body: calculationAnalyzeInputSchema, result: calculationAnalysisResultSchema })
+  analyze(@Req() request: ApiRequest, @Body(new SchemaPipe(calculationAnalyzeInputSchema)) input: CalculationAnalyzeInput) {
+    return this.estimates.analyze(request, input);
   }
 
   @Post('estimates')

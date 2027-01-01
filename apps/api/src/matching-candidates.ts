@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import {
+  appliedCalibrationSchema,
   calculationResult,
   catalogVariant,
   exchangeInput,
@@ -8,6 +9,7 @@ import {
   profileInput,
   publicMarketTerms,
   registeredTechnical,
+  type AppliedCalibration,
   type CostInput,
   type Curve,
   type FinanceProfileInput,
@@ -20,7 +22,14 @@ import type {
   MatchingVehicleInput,
 } from '@freightos/matching';
 import type { FinanceProfile, MarketEstimate, Prisma } from '@prisma/client';
-import { engineVersion, validSource } from './cpie';
+import {
+  applyConsumptionCalibrationToCurve,
+  canonicalAppliedCalibrations,
+  loadActiveCalibrationCatalog,
+  pickCalibrationsForVehicle,
+  type ActiveCalibrationCatalog,
+} from './calibration-resolver';
+import { decimal, engineVersion, validSource } from './cpie';
 import { canonical } from './finance-estimates';
 import { company, companyFields, availableListing } from './marketplace-access';
 import { openTrip } from './trip-rules';
@@ -52,6 +61,7 @@ export interface LoadedMatchingBatch {
   driverProfiles: Map<string, { config: Extract<ProfileData, { kind: 'DRIVER' }>['configuration']; version: number }>;
   consumptionCurves: Map<string, { curve: Curve; version: number }>;
   estimatesByListing: Map<string, MarketEstimate[]>;
+  calibrationCatalog: ActiveCalibrationCatalog;
 }
 
 const DEFAULT_BATCH_SIZE = 200;
@@ -129,7 +139,7 @@ export class CandidateFinder {
             : {}),
         };
 
-    const [orgRow, totalMatchingListings, vehicleRows, driverRows, openTripRows, completedTripRows, profileRows, complianceDocs] = await Promise.all([
+    const [orgRow, totalMatchingListings, vehicleRows, driverRows, openTripRows, completedTripRows, profileRows, complianceDocs, calibrationCatalog] = await Promise.all([
       tx.organization.findUniqueOrThrow({ where: { id: organizationId }, select: { timeZone: true } }),
       tx.marketplaceListing.count({ where: listingWhere }),
       tx.vehicle.findMany({
@@ -195,6 +205,9 @@ export class CandidateFinder {
           },
         },
       }),
+      canViewFinance
+        ? loadActiveCalibrationCatalog(tx, organizationId)
+        : Promise.resolve({ proposals: [] } as ActiveCalibrationCatalog),
     ]);
 
     const listingInclude = {
@@ -430,6 +443,7 @@ export class CandidateFinder {
       driverProfiles,
       consumptionCurves,
       estimatesByListing,
+      calibrationCatalog,
     };
   }
 
@@ -472,16 +486,60 @@ export class CandidateFinder {
     const energy = vehicle.energy ?? motor?.config.energy;
     const curveEntry = energy && selectedCurve?.curve.energy !== energy ? undefined : selectedCurve;
 
+    const activeCal = pickCalibrationsForVehicle(batch.calibrationCatalog, vehicle.id);
+    const appliedCalibrations: AppliedCalibration[] = [];
+
+    const effectiveCurve =
+      curveEntry && activeCal.byScope.CONSUMPTION_MULTIPLIER
+        ? applyConsumptionCalibrationToCurve(curveEntry.curve, activeCal.byScope.CONSUMPTION_MULTIPLIER.value)
+        : curveEntry?.curve;
+    if (curveEntry && activeCal.byScope.CONSUMPTION_MULTIPLIER) {
+      appliedCalibrations.push(activeCal.byScope.CONSUMPTION_MULTIPLIER);
+    }
+
+    const tollCats = new Set(['TOLL', 'BRIDGE_TUNNEL', 'FERRY_RAIL']);
+    let tollFactorApplied = false;
+    const calibratedTollInputs = (params.tollCostInputs ?? []).map(line => {
+      if (
+        activeCal.byScope.TOLL_FACTOR
+        && tollCats.has(line.category)
+        && line.status === 'ESTIMATED'
+        && line.unitPrice !== undefined
+        && line.source?.evidence !== 'A'
+      ) {
+        tollFactorApplied = true;
+        return {
+          ...line,
+          unitPrice: decimal(line.unitPrice).mul(activeCal.byScope.TOLL_FACTOR.value).toFixed(6),
+        };
+      }
+      return line;
+    });
+    if (tollFactorApplied && activeCal.byScope.TOLL_FACTOR) {
+      appliedCalibrations.push(activeCal.byScope.TOLL_FACTOR);
+    }
+
+    const effectiveWaitHours =
+      waitHours !== undefined
+        ? waitHours
+        : activeCal.byScope.WAIT_BASELINE
+          ? activeCal.byScope.WAIT_BASELINE.value
+          : undefined;
+    if (waitHours === undefined && activeCal.byScope.WAIT_BASELINE) {
+      appliedCalibrations.push(activeCal.byScope.WAIT_BASELINE);
+    }
+
     const hasKnownKm = loadedKm !== undefined && emptyKm !== undefined;
-    const totalKmNum = hasKnownKm ? (Number(loadedKm) || 0) + (Number(emptyKm) || 0) : 0;
-    const lines: CostInput[] = [...(params.tollCostInputs ?? [])];
+    const totalKmDec = hasKnownKm ? decimal(loadedKm).add(emptyKm) : decimal(0);
+    const totalKmStr = totalKmDec.toString();
+    const lines: CostInput[] = [...calibratedTollInputs];
     const maint = motor?.config.maintenancePerKm ?? company?.maintenancePerKm;
-    if (maint !== undefined && hasKnownKm && totalKmNum > 0) {
+    if (maint !== undefined && hasKnownKm && totalKmDec.gt(0)) {
       const policy = motor?.config.maintenancePerKm !== undefined ? motor.config : company!;
       lines.push({
         category: 'MAINT',
         status: 'ESTIMATED',
-        quantity: String(totalKmNum),
+        quantity: totalKmStr,
         unit: 'km',
         unitPrice: maint,
         currency: policy.currency,
@@ -489,12 +547,12 @@ export class CandidateFinder {
       });
     }
     const tyres = motor?.config.tyresPerKm ?? company?.tyresPerKm;
-    if (tyres !== undefined && hasKnownKm && totalKmNum > 0) {
+    if (tyres !== undefined && hasKnownKm && totalKmDec.gt(0)) {
       const policy = motor?.config.tyresPerKm !== undefined ? motor.config : company!;
       lines.push({
         category: 'TYRE',
         status: 'ESTIMATED',
-        quantity: String(totalKmNum),
+        quantity: totalKmStr,
         unit: 'km',
         unitPrice: tyres,
         currency: policy.currency,
@@ -512,13 +570,15 @@ export class CandidateFinder {
         source: driverProf.config.source,
       });
     } else if ((driverProf?.config.perHour !== undefined || company?.driverPerHour !== undefined) && hasKnownKm) {
-      const hrs = Number(driveHours ?? Math.max(1, totalKmNum / 72).toFixed(2)) + Number(waitHours ?? 2);
+      const autoDrive = totalKmDec.div(72);
+      const driveH = driveHours !== undefined ? decimal(driveHours) : (autoDrive.gte(1) ? decimal(autoDrive.toFixed(2)) : decimal(1));
+      const hrs = driveH.add(effectiveWaitHours ?? '2');
       const rate = driverProf?.config.perHour ?? company!.driverPerHour!;
       const policy = driverProf?.config.perHour !== undefined ? driverProf.config : company!;
       lines.push({
         category: 'DRIVER',
         status: 'ESTIMATED',
-        quantity: String(hrs),
+        quantity: hrs.toFixed(2),
         unit: 'h',
         unitPrice: rate,
         currency: policy.currency,
@@ -558,6 +618,7 @@ export class CandidateFinder {
           policy?: { company?: { fuelPrice?: string; source?: { validOn?: string; expiresOn?: string } } };
           revenueSource?: { label?: string; agreed?: { amount?: string; currency?: string } };
           taxBasis?: string;
+          appliedCalibrations?: AppliedCalibration[];
         } | null;
 
         if (!estInput || !estSnap || !Array.isArray(estSnap.profiles)) continue;
@@ -583,10 +644,10 @@ export class CandidateFinder {
         }
         // 7. Fuel price & date validity match
         if (!estInput.currency || estInput.currency !== currency || estInput.date !== day) continue;
-        if (effectiveFuelPrice !== undefined && estInput.fuelPrice !== undefined && Number(estInput.fuelPrice) !== Number(effectiveFuelPrice)) {
+        if (effectiveFuelPrice !== undefined && estInput.fuelPrice !== undefined && !decimal(estInput.fuelPrice).eq(effectiveFuelPrice)) {
           continue;
         }
-        if (manualFuelPrice !== undefined && Number(estInput.fuelPrice ?? -1) !== Number(manualFuelPrice)) {
+        if (manualFuelPrice !== undefined && (estInput.fuelPrice === undefined || !decimal(estInput.fuelPrice).eq(manualFuelPrice))) {
           continue;
         }
         // 8. FX rates match
@@ -594,12 +655,12 @@ export class CandidateFinder {
         if (!parsedFx.success) continue;
         if (canonical(parsedFx.data) !== canonical(params.exchange ?? [])) continue;
         // 9. Distances match current request inputs
-        if (loadedKm !== undefined && Number(estInput.loadedKm ?? -1) !== Number(loadedKm)) continue;
-        if (emptyKm !== undefined && Number(estInput.emptyKm ?? -1) !== Number(emptyKm)) continue;
+        if (loadedKm !== undefined && (estInput.loadedKm === undefined || !decimal(estInput.loadedKm).eq(loadedKm))) continue;
+        if (emptyKm !== undefined && (estInput.emptyKm === undefined || !decimal(estInput.emptyKm).eq(emptyKm))) continue;
         // 10. Duration inputs match
-        if (driveHours !== undefined && Number(estInput.driveHours ?? -1) !== Number(driveHours)) continue;
-        if (waitHours !== undefined && Number(estInput.waitHours ?? -1) !== Number(waitHours)) continue;
-        if (vehicleDays !== undefined && Number(estInput.vehicleDays ?? -1) !== Number(vehicleDays)) continue;
+        if (driveHours !== undefined && (estInput.driveHours === undefined || !decimal(estInput.driveHours).eq(driveHours))) continue;
+        if (effectiveWaitHours !== undefined && (estInput.waitHours === undefined || !decimal(estInput.waitHours).eq(effectiveWaitHours))) continue;
+        if (vehicleDays !== undefined && (estInput.vehicleDays === undefined || !decimal(estInput.vehicleDays).eq(vehicleDays))) continue;
         // 11. Revenue & taxBasis match current listing terms
         if (
           estSnap.revenueSource?.label === 'MARKETPLACE_LISTING'
@@ -615,10 +676,16 @@ export class CandidateFinder {
 
         const parsedResult = calculationResult.safeParse(est.result);
         if (!parsedResult.success) continue;
-        // 13. CPIE engine version and currency match
+        // 13. CPIE engine version, currency, and active calibration match
         if (parsedResult.data.engineVersion !== engineVersion) continue;
         if (parsedResult.data.currency !== currency || parsedResult.data.currency !== estInput.currency) continue;
         if ((parsedResult.data.coverage ?? 'PARTIAL') !== requestedScope) continue;
+        const estAppliedRaw = estSnap.appliedCalibrations ?? parsedResult.data.appliedCalibrations ?? [];
+        const parsedEstApplied = appliedCalibrationSchema.array().safeParse(estAppliedRaw);
+        if (!parsedEstApplied.success) continue;
+        if (canonicalAppliedCalibrations(parsedEstApplied.data) !== canonicalAppliedCalibrations(appliedCalibrations)) {
+          continue;
+        }
 
         existingEstimate = {
           id: est.id,
@@ -627,13 +694,20 @@ export class CandidateFinder {
           trailerId: trailer?.id ?? null,
           currency: parsedResult.data.currency,
           fxSnapshot: parsedFx.data,
+          fuelLitres: parsedResult.data.fuelLitres,
           profit: parsedResult.data.profit,
           totalCost: parsedResult.data.totalCost,
           margin: parsedResult.data.margin,
+          breakEven: parsedResult.data.breakEven,
+          targetRevenue: parsedResult.data.targetRevenue,
+          costPerKm: parsedResult.data.costPerKm,
+          profitPerKm: parsedResult.data.profitPerKm,
           profitPerDay: parsedResult.data.profitPerDay,
           coverage: parsedResult.data.coverage ?? 'PARTIAL',
           evidence: parsedResult.data.evidence,
           fresh: true,
+          appliedCalibrations: parsedEstApplied.data,
+          decisionIntelligence: parsedResult.data.decisionIntelligence ?? null,
         };
         break;
       }
@@ -642,7 +716,7 @@ export class CandidateFinder {
     return {
       currency,
       date: day,
-      curve: curveEntry?.curve,
+      curve: effectiveCurve,
       fuelPrice: effectiveFuelPrice,
       fuelPriceCurrency: manualFuelPrice !== undefined ? manualFuelCurrency : validCurrency,
       fuelSource: manualFuelPrice !== undefined
@@ -654,6 +728,7 @@ export class CandidateFinder {
       lines,
       exchange: params.exchange ?? [],
       variableOnly: params.variableOnly,
+      appliedCalibrations,
       existingEstimate,
     };
   }

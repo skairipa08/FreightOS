@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { breakEvenThresholdsSchema, costBehaviorSummarySchema } from './finance';
 
 export const routeEconomicsRankingModeSchema = z.enum(['TIME', 'COST', 'PROFIT', 'BALANCED']);
 export type RouteEconomicsRankingMode = z.infer<typeof routeEconomicsRankingModeSchema>;
@@ -150,6 +151,9 @@ export const routeEconomicsComparisonRowSchema = z.object({
   dataSourceKind: z.enum(['LIVE_PROVIDER', 'FIXTURE_SYNTHETIC', 'UNAVAILABLE']),
   multiStop: z.boolean(),
   legCount: z.number().int().positive(),
+  costBehavior: costBehaviorSummarySchema.nullable().optional(),
+  breakEvenSummary: breakEvenThresholdsSchema.nullable().optional(),
+  isHypothetical: z.literal(true).optional(),
 });
 export type RouteEconomicsComparisonRow = z.infer<typeof routeEconomicsComparisonRowSchema>;
 

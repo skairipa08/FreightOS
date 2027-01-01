@@ -57,6 +57,7 @@ import {
   fuelPlanResponseSchema,
   fuelReconcileRequestSchema,
   fuelReconcileResponseSchema,
+  type AppliedCalibration,
   type CostInput,
   type FuelPlanRequest,
   type FuelPlanResponse,
@@ -138,8 +139,13 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { AuditLogs } from './audit-logs';
 import { AuthorizationModule, OrganizationAccess, permits } from './authorization';
+import {
+  applyConsumptionCalibrationToCurve,
+  resolveActiveCalibrations,
+  type ResolvedVehicleCalibrations,
+} from './calibration-resolver';
 import { CONFIG, ConfigModule, type Config } from './config';
-import { decimal, validSource } from './cpie';
+import { decimal, money, validSource } from './cpie';
 import { Database, DatabaseModule } from './database';
 import { json } from './finance-estimates';
 import { SchemaPipe, type ApiRequest } from './http';
@@ -565,16 +571,19 @@ export class RoutingService {
     exchange?: RouteCalculateRequest['exchange'];
     variableOnly?: boolean;
     provincePlateCodes?: number[];
+    applyCalibration?: boolean;
   }): Promise<{
     vehicleAsset: VehicleProfileAssetInput;
     payloadLimit?: number;
     finance: RoutingFinanceContext;
+    activeCalibrations: ResolvedVehicleCalibrations;
     listingMeta: { version: number; price: string | null; currency: 'EUR' | 'TRY' | 'USD' | 'GBP' } | null;
     freightMeta: { id: string; version: number } | null;
   }> {
     const { organizationId, vehicleId, trailerId, driverId, listingId, tripId, freightId } = params;
+    const applyCalibration = params.applyCalibration ?? true;
 
-    const [vehicle, trailer, driver, listing, trip, freight, profiles] = await Promise.all([
+    const [vehicle, trailer, driver, listing, trip, freight, profiles, activeCalibrations] = await Promise.all([
       vehicleId
         ? this.db.vehicle.findFirst({
             where: { id: vehicleId, organizationId, archivedAt: null },
@@ -610,6 +619,9 @@ export class RoutingService {
             orderBy: [{ effectiveOn: 'desc' }, { version: 'desc' }],
           })
         : Promise.resolve([]),
+      params.canViewFinance && applyCalibration
+        ? resolveActiveCalibrations(this.db, organizationId, vehicleId ?? null)
+        : Promise.resolve({ applied: [], byScope: {} } as ResolvedVehicleCalibrations),
     ]);
 
     if (vehicleId && !vehicle) throw new NotFoundException();
@@ -659,6 +671,7 @@ export class RoutingService {
     if (!params.canViewFinance) {
       return {
         vehicleAsset,
+        activeCalibrations: { applied: [], byScope: {} },
         payloadLimit: (trailer ?? vehicle)?.payloadKg ?? undefined,
         finance: {
           currency: params.currency,
@@ -846,13 +859,28 @@ export class RoutingService {
       }
     }
 
+    const rawCurve =
+      space?.powertrain || (vehicleAsset.fuelEnergyType && curve?.energy !== vehicleAsset.fuelEnergyType)
+        ? undefined
+        : curve;
+    const baseAppliedCalibrations: AppliedCalibration[] = [];
+    const activeConsumption = activeCalibrations.byScope.CONSUMPTION_MULTIPLIER;
+    const effectiveCurve =
+      rawCurve && activeConsumption
+        ? applyConsumptionCalibrationToCurve(rawCurve, activeConsumption.value)
+        : rawCurve;
+    if (rawCurve && activeConsumption) {
+      baseAppliedCalibrations.push(activeConsumption);
+    }
+
     return {
       vehicleAsset,
+      activeCalibrations,
       finance: {
         currency: params.currency,
         date: params.day,
         configuration,
-        curve:space?.powertrain || (vehicleAsset.fuelEnergyType && curve?.energy!==vehicleAsset.fuelEnergyType)?undefined:curve,
+        curve: effectiveCurve,
         fuelPrice: effectiveFuelPrice,
         fuelPriceCurrency: effectiveFuelCurrency,
         fuelSource: effectiveFuelSource,
@@ -864,6 +892,7 @@ export class RoutingService {
         exchange: effectiveExchange,
         variableOnly: params.variableOnly,
         restrictedByRole: false,
+        ...(baseAppliedCalibrations.length > 0 ? { appliedCalibrations: baseAppliedCalibrations } : {}),
       },
       listingMeta: listing
         ? {
@@ -1116,7 +1145,7 @@ export class RoutingService {
       input.deliveryLocation,
     ]);
 
-    const { vehicleAsset, finance, listingMeta, freightMeta } = await this.loadVehicleAndFinanceContext({
+    const { vehicleAsset, finance, activeCalibrations, listingMeta, freightMeta } = await this.loadVehicleAndFinanceContext({
       organizationId,
       vehicleId: input.vehicleId,
       trailerId: input.trailerId,
@@ -1168,6 +1197,13 @@ export class RoutingService {
         cv: finance.curve ? `${finance.curve.energy}:${finance.curve.source.label}:${finance.curve.points.map(p => `${p.kg}=${p.consumption}`).join(',')}` : null,
         ex: finance.exchange.map(e => `${e.date}:${e.from}>${e.to}:${e.rate}`).sort(),
         ln: finance.lines.map(l => `${l.category}:${l.status}:${'unit' in l ? l.unit : ''}:${'currency' in l ? l.currency : ''}:${'unitPrice' in l ? l.unitPrice : ''}:${'quantity' in l ? l.quantity : ''}`).sort(),
+        ...(activeCalibrations.applied.length > 0
+          ? {
+              cal: activeCalibrations.applied
+                .map(c => `${c.proposalId}:${c.versionNumber}:${c.targetScope}:${c.value}:${c.vehicleId ?? ''}`)
+                .sort(),
+            }
+          : {}),
       }),
     ).slice(0, 16);
 
@@ -1235,6 +1271,103 @@ export class RoutingService {
       },
     );
     const latencyMs = Math.round(performance.now() - t0);
+    if (canViewFinance && !finance.restrictedByRole && (activeCalibrations.byScope.TOLL_FACTOR || activeCalibrations.byScope.WAIT_BASELINE)) {
+      const tollCal = activeCalibrations.byScope.TOLL_FACTOR;
+      const waitCal = activeCalibrations.byScope.WAIT_BASELINE;
+      const revVal = input.revenue ?? listingMeta?.price ?? null;
+      const revCur = input.revenueCurrency ?? listingMeta?.currency ?? input.currency;
+      let anyCalibratedAlt = false;
+      rawResponse.alternatives = rawResponse.alternatives.map(alt => {
+        const appliedForAlt: AppliedCalibration[] = [...(finance.appliedCalibrations ?? [])];
+        let nextTollSummary = alt.tollSummary;
+        let recalcNeeded = false;
+
+        // TOLL_FACTOR applies ONLY to non-official (evidence !== 'A', i.e. FIXTURE_SYNTHETIC) and non-manual tolls;
+        // official TR-ONLY-01 KGM/YID evidence === 'A' tariffs are NEVER multiplied.
+        if (
+          tollCal
+          && alt.dataSourceKind === 'FIXTURE_SYNTHETIC'
+          && alt.tollSummary.coverageStatus === 'VERIFIED_PRICED'
+          && alt.tollSummary.events.every(e => !e.manualOverride)
+        ) {
+          const factor = decimal(tollCal.value);
+          const nextEvents = alt.tollSummary.events.map(ev => ({
+            ...ev,
+            amount: ev.amount !== null ? money(decimal(ev.amount).mul(factor)) : null,
+            normalizedAmount: ev.normalizedAmount !== null ? money(decimal(ev.normalizedAmount).mul(factor)) : null,
+            additionalCashOutflow: ev.additionalCashOutflow !== null ? money(decimal(ev.additionalCashOutflow).mul(factor)) : null,
+            accountingAllocatedAmount: ev.accountingAllocatedAmount !== null ? money(decimal(ev.accountingAllocatedAmount).mul(factor)) : null,
+          }));
+          const knownTotal = nextEvents.reduce(
+            (acc, ev) => (ev.normalizedAmount !== null ? acc.add(ev.normalizedAmount) : acc),
+            decimal(0),
+          );
+          nextTollSummary = {
+            ...alt.tollSummary,
+            knownTotalAmount: money(knownTotal),
+            completeTotalAmount: alt.tollSummary.completeTotalAmount !== null ? money(knownTotal) : null,
+            cashOutflowAdditionalAmount: money(
+              nextEvents.reduce((acc, ev) => (ev.additionalCashOutflow !== null ? acc.add(ev.additionalCashOutflow) : acc), decimal(0)),
+            ),
+            accountingAllocatedAmount: money(
+              nextEvents.reduce((acc, ev) => (ev.accountingAllocatedAmount !== null ? acc.add(ev.accountingAllocatedAmount) : acc), decimal(0)),
+            ),
+            countryTotals: alt.tollSummary.countryTotals.map(ct => ({
+              ...ct,
+              knownAmount: money(decimal(ct.knownAmount).mul(factor)),
+            })),
+            events: nextEvents,
+          };
+          appliedForAlt.push(tollCal);
+          recalcNeeded = true;
+        }
+
+        let effectiveDriverCompliance = alt.driverCompliance ?? null;
+        if (
+          waitCal
+          && (alt.waitEvents?.length ?? 0) === 0
+          && (alt.driverCompliance?.totalWaitMinutes ?? 0) === 0
+          && alt.legs.every(l => (l.durationBreakdown?.waitMinutes ?? 0) === 0)
+        ) {
+          const waitMin = Math.round(Number(waitCal.value) * 60);
+          if (waitMin > 0 && effectiveDriverCompliance) {
+            effectiveDriverCompliance = {
+              ...effectiveDriverCompliance,
+              totalWaitMinutes: waitMin,
+            };
+            appliedForAlt.push(waitCal);
+            recalcNeeded = true;
+          }
+        }
+
+        if (!recalcNeeded) return alt;
+        anyCalibratedAlt = true;
+        const nextEcon = evaluateAlternativeEconomics({
+          legs: alt.legs,
+          tollSummary: nextTollSummary,
+          revenue: revVal,
+          revenueCurrency: revCur,
+          finance: { ...finance, appliedCalibrations: appliedForAlt },
+          evaluatedAt: nowIso,
+          providerLabel: alt.providerId ?? 'ROUTING',
+          isFixture: alt.dataSourceKind === 'FIXTURE_SYNTHETIC',
+          environmentalFuelImpact: alt.environmentalFuelImpact ?? null,
+          trafficSummary: alt.trafficSummary ?? null,
+          driverCompliance: effectiveDriverCompliance,
+          waitEvents: alt.waitEvents ?? [],
+        });
+        return {
+          ...alt,
+          tollSummary: nextTollSummary,
+          economicSummary: nextEcon,
+        };
+      });
+      if (anyCalibratedAlt) {
+        rawResponse.alternatives = deduplicateAndTagAlternatives(rawResponse.alternatives, input.objectives);
+        rawResponse.selectedAlternativeId =
+          rawResponse.alternatives.find(a => a.isRecommended)?.alternativeId ?? rawResponse.selectedAlternativeId;
+      }
+    }
     const response = canViewFinance ? structuredClone(rawResponse) : this.redactResponseForViewer(structuredClone(rawResponse));
 
     if (!response.cacheHit && cacheKey && effectiveAdapter && !finance.restrictedByRole && response.status !== 'UNAVAILABLE' && response.status !== 'PROVIDER_UNCONFIGURED') {

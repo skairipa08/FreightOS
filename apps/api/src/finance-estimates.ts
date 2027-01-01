@@ -1,10 +1,33 @@
 import { createHash } from 'node:crypto';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { calculationResult, financeCurrency, storedTripSnapshotSchema, type CalculationInput, type CostInput, type Source } from '@freightos/contracts';
+import {
+  calculationAnalysisResultSchema,
+  calculationResult,
+  financeCurrency,
+  storedTripSnapshotSchema,
+  type AppliedCalibration,
+  type CalculationAnalyzeInput,
+  type CalculationInput,
+  type CostInput,
+  type Source,
+} from '@freightos/contracts';
 import { Prisma, type FinancialEstimate } from '@prisma/client';
 import { AuditLogs } from './audit-logs';
 import { permits } from './authorization';
-import { auditTripMetrics, calculateTrip, CalculationError, convert, decimal, engineVersion, validSource } from './cpie';
+import { resolveActiveCalibrations, type ResolvedVehicleCalibrations } from './calibration-resolver';
+import {
+  analyzeTripSensitivity,
+  auditTripMetrics,
+  calculateTrip,
+  CalculationError,
+  convert,
+  decimal,
+  engineVersion,
+  evaluateDecisionIntelligence,
+  evaluateRiskAdjustedProfitability,
+  validSource,
+  type EngineInput,
+} from './cpie';
 import { catalogProvenance, showCatalog } from './catalog';
 import { catalogSelection, confirmed, findCatalogCurve, variantTechnical } from './catalog-selection';
 import { allocateFixed, requiredCosts } from './finance-cost-policy';
@@ -63,6 +86,56 @@ export class FinanceEstimates {
       (await this.compute(tx, organizationId, input)).result);
   }
 
+  analyze(request: ApiRequest, input: CalculationAnalyzeInput) {
+    const canViewFinance = permits(request.scope!.role, 'finance-estimate');
+    const { sensitivityOptions, riskWeights, applyCalibration = true, ...calcInput } = input;
+    return this.store.write(request, 'finance-estimate', async (tx, organizationId) => {
+      const computed = await this.compute(tx, organizationId, calcInput, undefined, { applyCalibration });
+      if (!canViewFinance) {
+        return calculationAnalysisResultSchema.parse({
+          result: computed.result,
+          decisionIntelligence: null,
+          sensitivity: null,
+          riskAdjusted: null,
+          appliedCalibrations: [],
+          redactedByRole: true,
+          isHypothetical: true,
+          realizedSavingsAllowed: false,
+        });
+      }
+      let sensitivity;
+      let riskAdjusted;
+      try {
+        sensitivity = analyzeTripSensitivity(computed.engineInput, sensitivityOptions);
+        riskAdjusted = evaluateRiskAdjustedProfitability({
+          bestCase: sensitivity.bestCase,
+          baseCase: sensitivity.baseCase,
+          worstCase: sensitivity.worstCase,
+          weights: riskWeights,
+          evidence: computed.result.evidence,
+        });
+      } catch (error) {
+        if (error instanceof CalculationError) {
+          operationConflict(error.code, 'Hesap girdilerini ve olası çift giderleri kontrol edin.');
+        }
+        if (error instanceof Error && error.message === 'INVALID_RISK_WEIGHTS') {
+          operationConflict('INVALID_RISK_WEIGHTS', 'Senaryo risk ağırlıklarının toplamı 1.000000 olmalıdır.');
+        }
+        throw error;
+      }
+      return calculationAnalysisResultSchema.parse({
+        result: computed.result,
+        decisionIntelligence: computed.result.decisionIntelligence ?? null,
+        sensitivity,
+        riskAdjusted,
+        appliedCalibrations: computed.appliedCalibrations,
+        redactedByRole: false,
+        isHypothetical: true,
+        realizedSavingsAllowed: false,
+      });
+    });
+  }
+
   compare(request: ApiRequest, scenarios: CalculationInput[]) {
     const [first] = scenarios;
     if (!scenarios.every(item => item.tripId === first.tripId && item.freightId === first.freightId && item.currency === first.currency)) {
@@ -115,9 +188,16 @@ export class FinanceEstimates {
     return this.compute(tx, organizationId, input, listing);
   }
 
-  private async compute(tx: Prisma.TransactionClient, organizationId: string, input: CalculationInput, listing?: {
-    weightKg: number; originCountry: string; destinationCountry: string; price: string | null; currency: string;
-  }) {
+  private async compute(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    input: CalculationInput,
+    listing?: {
+      weightKg: number; originCountry: string; destinationCountry: string; price: string | null; currency: string;
+    },
+    options?: { applyCalibration?: boolean },
+  ) {
+    const applyCalibration = options?.applyCalibration ?? true;
     const trip = input.tripId ? await tx.trip.findFirst({ where: { id: input.tripId, organizationId } }) : null;
     if (input.tripId && !trip) throw new NotFoundException();
     const freightId = trip?.freightId ?? input.freightId;
@@ -134,7 +214,7 @@ export class FinanceEstimates {
     if (!vehicleId || (trip && [input.vehicleId && input.vehicleId !== vehicleId, input.trailerId && input.trailerId !== trailerId,
       input.driverId && input.driverId !== driverId].some(Boolean))) throw new NotFoundException();
     const catalogLink = { catalogVariant: { include: catalogProvenance } } as const;
-    const [vehicle, trailer, driver, companyProfile, vehicleProfile, trailerProfile, driverProfile, curveProfile, emptyProfile] = await Promise.all([
+    const [vehicle, trailer, driver, companyProfile, vehicleProfile, trailerProfile, driverProfile, curveProfile, emptyProfile, activeCalibrations] = await Promise.all([
       tx.vehicle.findFirst({ where: { id: vehicleId, organizationId }, include: catalogLink }),
       trailerId ? tx.vehicle.findFirst({ where: { id: trailerId, organizationId }, include: catalogLink }) : null,
       driverId ? tx.driver.findFirst({ where: { id: driverId, organizationId } }) : null,
@@ -144,6 +224,7 @@ export class FinanceEstimates {
       resolveProfile(tx, { organizationId, day: input.date, kind: 'DRIVER', id: input.driverProfileId, driverId }),
       resolveProfile(tx, { organizationId, day: input.date, kind: 'CONSUMPTION', id: input.curveProfileId, vehicleId }),
       input.emptyCurveProfileId ? resolveProfile(tx, { organizationId, day: input.date, kind: 'CONSUMPTION', id: input.emptyCurveProfileId, vehicleId }) : null,
+      applyCalibration ? resolveActiveCalibrations(tx, organizationId, vehicleId) : Promise.resolve({ applied: [], byScope: {} } as ResolvedVehicleCalibrations),
     ]);
     if (!vehicle || (trailerId && !trailer) || (driverId && !driver) || (!trip && [vehicle, trailer, driver].some(item => item?.archivedAt))) throw new NotFoundException();
     if (vehicle.type === 'TRAILER' || (trailer && (trailer.type !== 'TRAILER' || vehicle.type !== 'TRACTOR'))) {
@@ -256,15 +337,71 @@ export class FinanceEstimates {
     const usesReefer = motorConfirmed?.space?.body==='REEFER' || (trailerConfirmed?.trailerKind ?? trailerSpec?.trailerKind) === 'REEFER';
     requiredCosts(usesReefer ? { ...input, costContext: { scope: 'FULL', ...input.costContext, refrigerated: true } } : input,
       configuration, route.originCountry !== route.destinationCountry, lines);
+
+    const appliedCalibrations: AppliedCalibration[] = [];
+    const calibrationScaledTollCategories: string[] = [];
+    const tollCats = new Set(['TOLL', 'BRIDGE_TUNNEL', 'FERRY_RAIL']);
+    const manualTollCategories = new Set(
+      input.lines
+        .filter(l => tollCats.has(l.category) && l.status !== 'NOT_APPLICABLE' && l.status !== 'MISSING')
+        .map(l => l.category),
+    );
+    const activeTollCal = activeCalibrations.byScope.TOLL_FACTOR;
+    if (activeTollCal) {
+      let tollApplied = false;
+      for (let i = 0; i < lines.length; i += 1) {
+        const l = lines[i];
+        if (
+          tollCats.has(l.category)
+          && !manualTollCategories.has(l.category)
+          && l.status === 'ESTIMATED'
+          && l.unitPrice !== undefined
+          && l.source?.evidence !== 'A'
+        ) {
+          lines[i] = { ...l, unitPrice: decimal(l.unitPrice).mul(activeTollCal.value).toFixed(6) };
+          calibrationScaledTollCategories.push(l.category);
+          tollApplied = true;
+        }
+      }
+      if (tollApplied) {
+        appliedCalibrations.push(activeTollCal);
+      }
+    }
+
+    const activeConsumptionCal = activeCalibrations.byScope.CONSUMPTION_MULTIPLIER;
+    const effectiveConsumptionMultiplier =
+      input.consumptionMultiplier === undefined && curve && activeConsumptionCal
+        ? activeConsumptionCal.value
+        : input.consumptionMultiplier;
+    if (input.consumptionMultiplier === undefined && curve && activeConsumptionCal) {
+      appliedCalibrations.push(activeConsumptionCal);
+    }
+
+    const engineInput: EngineInput = {
+      ...input,
+      revenue,
+      payloadKg: String(weightKg),
+      configuration,
+      loadedGrossKg: loadedGross,
+      emptyGrossKg: emptyGross,
+      curve,
+      emptyCurve: soloCurve,
+      emptyConfiguration,
+      consumptionMultiplier: effectiveConsumptionMultiplier,
+      fuelPrice: input.fuelPrice ?? company?.fuelPrice,
+      fuelPriceCurrency: input.fuelPrice !== undefined ? input.currency : company?.currency,
+      fuelSource: input.electricityPrice !== undefined && energy === 'ELECTRIC' || input.fuelPrice !== undefined ? manualSource : company?.source,
+      commission: input.commission ?? company?.commission,
+      commissionSource: input.commission !== undefined ? manualSource : company?.source,
+      targetMargin: input.targetMargin ?? company?.targetMargin,
+      adBlue,
+      lines,
+      variableOnly: input.costContext?.scope === 'VARIABLE',
+    };
+
     let result;
     try {
-      result = calculateTrip({ ...input, revenue, payloadKg: String(weightKg), configuration, loadedGrossKg: loadedGross, emptyGrossKg: emptyGross,
-        curve, emptyCurve: soloCurve, emptyConfiguration,
-        fuelPrice: input.fuelPrice ?? company?.fuelPrice, fuelPriceCurrency: input.fuelPrice !== undefined ? input.currency : company?.currency,
-        fuelSource: input.electricityPrice !== undefined && energy==='ELECTRIC' || input.fuelPrice !== undefined ? manualSource : company?.source,
-        commission: input.commission ?? company?.commission, commissionSource: input.commission !== undefined ? manualSource : company?.source,
-        targetMargin: input.targetMargin ?? company?.targetMargin, adBlue, lines, variableOnly: input.costContext?.scope === 'VARIABLE',
-      });
+      result = calculateTrip(engineInput);
     } catch (error) {
       if (error instanceof CalculationError) operationConflict(error.code, 'Hesap girdilerini ve olası çift giderleri kontrol edin.');
       throw error;
@@ -285,13 +422,19 @@ export class FinanceEstimates {
       assumptions: privateCurve ? [privateCurve.configuration, privateCurve.basis] : [],
     };
     if (agreed) result.inheritedRevenue = { amount: agreed.amount, currency: agreed.currency };
-    return { result, freightId, tripId: trip?.id ?? null, snapshot: {
+    result.decisionIntelligence = evaluateDecisionIntelligence({ input: engineInput, result });
+    if (appliedCalibrations.length > 0) {
+      result.appliedCalibrations = appliedCalibrations;
+    }
+    return { result, engineInput, appliedCalibrations, freightId, tripId: trip?.id ?? null, snapshot: {
       input, weightKg, vehicleId, trailerId, driverId, configuration, operations, profiles,
+      appliedCalibrations,
+      calibrationScaledTollCategories,
       route: { originCountry: route.originCountry, destinationCountry: route.destinationCountry,
         originCity: captured?.originCity ?? freight?.originCity, destinationCity: captured?.destinationCity ?? freight?.destinationCity,
         loadedKm: input.loadedKm, emptyKm: input.emptyKm, freightVersion: freight?.version,
         tripVersion: trip?.version, source: 'QUOTE_INPUT', label:input.routeLabel },
-      versions: { engineVersion, rates: createHash('sha256').update(canonical(json({ profiles, lines:result.lines, exchange:input.exchange, commission:input.commission, convertedRevenue, fuelPrice:input.fuelPrice, electricityPrice:input.electricityPrice }))).digest('hex') },
+      versions: { engineVersion, rates: createHash('sha256').update(canonical(json({ profiles, lines:result.lines, exchange:input.exchange, commission:input.commission, convertedRevenue, fuelPrice:input.fuelPrice, electricityPrice:input.electricityPrice, appliedCalibrations }))).digest('hex') },
       policy: { company, motor, attachment, operator, curve, soloCurve, coverageVersion: '06.5' },
       catalog: { motor: motorCatalog, trailer: trailerCatalog, consumption: catalogCurve?.item, loadedGross, emptyGross, emptyConfiguration },
       lines, revenueSource: input.revenue !== undefined ? manualSource

@@ -1,5 +1,28 @@
-import type { Curve, MarketTerms, SharedRates } from '@freightos/contracts';
+import type {
+  Curve,
+  MarketTerms,
+  PartialLoadProfitability,
+  RoadReview,
+  SharedRates,
+} from '@freightos/contracts';
 import { curveConsumption, decimal, money, validSource } from './index';
+
+export type ConsolidationAllocationBasis =
+  | 'WEIGHT'
+  | 'VOLUME_M3'
+  | 'PALLETS'
+  | 'LDM'
+  | 'PLANNED_TONNE_KM'
+  | 'PLANNED_LDM_KM';
+
+export type AllocationJobInput = {
+  id: string;
+  weightKg: number;
+  volumeM3?: number | null;
+  pallets?: number | null;
+  loadingMetres?: number | null;
+  shipment?: { loadingMetres?: number | null } | null;
+};
 
 export function shipmentPrice(terms: MarketTerms) {
   const quote = terms.shipment?.quote;
@@ -17,16 +40,18 @@ export function shipmentPrice(terms: MarketTerms) {
 }
 
 // Largest remainders in minor units. Never discard orphaned common charges.
-export function allocateCommon(amount: string, weights: Record<string, number>) {
+export function allocateCommon(amount: string, weights: Record<string, number | string>) {
   const cents = decimal(amount).mul(100).round();
   const ids = Object.keys(weights).sort();
-  const total = ids.reduce((sum, id) => sum.add(weights[id]), decimal());
-  if (cents.isNegative() || ids.some((id) => !Number.isFinite(weights[id]) || weights[id] < 0))
+  const parsed = ids.map((id) => ({ id, weight: decimal(weights[id]) }));
+  const total = parsed.reduce((sum, item) => sum.add(item.weight), decimal());
+  if (cents.isNegative() || parsed.some((item) => item.weight.isNegative())) {
     throw new RangeError('allocation');
+  }
   if (total.isZero()) return { shares: {} as Record<string, string>, unallocated: money(cents.div(100)) };
-  const parts = ids
-    .map((id) => {
-      const exact = cents.mul(weights[id]).div(total);
+  const parts = parsed
+    .map(({ id, weight }) => {
+      const exact = cents.mul(weight).div(total);
       return { id, base: exact.floor(), remainder: exact.mod(1) };
     })
     .sort((a, b) => b.remainder.cmp(a.remainder));
@@ -38,28 +63,74 @@ export function allocateCommon(amount: string, weights: Record<string, number>) 
   return { shares, unallocated: '0.00' };
 }
 
+function resolveStaticDimension(
+  job: AllocationJobInput,
+  basis: 'WEIGHT' | 'VOLUME_M3' | 'PALLETS' | 'LDM',
+): number | null {
+  const raw =
+    basis === 'WEIGHT'
+      ? job.weightKg
+      : basis === 'VOLUME_M3'
+        ? job.volumeM3
+        : basis === 'PALLETS'
+          ? job.pallets
+          : (job.loadingMetres ?? job.shipment?.loadingMetres);
+  if (raw === null || raw === undefined || !Number.isFinite(raw) || raw <= 0) return null;
+  return raw;
+}
+
 // Allocate against the approved plan only. Empty approach and other common
 // costs are shared over laden work. Missing geometry never means zero km.
 export function allocatePlanCost(
   amount: string,
-  jobs: { id: string; weightKg: number }[],
-  basis: 'WEIGHT' | 'PLANNED_TONNE_KM' = 'WEIGHT',
+  jobs: AllocationJobInput[],
+  basis: ConsolidationAllocationBasis = 'WEIGHT',
   order: readonly string[] = [],
-  roads?: Pick<import('@freightos/contracts').RoadReview, 'source' | 'legs' | 'blocked'>,
-) {
-  const weights = new Map(jobs.map((j) => [j.id, j.weightKg]));
-  const unknown = () => allocateCommon(amount, {});
-  if (weights.size !== jobs.length || jobs.some((j) => !Number.isFinite(j.weightKg) || j.weightKg <= 0))
-    return unknown();
-  if (basis === 'WEIGHT') return allocateCommon(amount, Object.fromEntries(weights));
+  roads?: Pick<RoadReview, 'source' | 'legs' | 'blocked'>,
+): { shares: Record<string, string>; unallocated: string; reason?: 'BASIS_DIMENSION_MISSING' | 'ROADS_UNAVAILABLE' } {
+  const unknown = (reason: 'BASIS_DIMENSION_MISSING' | 'ROADS_UNAVAILABLE') => ({
+    ...allocateCommon(amount, {}),
+    reason,
+  });
+
+  if (new Set(jobs.map((j) => j.id)).size !== jobs.length) {
+    return unknown('BASIS_DIMENSION_MISSING');
+  }
+
+  if (basis === 'WEIGHT' || basis === 'VOLUME_M3' || basis === 'PALLETS' || basis === 'LDM') {
+    const dimMap = new Map<string, number>();
+    for (const j of jobs) {
+      const value = resolveStaticDimension(j, basis);
+      if (value === null) return unknown('BASIS_DIMENSION_MISSING');
+      dimMap.set(j.id, value);
+    }
+    return allocateCommon(amount, Object.fromEntries(dimMap));
+  }
+
+  const weights = new Map<string, number>();
+  const metricById = new Map<string, number>();
+  for (const j of jobs) {
+    if (!Number.isFinite(j.weightKg) || j.weightKg <= 0) return unknown('BASIS_DIMENSION_MISSING');
+    weights.set(j.id, j.weightKg);
+    if (basis === 'PLANNED_LDM_KM') {
+      const ldm = resolveStaticDimension(j, 'LDM');
+      if (ldm === null) return unknown('BASIS_DIMENSION_MISSING');
+      metricById.set(j.id, ldm);
+    } else {
+      metricById.set(j.id, j.weightKg);
+    }
+  }
+
   if (
     !roads ||
     roads.blocked ||
     roads.source !== 'LIVE_PROVIDER' ||
     order.length !== jobs.length * 2 ||
     roads.legs.length !== order.length
-  )
-    return unknown();
+  ) {
+    return unknown('ROADS_UNAVAILABLE');
+  }
+
   const onboard = new Set<string>();
   const work = new Map<string, ReturnType<typeof decimal>>();
   for (const [i, l] of roads.legs.entries()) {
@@ -70,24 +141,32 @@ export function allocatePlanCost(
       l.km === null ||
       !Number.isFinite(l.km) ||
       l.km < 0
-    )
-      return unknown();
+    ) {
+      return unknown('ROADS_UNAVAILABLE');
+    }
     let payload = 0;
     for (const id of onboard) {
-      const kg = weights.get(id)!;
-      payload += kg;
-      work.set(id, work.get(id)!.add(decimal(kg).mul(l.km)));
+      payload += weights.get(id)!;
+      const metric = metricById.get(id)!;
+      work.set(id, work.get(id)!.add(decimal(metric).mul(l.km)));
     }
-    if (!Number.isFinite(l.payloadKg) || Math.abs(payload - l.payloadKg) > 1e-6) return unknown();
+    if (!Number.isFinite(l.payloadKg) || Math.abs(payload - l.payloadKg) > 1e-6) {
+      return unknown('ROADS_UNAVAILABLE');
+    }
     const id = l.stop.slice(1);
-    if (!weights.has(id)) return unknown();
+    if (!metricById.has(id)) return unknown('ROADS_UNAVAILABLE');
     if (l.stop[0] === 'P' && !work.has(id)) {
       onboard.add(id);
       work.set(id, decimal());
-    } else if (l.stop[0] !== 'D' || !onboard.delete(id)) return unknown();
+    } else if (l.stop[0] !== 'D' || !onboard.delete(id)) {
+      return unknown('ROADS_UNAVAILABLE');
+    }
   }
-  if (onboard.size || work.size !== jobs.length) return unknown();
-  return allocateCommon(amount, Object.fromEntries([...work].map(([id, value]) => [id, value.toNumber()])));
+  if (onboard.size || work.size !== jobs.length) return unknown('ROADS_UNAVAILABLE');
+  return allocateCommon(
+    amount,
+    Object.fromEntries([...work].map(([id, value]) => [id, value.toString()])),
+  );
 }
 
 // Assign a posted cost once, then share only the remaining balance.
@@ -160,8 +239,17 @@ export function energyForLeg(profile: EnergyTerms, kg: number, distanceKm: numbe
   };
 }
 
-export type Revenue = { id: string; price: string; currency: string; taxBasis: string; weightKg: number };
-export function sharedEconomics(jobs: Revenue[], costs: (string | null)[]) {
+export type Revenue = AllocationJobInput & {
+  price: string;
+  currency: string;
+  taxBasis: string;
+};
+
+export function sharedEconomics(
+  jobs: Revenue[],
+  costs: (string | null)[],
+  allocationBasis: 'WEIGHT' | 'VOLUME_M3' | 'PALLETS' | 'LDM' = 'WEIGHT',
+) {
   const comparable =
     jobs.length > 0 &&
     jobs.every((j) => j.currency === jobs[0].currency && j.taxBasis === jobs[0].taxBasis) &&
@@ -176,7 +264,107 @@ export function sharedEconomics(jobs: Revenue[], costs: (string | null)[]) {
     revenue: revenue ? money(revenue) : null,
     cost: cost ? money(cost) : null,
     profit: cost && revenue ? money(revenue.sub(cost)) : null,
-    allocation: cost ? allocateCommon(money(cost), Object.fromEntries(jobs.map((j) => [j.id, j.weightKg]))) : null,
+    allocation: cost ? allocatePlanCost(money(cost), jobs, allocationBasis) : null,
+  };
+}
+
+export type MultiStopPartialLoadInput = AllocationJobInput & {
+  revenue: string;
+  currency: string;
+  taxBasis: string;
+  directCost?: string | null;
+};
+
+export function allocateMultiStopPartialLoads(params: {
+  jobs: MultiStopPartialLoadInput[];
+  commonCost: string;
+  basis?: ConsolidationAllocationBasis;
+  order?: readonly string[];
+  roads?: Pick<RoadReview, 'source' | 'legs' | 'blocked'>;
+  commissionRate?: string;
+}) {
+  const { jobs, commonCost, basis = 'WEIGHT', order = [], roads, commissionRate } = params;
+  const comparable =
+    jobs.length > 0 &&
+    jobs.every((j) => j.currency === jobs[0].currency && j.taxBasis === jobs[0].taxBasis) &&
+    new Set(jobs.map((j) => j.id)).size === jobs.length;
+
+  const commonDec = decimal(commonCost);
+  if (commonDec.isNegative()) throw new RangeError('allocation');
+
+  if (!comparable) {
+    return {
+      comparable: false as const,
+      currency: null,
+      basis,
+      totalRevenue: null,
+      totalDirectCost: null,
+      totalCommonCost: money(commonDec),
+      totalCost: null,
+      unallocated: money(commonDec),
+      allocationReason: 'INCOMPARABLE_JOBS' as const,
+      loads: [] as PartialLoadProfitability[],
+      isHypothetical: true as const,
+      realizedSavingsAllowed: false as const,
+    };
+  }
+
+  const commRate = commissionRate !== undefined ? decimal(commissionRate) : decimal(0);
+  if (commRate.isNegative() || commRate.gte(1)) throw new RangeError('commission');
+  const denom = decimal(1).sub(commRate);
+
+  const hasMissingDirect = jobs.some((j) => j.directCost === null);
+  const directMap = new Map<string, ReturnType<typeof decimal>>();
+  let totalDirect = decimal(0);
+  for (const job of jobs) {
+    const d = decimal(job.directCost ?? '0');
+    if (d.isNegative()) throw new RangeError('allocation');
+    directMap.set(job.id, d);
+    totalDirect = totalDirect.add(d);
+  }
+
+  const allocation = allocatePlanCost(money(commonDec), jobs, basis, order, roads);
+  const allocationComplete = !allocation.reason;
+
+  const totalRevenueDec = jobs.reduce((sum, j) => sum.add(j.revenue), decimal(0));
+  const totalCostDec = commonDec.add(totalDirect);
+
+  const loads: PartialLoadProfitability[] = jobs.map((job) => {
+    const revDec = decimal(job.revenue);
+    const directDec = directMap.get(job.id)!;
+    const commonShare = allocationComplete ? (allocation.shares[job.id] ?? null) : null;
+    const totalAllocated =
+      !hasMissingDirect && commonShare !== null ? directDec.add(commonShare) : null;
+    const allocatedProfit = totalAllocated !== null ? revDec.sub(totalAllocated) : null;
+    const allocatedMargin =
+      allocatedProfit !== null && revDec.gt(0) ? allocatedProfit.div(revDec).toFixed(6) : null;
+
+    return {
+      jobId: job.id,
+      revenue: money(revDec),
+      directCost: job.directCost === null ? '0.00' : money(directDec),
+      allocatedCommonCost: commonShare,
+      totalAllocatedCost: totalAllocated ? money(totalAllocated) : null,
+      allocatedProfit: allocatedProfit ? money(allocatedProfit) : null,
+      allocatedMargin,
+      marginalAcceptanceFloor: money(directDec.div(denom)),
+      fullAllocatedBreakEvenRate: totalAllocated ? money(totalAllocated.div(denom)) : null,
+    };
+  });
+
+  return {
+    comparable: true as const,
+    currency: jobs[0].currency,
+    basis,
+    totalRevenue: money(totalRevenueDec),
+    totalDirectCost: hasMissingDirect ? null : money(totalDirect),
+    totalCommonCost: money(commonDec),
+    totalCost: hasMissingDirect ? null : money(totalCostDec),
+    unallocated: allocation.unallocated,
+    allocationReason: allocation.reason ?? null,
+    loads,
+    isHypothetical: true as const,
+    realizedSavingsAllowed: false as const,
   };
 }
 
@@ -191,7 +379,11 @@ export function costManifest(
     toll: string | null;
     day: string;
   }[],
-  scope?: { durationMinutes: number | null; payloadKg: number | null },
+  scope?: {
+    durationMinutes: number | null;
+    payloadKg: number | null;
+    allocationBasis?: 'WEIGHT' | 'VOLUME_M3' | 'PALLETS' | 'LDM';
+  },
 ) {
   if (!legs.length || jobs.some((j) => j.currency !== rates.currency || j.taxBasis !== rates.taxBasis))
     return null;
@@ -222,13 +414,11 @@ export function costManifest(
     energy.push(leg);
   }
   const other = distance.mul(rates.otherPerKm);
-  const economics = sharedEconomics(jobs, [
-    fuel.toString(),
-    toll.toString(),
-    other.toString(),
-    rates.fixed,
-    rates.service,
-  ]);
+  const economics = sharedEconomics(
+    jobs,
+    [fuel.toString(), toll.toString(), other.toString(), rates.fixed, rates.service],
+    scope?.allocationBasis ?? 'WEIGHT',
+  );
   if (economics.profit === null || !economics.allocation) return null;
   const profit = decimal(economics.profit);
   const shippedKg = jobs.reduce((total, j) => total.add(j.weightKg), decimal());
@@ -255,6 +445,8 @@ export function costManifest(
       other: money(other),
       toll: money(toll),
       shares: economics.allocation.shares,
+      unallocated: economics.allocation.unallocated,
+      allocationFailureReason: economics.allocation.reason ?? null,
       legs: energy,
     },
   };
