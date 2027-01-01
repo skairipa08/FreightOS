@@ -141,6 +141,7 @@ export interface MatchingFinanceContext {
     vehicleId: string | null;
     trailerId: string | null;
     currency?: FinanceCurrency;
+    fxSnapshot?: readonly Exchange[];
     profit: string | null;
     totalCost: string | null;
     margin: string | null;
@@ -185,7 +186,7 @@ export interface ReturnLoadEvaluationOptions extends MatchingEvaluationOptions {
     currency: FinanceCurrency;
     payloadKg?: number | null;
     loadedKm: string;
-    emptyKm: string;
+    emptyKm?: string | null;
     emptyReturnKm?: string | null;
     driveHours: string;
     waitHours: string;

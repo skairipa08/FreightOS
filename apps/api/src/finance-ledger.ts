@@ -1,6 +1,6 @@
 import { basisOf, difference as diff, economics, validEntryEvidence } from './finance-actuals';
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { calculationResult, entryInput, financeCurrency, finalizeInput, type EntryInput, type Exchange } from '@freightos/contracts';
+import { calculationResult, entryInput, financeCurrency, finalizeInput, type EntryInput, type Exchange, type FinanceOverviewQuery } from '@freightos/contracts';
 import { Prisma, type FinanceEntry, type FinancialEstimate, type Trip } from '@prisma/client';
 import { createHash } from 'node:crypto';
 import type { z } from 'zod';
@@ -323,7 +323,9 @@ export class FinanceLedger {
     };
   }
 
-  async overview(request: ApiRequest) {
+  async overview(request: ApiRequest, query?: Partial<FinanceOverviewQuery>) {
+    const page = query?.fleetPage ?? 1;
+    const limit = query?.fleetLimit ?? 100;
     const scope = this.store.scoped(request);
     const [entries, unreconciledCompletedCount, reconciledTrips] = await this.store.db.$transaction([
       this.store.db.financeEntry.findMany({ where: scope, orderBy: [{ transactionOn: 'desc' }, { id: 'desc' }], take: 100 }),
@@ -340,7 +342,8 @@ export class FinanceLedger {
     ], { isolationLevel: 'RepeatableRead' });
     const metrics = new Map<string, { currency:Currency; basis:'NET'|'GROSS'; revenue: Prisma.Decimal; cost: Prisma.Decimal; profitable: number; loss: number; km: number; withDistance: number; distanceCost: Prisma.Decimal }>();
     const fleet = [];
-    const FLEET_LIST_CAP = 100;
+    const offset = (page - 1) * limit;
+    const end = offset + limit;
     let completeTrips = 0;
     for (const trip of reconciledTrips) {
       const closure = trip.financeReconciliations[0];
@@ -348,6 +351,7 @@ export class FinanceLedger {
       const details = closure.details as { signature: string; revenue: string; cost: string; input:Reconciliation;
         basis?:'NET'|'GROSS'; waiting?:{location:string|null;cost:string}[] };
       if (details.signature !== encode(trip.financeEntries.map(row => row.id).sort())) continue;
+      const index = completeTrips;
       completeTrips += 1;
       const currency = financeCurrency.parse(closure.estimate.currency);
       const basis=details.basis??((closure.estimate.snapshot as {taxBasis?:'NET'|'GROSS'}).taxBasis??'NET');
@@ -361,7 +365,7 @@ export class FinanceLedger {
       if (profit.lt(0)) row.loss++;
       const km = auditTripMetrics(trip).km;
       if (km !== null && km > 0) { row.km += km; row.withDistance++; row.distanceCost = row.distanceCost.add(cost); }
-      if (fleet.length < FLEET_LIST_CAP) {
+      if (index >= offset && index < end) {
         const snap = trip.snapshot as {originCity?:string;destinationCity?:string;originCountry?:string;destinationCountry?:string};
         fleet.push({tripId:trip.id, reference:trip.reference, vehicleId:trip.vehicleId,vehicle:trip.vehiclePlate,
           route:snap.originCity && snap.destinationCity ? [snap.originCity,snap.originCountry,'→',snap.destinationCity,snap.destinationCountry].join(' ') : null,
@@ -378,9 +382,13 @@ export class FinanceLedger {
       costPerKm: row.km > 0 ? money(row.distanceCost.div(row.km)) : null, withDistance: row.withDistance,
       profitable: row.profitable, loss: row.loss,
     }));
+    const totalCount = completeTrips;
+    const totalPages = Math.ceil(totalCount / limit);
+    const hasMore = page * limit < totalCount;
     return {
       costs: entries.filter(row => row.kind === 'COST').map(showEntry), revenue: entries.filter(row => row.kind === 'REVENUE').map(showEntry),
-      fleet, incompleteTrips: unreconciledCompletedCount + (reconciledTrips.length - completeTrips), completeTrips, totals,
+      fleet, fleetPagination: { page, limit, totalCount, totalPages, hasMore },
+      incompleteTrips: unreconciledCompletedCount + (reconciledTrips.length - completeTrips), completeTrips, totals,
     };
   }
 }

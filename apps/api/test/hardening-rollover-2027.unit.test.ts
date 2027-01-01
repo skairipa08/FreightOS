@@ -145,37 +145,59 @@ describe('WP3 · 2026-12-31 -> 2027-01-01 Calendar Rollover (Europe/Istanbul)', 
     assert.equal(evaluateTurkishTariffValidity('2027-01-01'), 'EXPIRED_AFTER_CHECKED_UNTIL');
   });
 
-  it('driver-hour window across Thu 2026-12-31 -> Fri 2027-01-01 does NOT reset weekly driving limit', () => {
+  it('driver-hour window across Thu 2026-12-31 -> Fri 2027-01-01 enforces 54h weekly & 90h fortnightly limits without premature reset', () => {
     const depUtc = '2026-12-31T19:00:00.000Z'; // 2026-12-31T22:00+03:00
     assert.equal(formatLocalIsoInTimeZone(depUtc, 'Europe/Istanbul').slice(0, 10), '2026-12-31');
-    const res = simulateDriverHours({
+    const baseDriverState = {
+      regime: 'TR_KTY_M98' as const,
+      regimeSelected: true,
+      historyKnown: true,
+      multiManning: false,
+      multiManningKnown: true,
+      drivingSinceLastBreakMinutes: 0,
+      dailyDrivingUsedMinutes: 0,
+      weeklyDrivingUsedMinutes: 3060, // 51h used out of 54h KTY Md.98 cycle ceiling
+      fortnightlyDrivingUsedMinutes: 5160, // 86h used out of 90h fortnightly ceiling
+      fortnightlyDrivingKnown: true,
+      extendedDailyDrivingUsedThisWeek: 0,
+      reducedDailyRestsUsedSinceWeeklyRest: 0,
+      hoursSinceLastWeeklyRest: 120,
+      lastWeeklyRestWasReduced: false,
+      weeklyRestCompensationKnown: true,
+      weeklyRestCompensationOwedMinutes: 0,
+      allowSplitBreak15Plus30: false,
+    };
+
+    // (a) 86h + 4h = 90h (240 min): weekly rest runs across New Year boundary and remaining 1h completes on 2027-01-02 (Europe/Istanbul)
+    const res90h = simulateDriverHours({
       departureAtUtc: depUtc,
-      driverState: {
-        regime: 'TR_KTY_M98',
-        regimeSelected: true,
-        historyKnown: true,
-        multiManning: false,
-        multiManningKnown: true,
-        drivingSinceLastBreakMinutes: 0,
-        dailyDrivingUsedMinutes: 0,
-        weeklyDrivingUsedMinutes: 3060, // 51h used out of 54h KTY Md.98 ceiling
-        fortnightlyDrivingUsedMinutes: 5160, // 86h used out of 90h ceiling
-        fortnightlyDrivingKnown: true,
-        extendedDailyDrivingUsedThisWeek: 0,
-        reducedDailyRestsUsedSinceWeeklyRest: 0,
-        hoursSinceLastWeeklyRest: 120,
-        lastWeeklyRestWasReduced: false,
-        weeklyRestCompensationKnown: true,
-        weeklyRestCompensationOwedMinutes: 0,
-        allowSplitBreak15Plus30: false,
-      },
+      driverState: baseDriverState,
+      segments: [
+        { segmentId: 's1', countryCode: 'TR', drivingMinutes: 240, trafficDelayMinutes: 0, waitMinutes: 0 },
+      ],
+    });
+    assert.ok(res90h.summary.totalWeeklyRestMinutes >= 1440, 'weekly rest must trigger across New Year boundary');
+    assert.ok(
+      formatLocalIsoInTimeZone(res90h.estimatedArrivalUtc, 'Europe/Istanbul').startsWith('2027-01-02'),
+      '86h + 4h = 90h arrival reflects mandatory 24h weekly rest in Europe/Istanbul',
+    );
+    assert.equal(res90h.summary.totalDrivingMinutes, 240);
+
+    // (b) 86h + 5h = 91h (300 min): 5th hour exceeds 90h fortnightly cap -> weekly rest alone MUST NOT reset fortnightlyDrive;
+    // simulation completes past Monday 2027-01-04 00:00 (Europe/Istanbul) rollover with FORTNIGHTLY_DRIVING_LIMIT_REQUIRES_MULTI_WEEK_REST.
+    const res91h = simulateDriverHours({
+      departureAtUtc: depUtc,
+      driverState: baseDriverState,
       segments: [
         { segmentId: 's1', countryCode: 'TR', drivingMinutes: 300, trafficDelayMinutes: 0, waitMinutes: 0 },
       ],
     });
-    // Crosses midnight into 2027-01-01 while only 3h remain in weekly ceiling -> MUST trigger weekly rest, NOT reset!
-    assert.ok(res.summary.totalWeeklyRestMinutes >= 1440, 'weekly rest must trigger across New Year boundary');
-    assert.ok(res.estimatedArrivalUtc.startsWith('2027-01-02'), 'arrival reflects mandatory 24h weekly rest');
+    assert.ok(res91h.summary.warnings.includes('FORTNIGHTLY_DRIVING_LIMIT_REQUIRES_MULTI_WEEK_REST'));
+    assert.ok(
+      formatLocalIsoInTimeZone(res91h.estimatedArrivalUtc, 'Europe/Istanbul').startsWith('2027-01-04'),
+      '5th hour (91h) must roll past Monday 2027-01-04 00:00 Europe/Istanbul',
+    );
+    assert.equal(res91h.summary.totalDrivingMinutes, 300);
   });
 
   it('recurring load generator handles 2026-12-31 -> 2027-01-01 transition in Europe/Istanbul', () => {

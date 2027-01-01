@@ -83,7 +83,10 @@ class Vehicles {
       ] : undefined,
     };
     const orgId = scope.organizationId;
-    const [rows, total, metricRows] = await this.store.db.$transaction([
+    const userId = request.scope!.userId;
+    const [company, rows, total, metricRows] = await this.store.db.$transaction([
+      this.store.db.organization.findFirst({ where: { id: orgId, memberships: scope.organization.memberships },
+        select: { id: true } }),
       this.store.db.vehicle.findMany({ where, orderBy: [orders[query.sort], { id: 'asc' }], include: assignments,
         skip: (query.page - 1) * query.limit, take: query.limit }),
       this.store.db.vehicle.count({ where }),
@@ -112,8 +115,13 @@ class Vehicles {
         FROM "Vehicle" v
         LEFT JOIN busy b ON b.vid = v."id"
         WHERE v."organizationId" = ${orgId}::uuid AND v."archivedAt" IS NULL
+          AND EXISTS (
+            SELECT 1 FROM "OrganizationMembership" om
+            WHERE om."organizationId" = ${orgId}::uuid AND om."userId" = ${userId}::uuid
+          )
       `,
     ], { isolationLevel: 'RepeatableRead' });
+    if (!company) throw new NotFoundException();
     const m = metricRows[0] ?? { total: 0, available: 0, onTrip: 0, maintenance: 0, knownPayloadKg: null, unknownPayloadCount: 0 };
     return { items: rows.map(serialize), total, page: query.page, limit: query.limit, metrics: {
       total: m.total, available: m.available, onTrip: m.onTrip, maintenance: m.maintenance,

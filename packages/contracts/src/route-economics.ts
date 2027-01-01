@@ -36,6 +36,8 @@ export type TurkishAuthorizedTariffSource = z.infer<typeof turkishAuthorizedTari
 
 export const routeEconomicsLegKindSchema = z.enum(['EMPTY', 'LOADED', 'DEADHEAD', 'RETURN_LOADED', 'MULTI_STOP']);
 
+const nonNegativeDecimalString = z.string().trim().regex(/^\d+(?:\.\d+)?$/);
+
 export const routeEconomicsAlternativeInputSchema = z.strictObject({
   alternativeId: z.string().trim().min(1).max(120),
   label: z.string().trim().min(1).max(160),
@@ -51,22 +53,22 @@ export const routeEconomicsAlternativeInputSchema = z.strictObject({
   waitMinutes: z.number().finite().nonnegative().default(0),
   restAndBreakMinutes: z.number().finite().nonnegative().default(0),
   detourMinutes: z.number().finite().nonnegative().default(0),
-  fuelCostTry: z.string().nullable(),
-  tollCostTry: z.string().nullable(),
+  fuelCostTry: nonNegativeDecimalString.nullable(),
+  tollCostTry: nonNegativeDecimalString.nullable(),
   tollTariffValidity: turkishTariffValidityStatusSchema.default('UNKNOWN'),
   tollCrossingTimesIso: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/)).max(50).optional(),
   tollTaxBasis: turkishTollTaxBasisSchema.default('KDV_INCLUSIVE'),
   tollOsmGapCount: z.number().int().nonnegative().default(0),
-  ferryCostTry: z.string().nullable(),
-  driverCostTry: z.string().nullable(),
-  vehicleOperatingCostTry: z.string().nullable(),
-  restIncrementalCostTry: z.string().nullable().default(null),
+  ferryCostTry: nonNegativeDecimalString.nullable(),
+  driverCostTry: nonNegativeDecimalString.nullable(),
+  vehicleOperatingCostTry: nonNegativeDecimalString.nullable(),
+  restIncrementalCostTry: nonNegativeDecimalString.nullable().default(null),
   baseIncludesRestTime: z.boolean().default(false),
   fuelDetourMinutes: z.number().finite().nonnegative().default(0),
-  fuelDetourCostTry: z.string().nullable().default(null),
+  fuelDetourCostTry: nonNegativeDecimalString.nullable().default(null),
   baseIncludesFuelDetour: z.boolean().default(false),
   parkingFeeStatus: z.enum(['KNOWN', 'UNKNOWN_NOT_ASSUMED_ZERO']).default('UNKNOWN_NOT_ASSUMED_ZERO'),
-  revenueTry: z.string().nullable().default(null),
+  revenueTry: nonNegativeDecimalString.nullable().default(null),
   legCount: z.number().int().positive().default(1),
   multiStop: z.boolean().default(false),
   dataSourceKind: z.enum(['LIVE_PROVIDER', 'FIXTURE_SYNTHETIC', 'UNAVAILABLE']).default('UNAVAILABLE'),

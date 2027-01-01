@@ -79,10 +79,17 @@ export async function POST(req: NextRequest) {
     );
   }
   try {
-    // Public route NEVER trusts client provenance assertions or conflicting tariff validity claims.
-    const result = compareRouteEconomics(parsed.data, {
-      rejectConflictingTariffClaims: true,
-    });
+    // Public route NEVER supports snapshot provenance, NEVER trusts client provenance assertions,
+    // and rejects conflicting tariff validity or toll-free claims with 400.
+    const result = compareRouteEconomics(
+      {
+        ...parsed.data,
+        snapshotId: undefined,
+      },
+      {
+        rejectConflictingTariffClaims: true,
+      },
+    );
     return Response.json(result, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {
     if (err instanceof RouteEconomicsValidationError) {

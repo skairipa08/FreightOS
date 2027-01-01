@@ -126,6 +126,46 @@ export interface DriverSimulationResult {
 
 const atMillisecondPrecision = (minutes: number) => Math.round(minutes * 60_000) / 60_000;
 
+function safeNonNegativeFinite(value: number | undefined | null, fallback = 0): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : fallback;
+}
+
+export function nextMondayMidnightUtc(cursorIso: string, refTz: 'Europe/Istanbul' | 'UTC'): string {
+  const cursorMs = Date.parse(cursorIso);
+  if (!Number.isFinite(cursorMs)) return cursorIso;
+  if (refTz === 'Europe/Istanbul') {
+    // Türkiye permanently observes UTC+03:00 since 2016 (no DST).
+    const offsetMs = 3 * 3_600_000;
+    const local = new Date(cursorMs + offsetMs);
+    const dow = local.getUTCDay(); // 0=Sun..6=Sat
+    const daysUntilMonday = dow === 0 ? 1 : 8 - dow;
+    const nextMonLocalMs = Date.UTC(
+      local.getUTCFullYear(),
+      local.getUTCMonth(),
+      local.getUTCDate() + daysUntilMonday,
+      0,
+      0,
+      0,
+      0,
+    );
+    return new Date(nextMonLocalMs - offsetMs).toISOString();
+  }
+  const utc = new Date(cursorMs);
+  const dow = utc.getUTCDay();
+  const daysUntilMonday = dow === 0 ? 1 : 8 - dow;
+  return new Date(
+    Date.UTC(
+      utc.getUTCFullYear(),
+      utc.getUTCMonth(),
+      utc.getUTCDate() + daysUntilMonday,
+      0,
+      0,
+      0,
+      0,
+    ),
+  ).toISOString();
+}
+
 /**
  * Deterministically simulates EU 561/2006 (+ 2020/1054) / AETR breaks, daily rests, and weekly rests
  * across route segments and operational waits.
@@ -137,6 +177,10 @@ const atMillisecondPrecision = (minutes: number) => Math.round(minutes * 60_000)
  * - Evaluates delivery window compliance strictly against calendar total arrival (driving + traffic + waits + breaks + rests).
  */
 export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSimulationResult {
+  const depMs = Date.parse(params.departureAtUtc);
+  if (!Number.isFinite(depMs)) {
+    throw new RangeError(`INVALID_DEPARTURE_AT_UTC:${params.departureAtUtc}`);
+  }
   const effectiveDate = params.driverState?.regimeEffectiveDate ?? params.departureAtUtc.slice(0, 10);
   const regimeSelected =
     params.driverState?.regimeSelected !== undefined
@@ -151,6 +195,7 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
       ? params.driverState.fortnightlyDrivingKnown
       : params.driverState?.fortnightlyDrivingUsedMinutes !== undefined;
   const regime: DriverRuleRegime = params.driverState?.regime ?? 'EU_561_2006';
+  const refTz: 'Europe/Istanbul' | 'UTC' = regime === 'TR_KTY_M98' ? 'Europe/Istanbul' : 'UTC';
   const rules = getDriverRuleset(regime, effectiveDate);
   const weeklyRestCompensationKnown =
     regime === 'TR_KTY_M98'
@@ -163,17 +208,24 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
   const historyKnown = params.driverState?.historyKnown ?? false;
   const multiManning = params.driverState?.multiManning ?? false;
 
-  let sinceBreak = params.driverState?.drivingSinceLastBreakMinutes ?? 0;
-  let dailyDrive = params.driverState?.dailyDrivingUsedMinutes ?? 0;
-  let weeklyDrive = params.driverState?.weeklyDrivingUsedMinutes ?? 0;
-  let fortnightlyDrive = params.driverState?.fortnightlyDrivingUsedMinutes ?? 0;
-  let extendedUsedThisWeek = params.driverState?.extendedDailyDrivingUsedThisWeek ?? 0;
-  let reducedRestsUsed = params.driverState?.reducedDailyRestsUsedSinceWeeklyRest ?? 0;
-  let elapsedSinceWeeklyRestMin = (params.driverState?.hoursSinceLastWeeklyRest ?? 0) * 60;
+  let sinceBreak = atMillisecondPrecision(safeNonNegativeFinite(params.driverState?.drivingSinceLastBreakMinutes));
+  let dailyDrive = atMillisecondPrecision(safeNonNegativeFinite(params.driverState?.dailyDrivingUsedMinutes));
+  const initialWeeklyDrive = atMillisecondPrecision(safeNonNegativeFinite(params.driverState?.weeklyDrivingUsedMinutes));
+  const initialFortnightlyDrive = atMillisecondPrecision(safeNonNegativeFinite(params.driverState?.fortnightlyDrivingUsedMinutes));
+  let currentCalendarWeekDrive = initialWeeklyDrive;
+  let prevCalendarWeekDrive = atMillisecondPrecision(Math.max(0, initialFortnightlyDrive - initialWeeklyDrive));
+  let fortnightlyDrive = atMillisecondPrecision(prevCalendarWeekDrive + currentCalendarWeekDrive);
+  let sinceWeeklyRestDrive = initialWeeklyDrive;
+  let extendedUsedThisWeek = Math.floor(safeNonNegativeFinite(params.driverState?.extendedDailyDrivingUsedThisWeek));
+  let reducedRestsUsed = Math.floor(safeNonNegativeFinite(params.driverState?.reducedDailyRestsUsedSinceWeeklyRest));
+  let elapsedSinceWeeklyRestMin = atMillisecondPrecision(safeNonNegativeFinite(params.driverState?.hoursSinceLastWeeklyRest) * 60);
   let lastWeeklyWasReduced = params.driverState?.lastWeeklyRestWasReduced ?? false;
-  let owedWeeklyRestCompMin = Math.max(0, params.driverState?.weeklyRestCompensationOwedMinutes ?? 0);
+  let owedWeeklyRestCompMin = atMillisecondPrecision(safeNonNegativeFinite(params.driverState?.weeklyRestCompensationOwedMinutes));
 
   const warnings: string[] = [];
+  const pushWarningOnce = (code: string) => {
+    if (!warnings.includes(code)) warnings.push(code);
+  };
   if (!historyKnown) {
     warnings.push('DRIVER_TACHOGRAPH_HISTORY_UNKNOWN_CANNOT_CONFIRM_LEGAL_COMPLIANCE');
   }
@@ -200,7 +252,7 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
     && fortnightlyDrivingKnown
     && weeklyRestCompensationKnown;
 
-  let cursorIso = params.departureAtUtc;
+  let cursorIso = new Date(depMs).toISOString();
   let totalDriving = 0;
   let totalBreak = 0;
   let totalDailyRest = 0;
@@ -210,7 +262,6 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
   const perSegment: SegmentRestAllocation[] = [];
   // Track driving intervals for strict TR_KTY_M98 rolling 24-hour (1440 min) verification.
   const drivingIntervals: Array<{ startMin: number; endMin: number }> = [];
-  const depMs = Date.parse(params.departureAtUtc);
   if (regime === 'TR_KTY_M98' && dailyDrive > 0) {
     // Seed prior same-day driving immediately preceding departure conservatively into rolling 24h window.
     drivingIntervals.push({ startMin: -dailyDrive, endMin: 0 });
@@ -226,6 +277,30 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
     return sum;
   };
 
+  const rollCalendarWeek = () => {
+    prevCalendarWeekDrive = currentCalendarWeekDrive;
+    currentCalendarWeekDrive = 0;
+    fortnightlyDrive = prevCalendarWeekDrive;
+    extendedUsedThisWeek = 0;
+  };
+
+  const advanceTimeTo = (nextIso: string) => {
+    const nextMs = Date.parse(nextIso);
+    let scanIso = cursorIso;
+    while (true) {
+      const boundaryIso = nextMondayMidnightUtc(scanIso, refTz);
+      const boundaryMs = Date.parse(boundaryIso);
+      if (!Number.isFinite(boundaryMs) || boundaryMs > nextMs) break;
+      rollCalendarWeek();
+      scanIso = boundaryIso;
+    }
+    cursorIso = nextIso;
+  };
+
+  let totalRemainingPlannedDrive = atMillisecondPrecision(
+    params.segments.reduce((sum, s) => sum + safeNonNegativeFinite(s.drivingMinutes), 0),
+  );
+
   for (const seg of params.segments) {
     const segEvents: ScheduledRestEvent[] = [];
     let segBreak = 0;
@@ -234,24 +309,37 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
 
     // Note: traffic delays & operational waits consume calendar time toward 6x24h (144h) weekly limit
     // and DO NOT reset continuous/daily driving rest unless marked qualified ferry bunk rest!
-    const preDriveWait = Math.max(0, seg.trafficDelayMinutes) + Math.max(0, seg.waitMinutes);
-    totalWait += seg.waitMinutes;
+    const segTraffic = safeNonNegativeFinite(seg.trafficDelayMinutes);
+    const segWait = safeNonNegativeFinite(seg.waitMinutes);
+    const preDriveWait = atMillisecondPrecision(segTraffic + segWait);
+    totalWait = atMillisecondPrecision(totalWait + segWait);
     if (preDriveWait > 0) {
-      cursorIso = addMinutesToIso(cursorIso, preDriveWait);
-      elapsedSinceWeeklyRestMin += preDriveWait;
+      advanceTimeTo(addMinutesToIso(cursorIso, preDriveWait));
+      elapsedSinceWeeklyRestMin = atMillisecondPrecision(elapsedSinceWeeklyRestMin + preDriveWait);
     }
 
-    let remainingSegDrive = atMillisecondPrecision(Math.max(0, seg.drivingMinutes));
+    let remainingSegDrive = atMillisecondPrecision(safeNonNegativeFinite(seg.drivingMinutes));
     totalDriving = atMillisecondPrecision(totalDriving + remainingSegDrive);
 
     while (remainingSegDrive > 0) {
-      // Check fortnightly / weekly exhaustion first -> mandatory weekly rest
+      const prevCursorMs = Date.parse(cursorIso);
+      const weeklyCycleHit =
+        regime === 'TR_KTY_M98'
+        && atMillisecondPrecision(rules.weeklyDriveLimitMin - sinceWeeklyRestDrive) <= 0;
+      const calendarWeekHit =
+        regime !== 'TR_KTY_M98'
+        && atMillisecondPrecision(rules.weeklyDriveLimitMin - currentCalendarWeekDrive) <= 0;
+      const fortnightlyHit = atMillisecondPrecision(rules.fortnightlyDriveLimitMin - fortnightlyDrive) <= 0;
+      const weeklyElapsedHit = atMillisecondPrecision(rules.maxHoursBetweenWeeklyRests * 60 - elapsedSinceWeeklyRestMin) <= 0;
+
+      // 1. Weekly rest cycle exhaustion -> mandatory statutory weekly rest (never prematurely resets calendar week!)
       if (
-        weeklyDrive >= rules.weeklyDriveLimitMin
-        || fortnightlyDrive >= rules.fortnightlyDriveLimitMin
-        || elapsedSinceWeeklyRestMin >= rules.maxHoursBetweenWeeklyRests * 60
+        weeklyElapsedHit
+        || weeklyCycleHit
+        || ((calendarWeekHit || fortnightlyHit) && (elapsedSinceWeeklyRestMin > 0 || owedWeeklyRestCompMin > 0))
       ) {
-        const canReduce = regime !== 'TR_KTY_M98' && !lastWeeklyWasReduced && weeklyDrive < rules.weeklyDriveLimitMin;
+        const activeWeeklyDrive = regime === 'TR_KTY_M98' ? sinceWeeklyRestDrive : currentCalendarWeekDrive;
+        const canReduce = regime !== 'TR_KTY_M98' && !lastWeeklyWasReduced && activeWeeklyDrive < rules.weeklyDriveLimitMin;
         const appliedCompMin = !canReduce && owedWeeklyRestCompMin > 0 ? owedWeeklyRestCompMin : 0;
         const weeklyRestDur = canReduce
           ? rules.weeklyRestReducedMin
@@ -261,11 +349,11 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
           : canReduce ? 'WEEKLY_REST_REDUCED_24H' : 'WEEKLY_REST_45H';
         const endIso = addMinutesToIso(cursorIso, weeklyRestDur);
         const baseReason =
-          weeklyDrive >= rules.weeklyDriveLimitMin
+          weeklyCycleHit || calendarWeekHit
             ? regime === 'TR_KTY_M98'
               ? 'KTY Md. 98 6x9h (54h) cycle driving limit reached'
               : 'Weekly 56h driving limit reached'
-            : fortnightlyDrive >= rules.fortnightlyDriveLimitMin
+            : fortnightlyHit
               ? 'Fortnightly 90h driving limit reached'
               : '6x24h (144h) period since previous weekly rest elapsed';
         const ev: ScheduledRestEvent = {
@@ -288,40 +376,119 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
         if (appliedCompMin > 0) {
           owedWeeklyRestCompMin = 0;
         }
-        // Track rolling previous-week driving so crossing a weekly rest rolls the 2-week (fortnightly)
-        // window cleanly instead of infinite-looping at fortnightlyDriveLimitMin forever.
-        const prevWeeklyDrive = weeklyDrive;
         segEvents.push(ev);
         allEvents.push(ev);
         segRest += weeklyRestDur;
         totalWeeklyRest += weeklyRestDur;
-        cursorIso = endIso;
+        advanceTimeTo(endIso);
         sinceBreak = 0;
         dailyDrive = 0;
-        weeklyDrive = 0;
-        // Under EU 561 / AETR / KTY Md.98, after a weekly rest a new week begins; the oldest week
-        // drops out of the 2-week window, leaving only the just-completed week's driving.
-        fortnightlyDrive = Math.min(fortnightlyDrive, prevWeeklyDrive);
-        // If even after rolling out the prior week fortnightlyDrive still hits the cap, guard
-        // against non-terminating loops by halting simulation with an explicit compliance warning.
-        if (fortnightlyDrive >= rules.fortnightlyDriveLimitMin) {
-          warnings.push('FORTNIGHTLY_DRIVING_LIMIT_REQUIRES_MULTI_WEEK_REST');
-          break;
-        }
-        extendedUsedThisWeek = 0;
+        sinceWeeklyRestDrive = 0;
         reducedRestsUsed = 0;
         elapsedSinceWeeklyRestMin = 0;
         lastWeeklyWasReduced = canReduce;
         if (!canReduce && regime === 'EU_561_2006') {
-          warnings.push('EU_2020_1054_REGULAR_45H_WEEKLY_REST_PROHIBITED_IN_CABIN');
+          pushWarningOnce('EU_2020_1054_REGULAR_45H_WEEKLY_REST_PROHIBITED_IN_CABIN');
         }
         continue;
       }
 
-      // Check daily limit AND rolling 24-hour window ceiling for TR_KTY_M98
+      // 2. Fixed legal calendar week / fortnightly cap still exhausted after weekly rest -> advance to next Monday 00:00 in refTz
+      if (fortnightlyHit || calendarWeekHit) {
+        if (fortnightlyHit) {
+          pushWarningOnce('FORTNIGHTLY_DRIVING_LIMIT_REQUIRES_MULTI_WEEK_REST');
+        } else {
+          pushWarningOnce('WEEKLY_DRIVING_LIMIT_REQUIRES_NEXT_CALENDAR_WEEK');
+        }
+        const nextWeekIso = nextMondayMidnightUtc(cursorIso, refTz);
+        const waitMin = atMillisecondPrecision((Date.parse(nextWeekIso) - prevCursorMs) / 60_000);
+        advanceTimeTo(nextWeekIso);
+        elapsedSinceWeeklyRestMin = atMillisecondPrecision(elapsedSinceWeeklyRestMin + waitMin);
+        if (waitMin >= rules.dailyRestRegularMin) {
+          sinceBreak = 0;
+          dailyDrive = 0;
+        } else if (
+          waitMin >= rules.dailyRestReducedMin
+          && !multiManning
+          && reducedRestsUsed < rules.maxReducedDailyRestsPerPeriod
+        ) {
+          sinceBreak = 0;
+          dailyDrive = 0;
+          reducedRestsUsed += 1;
+        } else if (waitMin >= rules.mandatoryBreakMin) {
+          sinceBreak = 0;
+        }
+        if (
+          waitMin >= rules.weeklyRestRegularMin
+          || (regime === 'TR_KTY_M98' && waitMin >= rules.weeklyRestReducedMin)
+        ) {
+          sinceWeeklyRestDrive = 0;
+          reducedRestsUsed = 0;
+          elapsedSinceWeeklyRestMin = 0;
+        }
+        continue;
+      }
+
+      // 3. Check daily limit AND rolling 24-hour window ceiling for TR_KTY_M98
       const cursorMin = (Date.parse(cursorIso) - depMs) / 60_000;
       const rollingUsed = regime === 'TR_KTY_M98' ? rolling24hDrivingAt(cursorMin) : 0;
-      const rollingHit = regime === 'TR_KTY_M98' && rollingUsed >= rules.dailyDriveRegularMin;
+      const rollingHit = regime === 'TR_KTY_M98' && atMillisecondPrecision(rules.dailyDriveRegularMin - rollingUsed) <= 0;
+
+      // If daily rest already completed (dailyDrive === 0) yet TR rolling 24h window still blocks driving,
+      // wait out the remaining rolling-24h cooldown without burning another reduced daily rest allowance.
+      if (regime === 'TR_KTY_M98' && dailyDrive === 0 && rollingHit) {
+        const targetHeadroom = Math.min(
+          Math.max(remainingSegDrive, totalRemainingPlannedDrive),
+          rules.continuousDriveLimitMin,
+        );
+        const maxAllowedRolling = Math.max(0, atMillisecondPrecision(rules.dailyDriveRegularMin - targetHeadroom));
+        let lo = 0;
+        let hi = 1440;
+        for (let iter = 0; iter < 42; iter++) {
+          const mid = (lo + hi) / 2;
+          if (atMillisecondPrecision(rolling24hDrivingAt(cursorMin + mid) - maxAllowedRolling) <= 0) {
+            hi = mid;
+          } else {
+            lo = mid;
+          }
+        }
+        const cooldownMin = Math.max(1 / 60_000, atMillisecondPrecision(hi));
+        const endIso = addMinutesToIso(cursorIso, cooldownMin);
+        const prevEvent = allEvents[allEvents.length - 1];
+        if (
+          prevEvent
+          && prevEvent.endAtUtc === cursorIso
+          && (prevEvent.kind === 'DAILY_REST_REDUCED_9H' || prevEvent.kind === 'DAILY_REST_11H')
+        ) {
+          prevEvent.endAtUtc = endIso;
+          prevEvent.durationMinutes = Math.round(prevEvent.durationMinutes + cooldownMin);
+          if (prevEvent.kind === 'DAILY_REST_REDUCED_9H' && prevEvent.durationMinutes >= rules.dailyRestRegularMin) {
+            prevEvent.kind = 'DAILY_REST_11H';
+            reducedRestsUsed = Math.max(0, reducedRestsUsed - 1);
+          }
+        } else {
+          const ev: ScheduledRestEvent = {
+            eventId: `rest-${allEvents.length + 1}`,
+            kind: 'DAILY_REST_11H',
+            atSegmentId: seg.segmentId,
+            startAtUtc: cursorIso,
+            endAtUtc: endIso,
+            durationMinutes: Math.max(1, Math.ceil(cooldownMin)),
+            localTimeZone: tz,
+            localStartIso: formatLocalIsoInTimeZone(cursorIso, tz),
+            reason: 'TR KTY Md. 98 rolling 24h driving window cooldown',
+            legalReference: 'TR KTY Md. 98 (24 saatlik dönemdeki 9 saat sınırı)',
+          };
+          segEvents.push(ev);
+          allEvents.push(ev);
+        }
+        segRest += cooldownMin;
+        totalDailyRest += cooldownMin;
+        advanceTimeTo(endIso);
+        elapsedSinceWeeklyRestMin = atMillisecondPrecision(elapsedSinceWeeklyRestMin + cooldownMin);
+        continue;
+      }
+
       const dailyCap = multiManning
         ? rules.multiManningCycleMaxDriveMin
         : dailyDrive >= rules.dailyDriveRegularMin && extendedUsedThisWeek < rules.maxExtendedDaysPerWeek
@@ -334,8 +501,14 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
           ? rules.dailyDriveExtendedMin
           : dailyCap;
 
-      if (dailyDrive >= effectiveDailyCap || rollingHit) {
-        const useReduced = !multiManning && reducedRestsUsed < rules.maxReducedDailyRestsPerPeriod;
+      if (atMillisecondPrecision(effectiveDailyCap - dailyDrive) <= 0 || rollingHit) {
+        const rollingBlockedAfterReduced =
+          regime === 'TR_KTY_M98'
+          && atMillisecondPrecision(rules.dailyDriveRegularMin - rolling24hDrivingAt(cursorMin + rules.dailyRestReducedMin)) <= 0;
+        const useReduced =
+          !multiManning
+          && !rollingBlockedAfterReduced
+          && reducedRestsUsed < rules.maxReducedDailyRestsPerPeriod;
         const restDur = multiManning
           ? rules.multiManningCycleRestMin
           : useReduced
@@ -376,15 +549,15 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
         allEvents.push(ev);
         segRest += restDur;
         totalDailyRest += restDur;
-        cursorIso = endIso;
-        elapsedSinceWeeklyRestMin += restDur;
+        advanceTimeTo(endIso);
+        elapsedSinceWeeklyRestMin = atMillisecondPrecision(elapsedSinceWeeklyRestMin + restDur);
         sinceBreak = 0;
         dailyDrive = 0;
         continue;
       }
 
-      // Check 4.5h continuous break
-      if (sinceBreak >= rules.continuousDriveLimitMin) {
+      // 4. Check 4.5h continuous break
+      if (atMillisecondPrecision(rules.continuousDriveLimitMin - sinceBreak) <= 0) {
         if (params.driverState?.allowSplitBreak15Plus30) {
           const end15Iso = addMinutesToIso(cursorIso, 15);
           const ev15: ScheduledRestEvent = {
@@ -426,8 +599,8 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
           allEvents.push(ev15, ev30);
           segBreak += 45;
           totalBreak += 45;
-          cursorIso = end30Iso;
-          elapsedSinceWeeklyRestMin += 45;
+          advanceTimeTo(end30Iso);
+          elapsedSinceWeeklyRestMin = atMillisecondPrecision(elapsedSinceWeeklyRestMin + 45);
           sinceBreak = 0;
           continue;
         }
@@ -454,38 +627,66 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
         allEvents.push(ev);
         segBreak += brkDur;
         totalBreak += brkDur;
-        cursorIso = endIso;
-        elapsedSinceWeeklyRestMin += brkDur;
+        advanceTimeTo(endIso);
+        elapsedSinceWeeklyRestMin = atMillisecondPrecision(elapsedSinceWeeklyRestMin + brkDur);
         sinceBreak = 0;
         continue;
       }
 
-      // Advance driving chunk up to the nearest limit
-      const toBreak = rules.continuousDriveLimitMin - sinceBreak;
+      // 5. Advance driving chunk up to the nearest limit (splitting cleanly at Monday 00:00 in refTz)
+      const toBreak = Math.max(0, atMillisecondPrecision(rules.continuousDriveLimitMin - sinceBreak));
       const nextDailyGoal =
         !multiManning && dailyDrive < rules.dailyDriveRegularMin
           ? rules.dailyDriveRegularMin
           : effectiveDailyCap;
-      const toDaily = nextDailyGoal - dailyDrive;
-      const toWeekly = rules.weeklyDriveLimitMin - weeklyDrive;
-      const toFortnight = rules.fortnightlyDriveLimitMin - fortnightlyDrive;
-
+      const toDaily = Math.max(0, atMillisecondPrecision(nextDailyGoal - dailyDrive));
+      const toWeekly = Math.max(
+        0,
+        atMillisecondPrecision(
+          rules.weeklyDriveLimitMin - (regime === 'TR_KTY_M98' ? sinceWeeklyRestDrive : currentCalendarWeekDrive),
+        ),
+      );
+      const toFortnight = Math.max(0, atMillisecondPrecision(rules.fortnightlyDriveLimitMin - fortnightlyDrive));
       const toRolling24h =
         regime === 'TR_KTY_M98'
-          ? Math.max(0, rules.dailyDriveRegularMin - rolling24hDrivingAt((Date.parse(cursorIso) - depMs) / 60_000))
+          ? Math.max(0, atMillisecondPrecision(rules.dailyDriveRegularMin - rollingUsed))
           : Number.POSITIVE_INFINITY;
-      const chunk = Math.min(remainingSegDrive, toBreak, toDaily, toRolling24h, toWeekly, toFortnight);
-      const chunkStartMin = (Date.parse(cursorIso) - depMs) / 60_000;
-      if (regime === 'TR_KTY_M98' && chunk > 0) {
+      const toWeeklyElapsed = Math.max(
+        0,
+        atMillisecondPrecision(rules.maxHoursBetweenWeeklyRests * 60 - elapsedSinceWeeklyRestMin),
+      );
+      const nextWeekIso = nextMondayMidnightUtc(cursorIso, refTz);
+      const toWeekBoundary = Math.max(
+        1 / 60_000,
+        atMillisecondPrecision((Date.parse(nextWeekIso) - prevCursorMs) / 60_000),
+      );
+
+      const chunk = atMillisecondPrecision(
+        Math.min(remainingSegDrive, toBreak, toDaily, toRolling24h, toWeekly, toFortnight, toWeeklyElapsed, toWeekBoundary),
+      );
+      const nextIso = addMinutesToIso(cursorIso, chunk);
+      const nextMs = Date.parse(nextIso);
+      if (chunk <= 0 || !Number.isFinite(nextMs) || nextMs <= prevCursorMs) {
+        throw new Error(`DRIVER_HOURS_SIMULATION_NO_PROGRESS: remaining=${remainingSegDrive}`);
+      }
+
+      const chunkStartMin = (prevCursorMs - depMs) / 60_000;
+      if (regime === 'TR_KTY_M98') {
         drivingIntervals.push({ startMin: chunkStartMin, endMin: chunkStartMin + chunk });
+        const pruneBefore = chunkStartMin + chunk - 1440;
+        while (drivingIntervals.length > 0 && drivingIntervals[0]!.endMin <= pruneBefore) {
+          drivingIntervals.shift();
+        }
       }
       remainingSegDrive = atMillisecondPrecision(remainingSegDrive - chunk);
+      totalRemainingPlannedDrive = atMillisecondPrecision(Math.max(0, totalRemainingPlannedDrive - chunk));
       sinceBreak = atMillisecondPrecision(sinceBreak + chunk);
       dailyDrive = atMillisecondPrecision(dailyDrive + chunk);
-      weeklyDrive = atMillisecondPrecision(weeklyDrive + chunk);
-      fortnightlyDrive = atMillisecondPrecision(fortnightlyDrive + chunk);
+      sinceWeeklyRestDrive = atMillisecondPrecision(sinceWeeklyRestDrive + chunk);
+      currentCalendarWeekDrive = atMillisecondPrecision(currentCalendarWeekDrive + chunk);
+      fortnightlyDrive = atMillisecondPrecision(prevCalendarWeekDrive + currentCalendarWeekDrive);
       elapsedSinceWeeklyRestMin = atMillisecondPrecision(elapsedSinceWeeklyRestMin + chunk);
-      cursorIso = addMinutesToIso(cursorIso, chunk);
+      advanceTimeTo(nextIso);
     }
 
     perSegment.push({
@@ -498,7 +699,7 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
 
   const totalCalendarMinutes = Math.max(
     0,
-    Math.ceil((Date.parse(cursorIso) - Date.parse(params.departureAtUtc)) / 60_000),
+    Math.ceil((Date.parse(cursorIso) - depMs) / 60_000),
   );
 
   // Delivery window evaluation uses total calendar ETA (NOT raw driving time!)
@@ -520,7 +721,7 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
 
   const complianceStatus: DriverComplianceSummary['complianceStatus'] = !allDriverHistoryConfirmed
     ? 'UNVERIFIED_MISSING_DRIVER_HISTORY'
-    : deliveryStatus === 'MISSES_WINDOW' || warnings.includes('FORTNIGHTLY_DRIVING_LIMIT_REQUIRES_MULTI_WEEK_REST')
+    : deliveryStatus === 'MISSES_WINDOW'
       ? 'NON_COMPLIANT_WINDOW'
       : 'COMPLIANT_VERIFIED';
 

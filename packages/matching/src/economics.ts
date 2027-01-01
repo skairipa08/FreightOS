@@ -1,5 +1,5 @@
 import { calculateTrip, convert, decimal, isFixed, money, validSource } from '@freightos/cpie';
-import type { CalculationResult, CostInput } from '@freightos/contracts';
+import type { CalculationResult, CostInput, Exchange } from '@freightos/contracts';
 import type {
   FinanceCurrency,
   LocationEvaluationResult,
@@ -9,6 +9,71 @@ import type {
   MatchingVehicleInput,
   ReturnLoadEvaluationOptions,
 } from './types';
+
+export function parseNonNegativeFiniteDecimal(value: unknown): ReturnType<typeof decimal> | null {
+  if (value === null || value === undefined || typeof value === 'boolean') return null;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value) || value < 0) return null;
+    try {
+      const d = decimal(value);
+      if (!d.isFinite() || d.lt(0)) return null;
+      return d.isZero() ? decimal(0) : d;
+    } catch {
+      return null;
+    }
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed.length === 0) return null;
+    if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(trimmed)) return null;
+    try {
+      const d = decimal(trimmed);
+      if (!d.isFinite() || d.lt(0)) return null;
+      return d.isZero() ? decimal(0) : d;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function canonicalExchangeKey(rate: Exchange): string | null {
+  const parsedRate = parseNonNegativeFiniteDecimal(rate.rate);
+  if (!parsedRate || !parsedRate.gt(0)) return null;
+  return JSON.stringify([
+    rate.from,
+    rate.to,
+    rate.date,
+    parsedRate.toString(),
+    rate.kind,
+    rate.source.label,
+    rate.source.evidence,
+    rate.source.validOn ?? null,
+    rate.source.expiresOn ?? null,
+  ]);
+}
+
+function exchangeSnapshotsMatch(
+  snapshot: readonly Exchange[],
+  current: readonly Exchange[],
+): boolean {
+  if (snapshot.length !== current.length) return false;
+  const normA: string[] = [];
+  const normB: string[] = [];
+  for (const entry of snapshot) {
+    const key = canonicalExchangeKey(entry);
+    if (key === null) return false;
+    normA.push(key);
+  }
+  for (const entry of current) {
+    const key = canonicalExchangeKey(entry);
+    if (key === null) return false;
+    normB.push(key);
+  }
+  normA.sort();
+  normB.sort();
+  return normA.every((item, idx) => item === normB[idx]);
+}
 
 export type MatchingEconomicResult = MatchingEconomic;
 
@@ -127,6 +192,13 @@ export function evaluateEconomics(params: {
         : 'UNAVAILABLE';
 
   const existing = finance?.existingEstimate;
+  const fxNeededForEstimate =
+    listingCurrency !== targetCurrency
+    || (Boolean(finance?.fuelPriceCurrency) && finance?.fuelPriceCurrency !== targetCurrency);
+  const fxSnapshotCompatible =
+    existing?.fxSnapshot === undefined
+    || (!fxNeededForEstimate && existing.fxSnapshot.length === 0)
+    || exchangeSnapshotsMatch(existing.fxSnapshot, finance?.exchange ?? []);
   if (
     existing
     && existing.fresh
@@ -134,13 +206,22 @@ export function evaluateEconomics(params: {
     && existing.listingVersion === listing.version
     && existing.vehicleId === vehicle.id
     && (existing.trailerId ?? null) === (trailer?.id ?? null)
-    && (!existing.currency || existing.currency === targetCurrency)
+    && Boolean(existing.currency)
+    && existing.currency === targetCurrency
+    && fxSnapshotCompatible
     && existing.coverage === requestedScope
   ) {
-    const estRevenueConv = listing.terms.price !== null
-      ? convert(decimal(listing.terms.price), listingCurrency, targetCurrency, day, finance?.exchange ?? [])
-      : null;
-    if (listing.terms.price === null || estRevenueConv) {
+    let estRevenueConv: ReturnType<typeof convert> | null = null;
+    let priceInvalid = false;
+    if (listing.terms.price !== null) {
+      const parsedPrice = parseNonNegativeFiniteDecimal(listing.terms.price);
+      if (!parsedPrice) {
+        priceInvalid = true;
+      } else {
+        estRevenueConv = convert(parsedPrice, listingCurrency, targetCurrency, day, finance?.exchange ?? []);
+      }
+    }
+    if (!priceInvalid && (listing.terms.price === null || estRevenueConv)) {
       const comparable = existing.coverage === 'FULL' && existing.profit !== null && existing.evidence !== 'U';
       return {
         comparable,
@@ -171,7 +252,8 @@ export function evaluateEconomics(params: {
     }
   }
 
-  if (listing.terms.price === null) {
+  const parsedListingPrice = listing.terms.price !== null ? parseNonNegativeFiniteDecimal(listing.terms.price) : null;
+  if (listing.terms.price === null || parsedListingPrice === null) {
     return unavailableEconomic({
       currency: targetCurrency,
       listingCurrency,
@@ -184,7 +266,7 @@ export function evaluateEconomics(params: {
   }
 
   const convertedRevenue = convert(
-    decimal(listing.terms.price),
+    parsedListingPrice,
     listingCurrency,
     targetCurrency,
     day,
@@ -206,8 +288,31 @@ export function evaluateEconomics(params: {
 
   // Binding Rule: Unknown empty road km MUST NEVER fall back to '0'.
   // Both candidate-scoped loaded road km and explicit empty road km are required for CPIE comparability.
-  const hasLoadedRoadKm = options.manualLoadedKm !== undefined && Number.isFinite(Number(options.manualLoadedKm)) && Number(options.manualLoadedKm) >= 0;
-  const hasExplicitEmptyRoadKm = location.distanceKind !== 'UNAVAILABLE' && location.emptyKm !== null;
+  const locationLoadedInvalid =
+    location.loadedKm !== null
+    && location.loadedKm !== undefined
+    && parseNonNegativeFiniteDecimal(location.loadedKm) === null;
+  const parsedLoadedKm = options.manualLoadedKm !== undefined
+    ? parseNonNegativeFiniteDecimal(options.manualLoadedKm)
+    : (location.loadedKm !== null && location.loadedKm !== undefined
+      ? parseNonNegativeFiniteDecimal(location.loadedKm)
+      : null);
+  const hasLoadedRoadKm = parsedLoadedKm !== null && !locationLoadedInvalid;
+
+  const parsedLocationEmptyKm = location.distanceKind !== 'UNAVAILABLE'
+    ? parseNonNegativeFiniteDecimal(location.emptyKm)
+    : null;
+  const parsedManualEmptyKm = options.manualEmptyKm !== undefined
+    ? parseNonNegativeFiniteDecimal(options.manualEmptyKm)
+    : null;
+  const effectiveEmptyKmDecimal = options.manualEmptyKm !== undefined
+    ? parsedManualEmptyKm
+    : parsedLocationEmptyKm;
+  const hasExplicitEmptyRoadKm =
+    location.distanceKind !== 'UNAVAILABLE'
+    && parsedLocationEmptyKm !== null
+    && effectiveEmptyKmDecimal !== null
+    && (options.manualEmptyKm === undefined || parsedManualEmptyKm !== null);
 
   if (!finance || vehicle.type === 'TRAILER') {
     return unavailableEconomic({
@@ -221,7 +326,7 @@ export function evaluateEconomics(params: {
     });
   }
 
-  if (!hasLoadedRoadKm || !hasExplicitEmptyRoadKm) {
+  if (!hasLoadedRoadKm || !hasExplicitEmptyRoadKm || parsedLoadedKm === null || effectiveEmptyKmDecimal === null) {
     const missingCategories: string[] = [];
     const explanations: string[] = [];
     if (!hasLoadedRoadKm) {
@@ -243,9 +348,9 @@ export function evaluateEconomics(params: {
     });
   }
 
-  const loadedKmStr = String(options.manualLoadedKm!);
-  const emptyKmStr = String(options.manualEmptyKm ?? location.emptyKm!);
-  const totalKmNum = Number(loadedKmStr) + Number(emptyKmStr);
+  const loadedKmStr = parsedLoadedKm.toString();
+  const emptyKmStr = effectiveEmptyKmDecimal.toString();
+  const totalKmNum = parsedLoadedKm.add(effectiveEmptyKmDecimal).toNumber();
   const driveHours = options.driveHours ?? Math.max(1, totalKmNum / 72).toFixed(2);
   const waitHours = options.waitHours ?? '2';
   const configuration = mapConfiguration(vehicle, trailer);
@@ -337,7 +442,7 @@ export function evaluateEconomics(params: {
     coverage,
     evidence: curveClassU ? 'U' : result.evidence,
     missingCategories,
-    estimateId: existing?.id ?? null,
+    estimateId: null,
     estimateFresh: false,
     explanations: [
       ...result.explanations,
@@ -561,14 +666,17 @@ export function evaluateReturnLoadEconomics(params: {
 
   const missingReasons: string[] = [];
 
-  if (listing.terms.price === null) {
+  const parsedReturnPrice = listing.terms.price !== null
+    ? parseNonNegativeFiniteDecimal(listing.terms.price)
+    : null;
+  if (listing.terms.price === null || parsedReturnPrice === null) {
     missingReasons.push('RETURN_PRICE_MISSING');
   }
 
-  const returnRevConv = listing.terms.price !== null
-    ? convert(decimal(listing.terms.price), listing.terms.currency, targetCurrency, day, finance.exchange ?? [])
+  const returnRevConv = parsedReturnPrice !== null
+    ? convert(parsedReturnPrice, listing.terms.currency, targetCurrency, day, finance.exchange ?? [])
     : null;
-  if (listing.terms.price !== null && !returnRevConv) {
+  if (parsedReturnPrice !== null && !returnRevConv) {
     missingReasons.push('FX_MISSING');
   }
 
@@ -576,25 +684,33 @@ export function evaluateReturnLoadEconomics(params: {
     missingReasons.push('SHARED_SYNTHETIC_DISTANCE_NOT_COMPARABLE');
   }
 
-  const hasReturnLoadedKm = options.manualLoadedKm !== undefined && Number.isFinite(Number(options.manualLoadedKm)) && Number(options.manualLoadedKm) >= 0;
-  if (!hasReturnLoadedKm) {
+  const locationLoadedInvalid =
+    location.loadedKm !== null
+    && location.loadedKm !== undefined
+    && parseNonNegativeFiniteDecimal(location.loadedKm) === null;
+  const parsedReturnLoadedKm = options.manualLoadedKm !== undefined
+    ? parseNonNegativeFiniteDecimal(options.manualLoadedKm)
+    : (location.loadedKm !== null && location.loadedKm !== undefined
+      ? parseNonNegativeFiniteDecimal(location.loadedKm)
+      : null);
+  const returnLoadedKm = !locationLoadedInvalid ? parsedReturnLoadedKm : null;
+  if (returnLoadedKm === null) {
     missingReasons.push('RETURN_ROAD_DISTANCE_MISSING');
   }
 
-  const returnApproachEmptyKm = location.distanceKind !== 'UNAVAILABLE' && location.emptyKm !== null
-    ? decimal(location.emptyKm)
-    : options.manualEmptyKm !== undefined && Number.isFinite(Number(options.manualEmptyKm)) && Number(options.manualEmptyKm) >= 0
-      ? decimal(options.manualEmptyKm)
-      : null;
+  const locationEmptyKm = location.distanceKind !== 'UNAVAILABLE'
+    ? parseNonNegativeFiniteDecimal(location.emptyKm)
+    : null;
+  const manualEmptyKm = parseNonNegativeFiniteDecimal(options.manualEmptyKm);
+  const returnApproachEmptyKm =
+    options.manualEmptyKm !== undefined && manualEmptyKm === null
+      ? null
+      : (locationEmptyKm ?? manualEmptyKm);
   if (returnApproachEmptyKm === null) {
     missingReasons.push('RETURN_APPROACH_DISTANCE_MISSING');
   }
 
-  const returnPostEmptyKm = options.returnPostEmptyKm !== undefined
-    && Number.isFinite(Number(options.returnPostEmptyKm))
-    && Number(options.returnPostEmptyKm) >= 0
-    ? decimal(options.returnPostEmptyKm)
-    : null;
+  const returnPostEmptyKm = parseNonNegativeFiniteDecimal(options.returnPostEmptyKm);
   if (returnPostEmptyKm === null) {
     missingReasons.push('RETURN_POST_EMPTY_DISTANCE_MISSING');
   }
@@ -607,40 +723,78 @@ export function evaluateReturnLoadEconomics(params: {
     });
   }
 
-  const baselineRevConv = convert(decimal(baseline.revenue), baseline.currency, targetCurrency, day, finance.exchange ?? []);
+  const parsedBaselineRev = parseNonNegativeFiniteDecimal(baseline.revenue);
+  const baselineRevConv = parsedBaselineRev !== null
+    ? convert(parsedBaselineRev, baseline.currency, targetCurrency, day, finance.exchange ?? [])
+    : null;
   if (!baselineRevConv) {
     missingReasons.push('BASELINE_FX_MISSING');
   }
 
   const baselinePayloadKg = options.baselinePayloadKg ?? baseline.payloadKg ?? null;
-  if (baselinePayloadKg === null || baselinePayloadKg <= 0) {
+  if (baselinePayloadKg === null || !Number.isFinite(baselinePayloadKg) || baselinePayloadKg <= 0) {
     missingReasons.push('BASELINE_PAYLOAD_MISSING');
   }
 
-  const baselineLoadedKmRaw = options.baselineLoadedKm ?? baseline.loadedKm;
-  if (baselineLoadedKmRaw === undefined || !Number.isFinite(Number(baselineLoadedKmRaw)) || Number(baselineLoadedKmRaw) < 0) {
+  const outboundLoadedKm = parseNonNegativeFiniteDecimal(options.baselineLoadedKm ?? baseline.loadedKm);
+  if (outboundLoadedKm === null) {
     missingReasons.push('BASELINE_LOADED_DISTANCE_MISSING');
   }
 
-  const baselineEmptyKmRaw = options.baselineEmptyKm ?? baseline.emptyKm;
-  if (baselineEmptyKmRaw === undefined || !Number.isFinite(Number(baselineEmptyKmRaw)) || Number(baselineEmptyKmRaw) < 0) {
+  const outboundEmptyKm = parseNonNegativeFiniteDecimal(options.baselineEmptyKm ?? baseline.emptyKm);
+  if (outboundEmptyKm === null) {
     missingReasons.push('BASELINE_EMPTY_DISTANCE_MISSING');
   }
 
-  const baselineEmptyReturnKmRaw = options.baselineEmptyReturnKm ?? baseline.emptyReturnKm ?? null;
-  if (baselineEmptyReturnKmRaw === null || !Number.isFinite(Number(baselineEmptyReturnKmRaw)) || Number(baselineEmptyReturnKmRaw) < 0) {
+  const emptyReturnKm = parseNonNegativeFiniteDecimal(options.baselineEmptyReturnKm ?? baseline.emptyReturnKm ?? null);
+  if (emptyReturnKm === null) {
     missingReasons.push('BASELINE_EMPTY_RETURN_DISTANCE_MISSING');
+  }
+
+  const outboundDriveHours = parseNonNegativeFiniteDecimal(baseline.driveHours);
+  const outboundWaitHours = parseNonNegativeFiniteDecimal(baseline.waitHours);
+  const outboundDays = parseNonNegativeFiniteDecimal(baseline.vehicleDays);
+  const returnDaysStr = computeCommittedVehicleDays(
+    listing.terms.pickup.start,
+    listing.terms.delivery.end,
+    options.vehicleDays,
+  );
+  const returnDays = parseNonNegativeFiniteDecimal(returnDaysStr);
+  const parsedOptionDriveHours = options.driveHours !== undefined
+    ? parseNonNegativeFiniteDecimal(options.driveHours)
+    : undefined;
+  const parsedOptionWaitHours = options.waitHours !== undefined
+    ? parseNonNegativeFiniteDecimal(options.waitHours)
+    : parseNonNegativeFiniteDecimal('2');
+
+  if (
+    outboundDriveHours === null
+    || outboundWaitHours === null
+    || outboundDays === null
+    || returnDays === null
+    || (options.driveHours !== undefined && parsedOptionDriveHours === null)
+    || parsedOptionWaitHours === null
+  ) {
+    missingReasons.push('CPIE_INPUT_ERROR');
   }
 
   if (
     missingReasons.length > 0
     || !returnRevConv
     || !baselineRevConv
+    || returnLoadedKm === null
     || returnApproachEmptyKm === null
     || returnPostEmptyKm === null
     || baselinePayloadKg === null
-    || baselineEmptyKmRaw === undefined
-    || baselineEmptyReturnKmRaw === null
+    || outboundLoadedKm === null
+    || outboundEmptyKm === null
+    || emptyReturnKm === null
+    || outboundDriveHours === null
+    || outboundWaitHours === null
+    || outboundDays === null
+    || returnDays === null
+    || (options.driveHours !== undefined && parsedOptionDriveHours === null)
+    || parsedOptionWaitHours === null
   ) {
     return failReturn(missingReasons, {
       revenueWithoutReturn: baselineRevConv ? money(baselineRevConv.value) : null,
@@ -648,30 +802,17 @@ export function evaluateReturnLoadEconomics(params: {
     });
   }
 
-  const outboundLoadedKm = decimal(baselineLoadedKmRaw);
-  const outboundEmptyKm = decimal(baselineEmptyKmRaw);
   const outboundTotalKm = outboundLoadedKm.add(outboundEmptyKm).toNumber();
-  const outboundDriveHours = decimal(baseline.driveHours);
-  const outboundWaitHours = decimal(baseline.waitHours);
-  const outboundDays = decimal(baseline.vehicleDays);
 
-  const emptyReturnKm = decimal(baselineEmptyReturnKmRaw);
   const emptyReturnDriveHours = Math.max(0.5, emptyReturnKm.toNumber() / 72);
   const emptyReturnDays = Math.max(0.5, emptyReturnKm.toNumber() / 650);
 
-  const returnLoadedKm = decimal(options.manualLoadedKm!);
   const returnEmptyTotalKm = returnApproachEmptyKm.add(returnPostEmptyKm);
   const returnLegTotalKm = returnLoadedKm.add(returnEmptyTotalKm).toNumber();
-  const returnDaysStr = computeCommittedVehicleDays(
-    listing.terms.pickup.start,
-    listing.terms.delivery.end,
-    options.vehicleDays,
-  );
-  const returnDays = decimal(returnDaysStr);
-  const returnDriveHours = options.driveHours !== undefined
-    ? Number(options.driveHours)
+  const returnDriveHours = parsedOptionDriveHours !== undefined && parsedOptionDriveHours !== null
+    ? parsedOptionDriveHours.toNumber()
     : Math.max(1, returnLegTotalKm / 72);
-  const returnWaitHours = Number(options.waitHours ?? '2');
+  const returnWaitHours = parsedOptionWaitHours.toNumber();
 
   const configuration = mapConfiguration(vehicle, trailer);
   const curve = finance.curve && validSource(finance.curve.source, day) ? finance.curve : undefined;

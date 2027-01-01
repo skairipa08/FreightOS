@@ -709,6 +709,211 @@ test('Sprint 09.5 · Time-Aware, Environmental & Dynamic Cost Estimation Unit Te
     });
     assert.ok(!aetrWeekly.summary.warnings.includes('EU_2020_1054_REGULAR_45H_WEEKLY_REST_PROHIBITED_IN_CABIN'));
     assert.ok(aetrWeekly.summary.scheduledEvents.some(e => e.kind === 'WEEKLY_REST_45H'));
+    assert.equal(euWeekly.summary.totalDrivingMinutes, 120);
+    assert.equal(aetrWeekly.summary.totalDrivingMinutes, 120);
+    assert.ok(euWeekly.summary.warnings.includes('WEEKLY_DRIVING_LIMIT_REQUIRES_NEXT_CALENDAR_WEEK'));
+    assert.ok(aetrWeekly.summary.warnings.includes('WEEKLY_DRIVING_LIMIT_REQUIRES_NEXT_CALENDAR_WEEK'));
+    // EU/AETR Tuesday 56h exhausted -> 45h weekly rest still in same UTC calendar week -> waits past Monday 00:00 UTC before driving 120m
+    assert.equal(euWeekly.estimatedArrivalUtc, '2026-12-21T02:00:00.000Z');
+    assert.equal(aetrWeekly.estimatedArrivalUtc, '2026-12-21T02:00:00.000Z');
+  });
+
+  await t.test('F3: mid-week weekly rest does NOT reset fortnightlyDrive, multi-week simulations complete without early break, & edge inputs terminate cleanly', () => {
+    // 1. Mid-week (Wednesday) weekly rest under EU_561_2006 MUST NOT reset fortnightlyDrive!
+    // Prior: 50h prev week + 35h current week = 85h (5100m), 144h since weekly rest -> Wednesday weekly rest runs,
+    // yet only 5h remains in 90h fortnightly cap before Monday 00:00 UTC. A 10h trip (600m) with Friday deadline MUST fail window!
+    const midWeekRes = simulateDriverHours({
+      departureAtUtc: '2026-12-16T08:00:00Z',
+      promisedDeliveryAtUtc: '2026-12-18T20:00:00Z',
+      driverState: {
+        regime: 'EU_561_2006',
+        regimeSelected: true,
+        multiManning: false,
+        multiManningKnown: true,
+        historyKnown: true,
+        drivingSinceLastBreakMinutes: 0,
+        dailyDrivingUsedMinutes: 0,
+        weeklyDrivingUsedMinutes: 2100, // 35h this calendar week
+        fortnightlyDrivingUsedMinutes: 5100, // 85h across two-week window (50h prior + 35h current)
+        fortnightlyDrivingKnown: true,
+        extendedDailyDrivingUsedThisWeek: 0,
+        reducedDailyRestsUsedSinceWeeklyRest: 0,
+        hoursSinceLastWeeklyRest: 144, // triggers immediate Wednesday weekly rest
+        lastWeeklyRestWasReduced: false,
+        weeklyRestCompensationKnown: true,
+        weeklyRestCompensationOwedMinutes: 0,
+        allowSplitBreak15Plus30: false,
+      },
+      segments: [{ segmentId: 's-midweek', countryCode: 'DE', drivingMinutes: 600, trafficDelayMinutes: 0, waitMinutes: 0 }],
+    });
+    assert.ok(midWeekRes.summary.scheduledEvents.some(e => e.kind === 'WEEKLY_REST_45H' || e.kind === 'WEEKLY_REST_REDUCED_24H'));
+    assert.ok(midWeekRes.summary.warnings.includes('FORTNIGHTLY_DRIVING_LIMIT_REQUIRES_MULTI_WEEK_REST'));
+    assert.notEqual(midWeekRes.summary.complianceStatus, 'COMPLIANT_VERIFIED');
+    assert.equal(midWeekRes.summary.complianceStatus, 'NON_COMPLIANT_WINDOW');
+    assert.equal(midWeekRes.summary.deliveryWindow.status, 'MISSES_WINDOW');
+    assert.equal(midWeekRes.summary.totalDrivingMinutes, 600);
+    assert.equal(midWeekRes.perSegment.length, 1);
+    assert.ok(Date.parse(midWeekRes.estimatedArrivalUtc) > Date.parse('2026-12-21T00:00:00Z'));
+
+    // 2. 90h fortnightly exhaustion across TR_KTY_M98, EU_561_2006, and AETR completes remainingSegDrive === 0 across Monday 00:00
+    for (const [regime, countryCode, expectedMinArrivalIso] of [
+      ['TR_KTY_M98', 'TR', '2026-12-20T21:00:00Z'], // Monday 00:00 Europe/Istanbul
+      ['EU_561_2006', 'DE', '2026-12-21T00:00:00Z'], // Monday 00:00 UTC
+      ['AETR', 'TR', '2026-12-21T00:00:00Z'], // Monday 00:00 UTC
+    ] as const) {
+      const multiWeek = simulateDriverHours({
+        departureAtUtc: '2026-12-16T06:00:00Z',
+        driverState: {
+          regime,
+          regimeSelected: true,
+          multiManning: false,
+          multiManningKnown: true,
+          historyKnown: true,
+          drivingSinceLastBreakMinutes: 0,
+          dailyDrivingUsedMinutes: 0,
+          weeklyDrivingUsedMinutes: 2700,
+          fortnightlyDrivingUsedMinutes: 5400, // 90h already exhausted
+          fortnightlyDrivingKnown: true,
+          extendedDailyDrivingUsedThisWeek: 0,
+          reducedDailyRestsUsedSinceWeeklyRest: 0,
+          hoursSinceLastWeeklyRest: 72,
+          lastWeeklyRestWasReduced: false,
+          weeklyRestCompensationKnown: true,
+          weeklyRestCompensationOwedMinutes: 0,
+          allowSplitBreak15Plus30: false,
+        },
+        segments: [{ segmentId: `s-90h-${regime}`, countryCode, drivingMinutes: 300, trafficDelayMinutes: 0, waitMinutes: 0 }],
+      });
+      assert.equal(multiWeek.summary.totalDrivingMinutes, 300);
+      assert.equal(multiWeek.perSegment.length, 1);
+      assert.ok(multiWeek.summary.warnings.includes('FORTNIGHTLY_DRIVING_LIMIT_REQUIRES_MULTI_WEEK_REST'));
+      assert.ok(Date.parse(multiWeek.estimatedArrivalUtc) > Date.parse(expectedMinArrivalIso));
+      assert.equal(multiWeek.summary.deliveryWindow.estimatedArrivalUtc, multiWeek.estimatedArrivalUtc);
+    }
+
+    // 3. Negative / NaN / Infinity inputs and TR_KTY_M98 rolling24h sub-millisecond edge cases terminate cleanly
+    for (const badNum of [-10, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      for (const regime of ['TR_KTY_M98', 'EU_561_2006', 'AETR'] as const) {
+        const safeRes = simulateDriverHours({
+          departureAtUtc: '2026-12-15T08:00:00Z',
+          driverState: {
+            regime,
+            regimeSelected: true,
+            multiManning: false,
+            multiManningKnown: true,
+            historyKnown: true,
+            drivingSinceLastBreakMinutes: badNum as number,
+            dailyDrivingUsedMinutes: badNum as number,
+            weeklyDrivingUsedMinutes: badNum as number,
+            fortnightlyDrivingUsedMinutes: badNum as number,
+            fortnightlyDrivingKnown: true,
+            extendedDailyDrivingUsedThisWeek: badNum as number,
+            reducedDailyRestsUsedSinceWeeklyRest: badNum as number,
+            hoursSinceLastWeeklyRest: badNum as number,
+            lastWeeklyRestWasReduced: false,
+            weeklyRestCompensationKnown: true,
+            weeklyRestCompensationOwedMinutes: badNum as number,
+            allowSplitBreak15Plus30: false,
+          },
+          segments: [{ segmentId: 's-bad', countryCode: 'TR', drivingMinutes: badNum as number, trafficDelayMinutes: badNum as number, waitMinutes: badNum as number }],
+        });
+        assert.equal(safeRes.summary.totalDrivingMinutes, 0);
+      }
+    }
+
+    // Sub-millisecond rolling 24h threshold edge cases on TR_KTY_M98 MUST NOT stall or throw
+    const subMsRolling = simulateDriverHours({
+      departureAtUtc: '2026-12-15T08:00:00Z',
+      driverState: {
+        regime: 'TR_KTY_M98',
+        regimeSelected: true,
+        multiManning: false,
+        multiManningKnown: true,
+        historyKnown: true,
+        drivingSinceLastBreakMinutes: 0,
+        dailyDrivingUsedMinutes: 539.99999,
+        weeklyDrivingUsedMinutes: 540,
+        fortnightlyDrivingUsedMinutes: 540,
+        fortnightlyDrivingKnown: true,
+        extendedDailyDrivingUsedThisWeek: 0,
+        reducedDailyRestsUsedSinceWeeklyRest: 0,
+        hoursSinceLastWeeklyRest: 12,
+        lastWeeklyRestWasReduced: false,
+        weeklyRestCompensationKnown: true,
+        weeklyRestCompensationOwedMinutes: 0,
+        allowSplitBreak15Plus30: false,
+      },
+      segments: [
+        { segmentId: 's-subms-1', countryCode: 'TR', drivingMinutes: 0.0001, trafficDelayMinutes: 0, waitMinutes: 0 },
+        { segmentId: 's-subms-2', countryCode: 'TR', drivingMinutes: 60, trafficDelayMinutes: 0, waitMinutes: 0 },
+      ],
+    });
+    assert.ok(subMsRolling.summary.totalDailyRestMinutes >= 540);
+    assert.equal(subMsRolling.perSegment.length, 2);
+
+    // Challenger F3 regressions:
+    // (a) TR_KTY_M98 27h drive MUST NOT double-emit DAILY_REST_REDUCED_9H or burn 2 reduced rests on 1 continuous rest
+    const trMultiDay = simulateDriverHours({
+      departureAtUtc: '2026-12-28T05:00:00Z',
+      driverState: {
+        regime: 'TR_KTY_M98',
+        regimeSelected: true,
+        multiManning: false,
+        multiManningKnown: true,
+        historyKnown: true,
+        drivingSinceLastBreakMinutes: 0,
+        dailyDrivingUsedMinutes: 0,
+        weeklyDrivingUsedMinutes: 0,
+        fortnightlyDrivingUsedMinutes: 0,
+        fortnightlyDrivingKnown: true,
+        extendedDailyDrivingUsedThisWeek: 0,
+        reducedDailyRestsUsedSinceWeeklyRest: 0,
+        hoursSinceLastWeeklyRest: 0,
+        lastWeeklyRestWasReduced: false,
+        weeklyRestCompensationKnown: true,
+        weeklyRestCompensationOwedMinutes: 0,
+        allowSplitBreak15Plus30: false,
+      },
+      segments: [{ segmentId: 's-tr-27h', countryCode: 'TR', drivingMinutes: 1620, trafficDelayMinutes: 0, waitMinutes: 0 }],
+    });
+    assert.equal(trMultiDay.summary.totalDrivingMinutes, 1620);
+    const trEvents = trMultiDay.summary.scheduledEvents;
+    for (let i = 1; i < trEvents.length; i++) {
+      assert.ok(
+        !(trEvents[i - 1]?.kind === 'DAILY_REST_REDUCED_9H' && trEvents[i]?.kind === 'DAILY_REST_REDUCED_9H'),
+        'Must never emit consecutive back-to-back DAILY_REST_REDUCED_9H events',
+      );
+    }
+
+    // (b) Monday 00:00 rollover wait <45m MUST NOT falsely reset dailyDrive or sinceBreak
+    const shortMondayWait = simulateDriverHours({
+      departureAtUtc: '2026-12-27T23:30:00.000Z',
+      driverState: {
+        regime: 'EU_561_2006',
+        regimeSelected: true,
+        multiManning: false,
+        multiManningKnown: true,
+        historyKnown: true,
+        drivingSinceLastBreakMinutes: 260,
+        dailyDrivingUsedMinutes: 530,
+        weeklyDrivingUsedMinutes: 3360,
+        fortnightlyDrivingUsedMinutes: 5400,
+        fortnightlyDrivingKnown: true,
+        extendedDailyDrivingUsedThisWeek: 0,
+        reducedDailyRestsUsedSinceWeeklyRest: 0,
+        hoursSinceLastWeeklyRest: 0,
+        lastWeeklyRestWasReduced: false,
+        weeklyRestCompensationKnown: true,
+        weeklyRestCompensationOwedMinutes: 0,
+        allowSplitBreak15Plus30: false,
+      },
+      segments: [{ segmentId: 's-short-wait', countryCode: 'DE', drivingMinutes: 300, trafficDelayMinutes: 0, waitMinutes: 0 }],
+    });
+    assert.equal(shortMondayWait.summary.totalDrivingMinutes, 300);
+    assert.ok(
+      shortMondayWait.summary.totalDailyRestMinutes >= 540,
+      `30m Monday wait must NOT erase dailyDrive=530 (got totalDailyRestMinutes=${shortMondayWait.summary.totalDailyRestMinutes})`,
+    );
   });
 
   await t.test('R2.2: Refuse COMPLIANT_VERIFIED on missing regime/multiManning/fortnightly/compensation & apply owed weekly compensation', () => {

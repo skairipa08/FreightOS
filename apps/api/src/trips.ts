@@ -16,8 +16,13 @@ import { CONFIG, ConfigModule, type Config } from './config';
 import { SchemaPipe, type ApiRequest } from './http';
 import { Contract } from './openapi';
 import { notice } from './marketplace-access';
+import { istanbulDateAddDays } from './istanbul-time';
 import { operationConflict, OperationsStore, OperationsStoreModule } from './operations-store';
 import { driverIdle, runningTrip, usesVehicle, vehicleIdle, verifyAssignment } from './trip-rules';
+
+export function expiringSoonCutoffIstanbul(now: Date = new Date(), days = 30): string {
+  return istanbulDateAddDays(now, days);
+}
 
 export function tripItem(row: TripRow) {
   return tripItemSchema.parse({ ...row, plannedPickup: row.plannedPickup.toISOString(), plannedDelivery: row.plannedDelivery.toISOString(),
@@ -139,9 +144,10 @@ class Trips {
   async overview(request: ApiRequest) {
     const scope = this.store.scoped(request);
     const orgId = scope.organizationId;
+    const userId = request.scope!.userId;
     const isViewer = request.scope?.role === 'VIEWER';
     const now = new Date();
-    const soonIso = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const soonIso = expiringSoonCutoffIstanbul(now, 30);
     const [
       company,
       activeFreight,
@@ -182,6 +188,10 @@ class Trips {
         FROM "Vehicle" v
         LEFT JOIN busy b ON b.vid = v."id"
         WHERE v."organizationId" = ${orgId}::uuid AND v."archivedAt" IS NULL
+          AND EXISTS (
+            SELECT 1 FROM "OrganizationMembership" om
+            WHERE om."organizationId" = ${orgId}::uuid AND om."userId" = ${userId}::uuid
+          )
       `,
       this.store.db.driver.count({ where: { ...scope, archivedAt: null, ...driverIdle, status: 'AVAILABLE' } }),
       this.store.db.$queryRaw<Array<{
@@ -200,6 +210,10 @@ class Trips {
           END AS "unreconciledCompletedTrips"
         FROM "Trip" t
         WHERE t."organizationId" = ${orgId}::uuid
+          AND EXISTS (
+            SELECT 1 FROM "OrganizationMembership" om
+            WHERE om."organizationId" = ${orgId}::uuid AND om."userId" = ${userId}::uuid
+          )
       `,
       this.store.db.trip.findMany({ where: { ...scope, status: 'COMPLETED' }, orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }], take: 5 }),
       this.store.db.trip.findMany({ where: { ...scope, status: 'PLANNED', plannedPickup: { gte: now } },
@@ -220,17 +234,24 @@ class Trips {
         WHERE d."organizationId" = ${orgId}::uuid
           AND d."status" = 'ACTIVE'
           AND (NOT ${isViewer}::boolean OR d."category"::text NOT IN ('INVOICE', 'FUEL_RECEIPT', 'TOLL_RECEIPT', 'TRANSPORT_CONTRACT'))
+          AND EXISTS (
+            SELECT 1 FROM "OrganizationMembership" om
+            WHERE om."organizationId" = ${orgId}::uuid AND om."userId" = ${userId}::uuid
+          )
       `,
       this.store.db.freightBid.count({
         where: {
-          listing: { organizationId: orgId, status: 'PUBLISHED' },
+          listing: { organizationId: orgId, status: 'PUBLISHED', organization: scope.organization },
           status: { in: ['SUBMITTED', 'REVISED'] },
         },
       }),
       this.store.db.transportBooking.count({
         where: {
           status: 'PENDING',
-          OR: [{ carrierId: orgId }, { listing: { organizationId: orgId } }],
+          OR: [
+            { carrierId: orgId, carrier: scope.organization },
+            { listing: { organizationId: orgId, organization: scope.organization } },
+          ],
         },
       }),
     ], { isolationLevel: 'RepeatableRead' });

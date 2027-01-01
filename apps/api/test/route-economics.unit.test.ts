@@ -4,9 +4,12 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { RoutingService } from '../src/routing';
 import type { ApiRequest } from '../src/http';
 import {
+  routeCalculateResponseSchema,
   routeEconomicsCompareRequestSchema,
   routeEconomicsCompareResponseSchema,
   smartRestPlanRequestSchema,
+  type RouteAlternative,
+  type RouteCalculateResponse,
 } from '@freightos/contracts';
 import {
   OutsideTurkeyCoverageError,
@@ -20,6 +23,7 @@ import {
   clearValhallaDetourCache,
   compareRouteEconomics,
   createValhallaDetourMeasurer,
+  deriveRouteEconomicsInputFromAlternative,
   evaluateTurkishTariffValidity,
   getAllTrRestFacilities,
   isTurkishTariffVersionMatrixIngested,
@@ -957,4 +961,623 @@ test('ROUTE-ECONOMICS-FIX-02: RoutingService enforces tenant isolation, rejects 
   assert.equal(tariffs.sources.length, 20);
   assert.equal(tariffs.sources2027.length, 20);
   assert.throws(() => service.getTurkishTariffs(reqA, '2026-02-31'), (err: unknown) => err instanceof BadRequestException);
+});
+
+function buildSnapshotResponseFixture(opts?: {
+  economicSummary?: RouteAlternative['economicSummary'] | 'PARTIAL' | 'NO_REVENUE' | 'NULL';
+  tollTaxBasisEvent?: 'GROSS' | 'NET' | 'UNKNOWN';
+  zeroRest?: boolean;
+}): RouteCalculateResponse {
+  const iso = '2026-12-30T08:00:00.000Z';
+  const loc = (kind: 'PICKUP_POINT' | 'DELIVERY_POINT', city: string, lat: number, lng: number) => ({
+    id: null,
+    kind,
+    source: 'USER_MAP_PIN',
+    precision: 'STREET_SEGMENT' as const,
+    geocodingProvider: 'HERE' as const,
+    verificationStatus: 'VERIFIED' as const,
+    updatedAt: iso,
+    countryCode: 'TR',
+    city,
+    postalCode: null,
+    timeZone: 'Europe/Istanbul',
+    confidence: 0.99,
+    originalAddress: null,
+    normalizedAddress: `${lat}, ${lng}`,
+    lat,
+    lng,
+    gateLat: null,
+    gateLng: null,
+    gateOperationalOffsetM: null,
+    doorToDoorVerified: true,
+    approximateWarning: false,
+    alternatives: [],
+  });
+  const emptyToll = {
+    coverageStatus: 'VERIFIED_FREE_ROAD' as const,
+    currency: 'TRY' as const,
+    knownTotalAmount: '0.00',
+    completeTotalAmount: '0.00',
+    cashOutflowAdditionalAmount: '0.00',
+    accountingAllocatedAmount: '0.00',
+    verifiedFreeRoadKm: 30,
+    unknownTollKm: 0,
+    doubleCountCheckPassed: true,
+    vignetteDeduplicatedCount: 0,
+    countryTotals: [],
+    events: [],
+    missingCountries: [],
+  };
+  const restrictions = {
+    height: 'CHECKED_CLEAR' as const,
+    width: 'CHECKED_CLEAR' as const,
+    length: 'CHECKED_CLEAR' as const,
+    totalWeight: 'CHECKED_CLEAR' as const,
+    axleLoad: 'CHECKED_CLEAR' as const,
+    truckBan: 'CHECKED_CLEAR' as const,
+    adrTunnel: 'CHECKED_CLEAR' as const,
+    lowEmissionZone: 'CHECKED_CLEAR' as const,
+    timeDependentBan: 'CHECKED_CLEAR' as const,
+    temporaryClosure: 'CHECKED_CLEAR' as const,
+    seasonalRestriction: 'CHECKED_CLEAR' as const,
+    vehicleRestrictionsChecked: true,
+    legalClearanceConfirmed: true,
+    checkedDimensions: ['HEIGHT'],
+    unknownDimensions: [],
+    violations: [],
+    warnings: [],
+    legalComplianceDisclaimer: 'NOT_FULL_LEGAL_COMPLIANCE' as const,
+  };
+  const seg = (
+    segmentId: string,
+    roadClass: 'MOTORWAY' | 'FERRY',
+    distanceKm: number,
+    drivingMinutes: number,
+  ) => ({
+    segmentId,
+    sequence: 0,
+    countryCode: 'TR',
+    roadName: roadClass === 'FERRY' ? 'Eskihisar-Topçular' : 'O-4',
+    roadClass,
+    isTollRoad: roadClass === 'MOTORWAY',
+    distanceKm,
+    drivingMinutes,
+    estimatedArrivalAt: iso,
+    trafficDelayIncludedInEta: false,
+    trafficDelayMinutesIncluded: 0,
+    elevationGainM: 0,
+    averageGradePct: 0,
+    weatherSampleAtIso: iso,
+    weatherCondition: null,
+    windSpeedKmh: null,
+    windDirectionDeg: null,
+    borderWaitMinutes: null,
+  });
+
+  const taxBasis = opts?.tollTaxBasisEvent ?? 'GROSS';
+  const tollSummary = {
+    coverageStatus: 'PARTIAL' as const,
+    currency: 'TRY' as const,
+    knownTotalAmount: '1200.00',
+    completeTotalAmount: '1200.00',
+    cashOutflowAdditionalAmount: '1200.00',
+    accountingAllocatedAmount: '1200.00',
+    verifiedFreeRoadKm: 0,
+    unknownTollKm: 12,
+    doubleCountCheckPassed: true,
+    vignetteDeduplicatedCount: 0,
+    countryTotals: [],
+    events: [
+      {
+        chargeEventId: 'tr-kgm-1',
+        chargeKey: 'TR-KGM-O4',
+        country: 'TR',
+        operator: 'KGM',
+        chargeType: 'DISTANCE_TOLL' as const,
+        segmentId: 'seg-loaded-1',
+        crossingAt: '2026-12-30T10:00:00Z',
+        vehicleClass: '4',
+        amount: '1200.00',
+        currency: 'TRY' as const,
+        normalizedAmount: '1200.00',
+        normalizedCurrency: 'TRY' as const,
+        taxBasis,
+        tariffVersion: 'KGM_2026_01',
+        source: 'HERE_TOLL',
+        calculatedAt: iso,
+        coverageStatus: 'VERIFIED_PRICED' as const,
+        vignetteOwnership: 'NOT_APPLICABLE' as const,
+        vignetteValidityWindow: null,
+        additionalCashOutflow: '1200.00',
+        accountingAllocatedAmount: '1200.00',
+        isParentSummary: false,
+        manualOverride: null,
+      },
+    ],
+    missingCountries: [],
+  };
+
+  const fullLines: NonNullable<RouteAlternative['economicSummary']>['lines'] = [
+    {
+      category: 'DRIVER',
+      status: 'ESTIMATED',
+      quantity: '1',
+      unit: 'trip',
+      unitPrice: '1250.00',
+      amount: '1250.00',
+      currency: 'TRY',
+      source: { label: 'Policy', evidence: 'A' },
+      calculatedAt: iso,
+      confidence: 'A',
+      assumption: null,
+      reason: null,
+    },
+    {
+      category: 'FERRY',
+      status: 'ESTIMATED',
+      quantity: '1',
+      unit: 'trip',
+      unitPrice: '600.00',
+      amount: '600.00',
+      currency: 'TRY',
+      source: { label: 'Policy', evidence: 'A' },
+      calculatedAt: iso,
+      confidence: 'A',
+      assumption: null,
+      reason: null,
+    },
+    {
+      category: 'MAINT',
+      status: 'ESTIMATED',
+      quantity: '1',
+      unit: 'trip',
+      unitPrice: '1800.00',
+      amount: '1800.00',
+      currency: 'TRY',
+      source: { label: 'Policy', evidence: 'A' },
+      calculatedAt: iso,
+      confidence: 'A',
+      assumption: null,
+      reason: null,
+    },
+  ];
+
+  let economicSummary: RouteAlternative['economicSummary'];
+  if (opts?.economicSummary === 'NULL') {
+    economicSummary = null;
+  } else if (opts?.economicSummary === 'PARTIAL') {
+    economicSummary = {
+      comparable: false,
+      economicScope: 'VARIABLE',
+      currency: 'TRY',
+      revenue: null,
+      fuelLitres: '140.00',
+      fuelCost: '5200.00',
+      tollCost: '1200.00',
+      knownCost: '6400.00',
+      totalCost: null,
+      profit: null,
+      margin: null,
+      breakEven: null,
+      targetRevenue: null,
+      costPerKm: null,
+      profitPerKm: null,
+      profitPerDay: null,
+      vehicleDays: '1.00',
+      coverage: 'PARTIAL',
+      evidence: 'B',
+      missingCategories: ['MAINT'],
+      explanations: [],
+      lines: fullLines.slice(0, 2),
+      countryAllocation: [],
+      redactedByRole: false,
+    };
+  } else if (opts?.economicSummary && typeof opts.economicSummary === 'object') {
+    economicSummary = opts.economicSummary;
+  } else {
+    economicSummary = {
+      comparable: true,
+      economicScope: 'FULL',
+      currency: 'TRY',
+      revenue: opts?.economicSummary === 'NO_REVENUE' ? null : '15000.00',
+      fuelLitres: '140.00',
+      fuelCost: '5200.00',
+      tollCost: '1200.00',
+      knownCost: '10050.00',
+      totalCost: '10050.00',
+      profit: opts?.economicSummary === 'NO_REVENUE' ? null : '4950.00',
+      margin: opts?.economicSummary === 'NO_REVENUE' ? null : '0.3300',
+      breakEven: '10050.00',
+      targetRevenue: '12000.00',
+      costPerKm: '24.51',
+      profitPerKm: '12.07',
+      profitPerDay: '4950.00',
+      vehicleDays: '1.00',
+      coverage: 'FULL',
+      evidence: 'A',
+      missingCategories: [],
+      explanations: [],
+      lines: fullLines,
+      countryAllocation: [],
+      redactedByRole: false,
+    };
+  }
+
+  return routeCalculateResponseSchema.parse({
+    status: 'OK',
+    snapshotId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    requestId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    evaluatedAt: iso,
+    cpieEngineVersion: '0.1.0',
+    providerUsed: 'HERE',
+    fallbackUsed: false,
+    dataSourceKind: 'LIVE_PROVIDER',
+    cacheHit: false,
+    vehicleProfile: {
+      vehicleId: null,
+      trailerId: null,
+      vehicleCategory: 'TRACTOR',
+      combinationType: 'TRACTOR_TRAILER',
+      totalLengthMm: 16500,
+      totalWidthMm: 2550,
+      totalHeightMm: 4000,
+      tractorCurbKg: 7800,
+      trailerCurbKg: 6700,
+      payloadKg: 18000,
+      actualTotalCombinationKg: 32500,
+      technicalMaxCombinationKg: 40000,
+      totalAxleCount: 5,
+      axleLoadsKg: null,
+      euroClass: 'EURO_6',
+      co2Class: 'CLASS_1',
+      adrClass: null,
+      adrTunnelCode: 'NONE',
+      fuelEnergyType: 'DIESEL',
+      specialPermits: [],
+      profileVersionHash: 'h'.repeat(64),
+      missingFields: [],
+    },
+    alternatives: [
+      {
+        alternativeId: 'alt-snap-1',
+        label: 'İstanbul -> Ankara (O-4 + Feribot)',
+        objectivesMatched: ['FASTEST'],
+        isRecommended: true,
+        optimalityDisclaimer: 'BEST_AMONG_RETURNED_PROVIDER_ALTERNATIVES_NOT_GLOBAL_OPTIMUM',
+        totalDistanceKm: 410,
+        emptyDistanceKm: 30,
+        loadedDistanceKm: 380,
+        totalDrivingMinutes: 260,
+        totalCalendarMinutes: opts?.zeroRest ? 300 : 345,
+        geometryFingerprint: 'g'.repeat(64),
+        countrySequence: ['TR'],
+        legs: [
+          {
+            legId: 'leg-empty',
+            legKind: 'EMPTY_APPROACH',
+            sequence: 0,
+            origin: loc('PICKUP_POINT', 'İstanbul', 41.0, 29.0),
+            destination: loc('PICKUP_POINT', 'Gebze', 40.8, 29.4),
+            payloadKg: 0,
+            isLoaded: false,
+            vehicleProfileHash: 'h'.repeat(64),
+            distanceKm: 30,
+            drivingMinutes: 30,
+            calendarDurationMinutes: 30,
+            departureAt: iso,
+            arrivalAt: iso,
+            driverRestIncluded: false,
+            deliveryFeasibilityStatus: 'MEETS_WINDOW_VERIFIED',
+            geometry: [[29.0, 41.0], [29.4, 40.8]],
+            geometryFingerprint: 'g1',
+            countryBreakdown: [],
+            segments: [seg('seg-empty-1', 'FERRY', 30, 30)],
+            tollSummary: emptyToll,
+            restrictions,
+            providerId: 'HERE',
+            providerVersion: 'here-v8',
+            dataSourceKind: 'LIVE_PROVIDER',
+          },
+          {
+            legId: 'leg-loaded',
+            legKind: 'LOADED_HAUL',
+            sequence: 1,
+            origin: loc('PICKUP_POINT', 'Gebze', 40.8, 29.4),
+            destination: loc('DELIVERY_POINT', 'Ankara', 39.9, 32.8),
+            payloadKg: 18000,
+            isLoaded: true,
+            vehicleProfileHash: 'h'.repeat(64),
+            distanceKm: 380,
+            drivingMinutes: 230,
+            calendarDurationMinutes: 270,
+            departureAt: iso,
+            arrivalAt: iso,
+            driverRestIncluded: !opts?.zeroRest,
+            deliveryFeasibilityStatus: 'MEETS_WINDOW_VERIFIED',
+            geometry: [[29.4, 40.8], [32.8, 39.9]],
+            geometryFingerprint: 'g2',
+            countryBreakdown: [],
+            segments: [seg('seg-loaded-1', 'MOTORWAY', 380, 230)],
+            tollSummary,
+            restrictions,
+            providerId: 'HERE',
+            providerVersion: 'here-v8',
+            dataSourceKind: 'LIVE_PROVIDER',
+          },
+        ],
+        tollSummary,
+        restrictions,
+        economicSummary,
+        routeConfidence: 'VERIFIED_TRUCK_ROUTE',
+        doorToDoorVerified: true,
+        dataSourceKind: 'LIVE_PROVIDER',
+        providerId: 'HERE',
+        providerVersion: 'here-v8',
+        freshnessUpdatedAt: iso,
+        warnings: [],
+        durationBreakdown: {
+          drivingMinutes: 260,
+          trafficDelayMinutes: 25,
+          waitMinutes: 15,
+          loadingMinutes: 0,
+          unloadingMinutes: 0,
+          workingMinutes: 300,
+          breakMinutes: opts?.zeroRest ? 0 : 45,
+          restMinutes: 0,
+          ferryMinutes: 0,
+          calendarDurationMinutes: opts?.zeroRest ? 300 : 345,
+        },
+        driverCompliance: {
+          regime: 'TR_KTY_M98',
+          ruleVersion: 'TR_KTY_M98_2026-12-30',
+          complianceStatus: 'COMPLIANT_VERIFIED',
+          historyKnown: true,
+          multiManning: false,
+          totalDrivingMinutes: 260,
+          totalBreakMinutes: opts?.zeroRest ? 0 : 45,
+          totalDailyRestMinutes: 0,
+          totalWeeklyRestMinutes: 0,
+          totalWaitMinutes: 15,
+          totalCalendarMinutes: opts?.zeroRest ? 300 : 345,
+          scheduledEvents: [],
+          warnings: [],
+          deliveryWindow: {
+            promisedByUtc: null,
+            estimatedArrivalUtc: iso,
+            status: 'NO_WINDOW_SPECIFIED',
+            slackMinutes: null,
+          },
+        },
+      },
+    ],
+    selectedAlternativeId: 'alt-snap-1',
+    ambiguousLocations: [],
+    quotaRemaining: 99,
+    warnings: [],
+    errorCode: null,
+  });
+}
+
+function makeSnapshotRoutingService(snapResponse: RouteCalculateResponse) {
+  const orgId = '11111111-1111-4111-8111-111111111111';
+  const snapId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const fakeDb = {
+    routeSnapshot: {
+      findFirst: async (args: { where: { id: string; organizationId: string } }) =>
+        args.where.id === snapId && args.where.organizationId === orgId
+          ? { id: snapId, organizationId: orgId, dataSourceKind: snapResponse.dataSourceKind, responseSnapshot: snapResponse }
+          : null,
+    },
+  };
+  const fakeConfig = {
+    nodeEnv: 'test',
+    routing: {
+      tenantDailyBudget: 100,
+      timeoutMs: 1000,
+      maxRetries: 0,
+      fixtureEnabled: false,
+      allowFixtureFallback: false,
+      cacheTtlSeconds: 60,
+      maxRecalculationIterations: 1,
+    },
+  };
+  const service = new RoutingService(fakeConfig as never, fakeDb as never, {} as never, {} as never);
+  const req = { scope: { organizationId: orgId, role: 'OWNER' } } as unknown as ApiRequest;
+  return { service, req, snapId };
+}
+
+test('F1 adversarial: RoutingService.compareEconomics rejects ALL tampered snapshot fields with 400 SNAPSHOT_INPUT_MISMATCH', async () => {
+  const snap = buildSnapshotResponseFixture();
+  const { service, req, snapId } = makeSnapshotRoutingService(snap);
+  const baseAlt = deriveRouteEconomicsInputFromAlternative(snap.alternatives[0]!, {
+    parentDataSourceKind: 'LIVE_PROVIDER',
+    provenanceVerified: true,
+  });
+
+  const tamperedCases: Array<{ name: string; patch: Partial<typeof baseAlt> }> = [
+    { name: 'fuelCostTry', patch: { fuelCostTry: '0.01' } },
+    { name: 'tollCostTry', patch: { tollCostTry: '0.00' } },
+    { name: 'vatRate', patch: { vatRate: '0.00' } },
+    { name: 'parkingFeeStatus', patch: { parkingFeeStatus: 'KNOWN' } },
+    { name: 'restAndBreakMinutes', patch: { restAndBreakMinutes: 0 } },
+    { name: 'baseIncludesRestTime=false', patch: { baseIncludesRestTime: false } },
+    { name: 'baseIncludesFuelDetour=true', patch: { baseIncludesFuelDetour: true } },
+    { name: 'trafficDelayMinutes', patch: { trafficDelayMinutes: 0 } },
+    { name: 'waitMinutes', patch: { waitMinutes: 0 } },
+    { name: 'emptyKm', patch: { emptyKm: 0 } },
+    { name: 'loadedKm', patch: { loadedKm: 1 } },
+    { name: 'hasFerry', patch: { hasFerry: false } },
+    { name: 'isTollFree+VERIFIED_ZERO_TOLL', patch: { isTollFree: true, tollFreeEvidence: 'VERIFIED_ZERO_TOLL' } },
+    { name: 'tollOsmGapCount', patch: { tollOsmGapCount: 0 } },
+    { name: 'tariffVersion', patch: { tariffVersion: 'BOT_2026_07' } },
+    { name: 'tollCrossingTimesIso', patch: { tollCrossingTimesIso: ['2026-12-31T21:05:00Z'] } },
+    { name: 'revenueTry', patch: { revenueTry: '999999.00' } },
+  ];
+
+  for (const tc of tamperedCases) {
+    await assert.rejects(
+      () =>
+        service.compareEconomics(
+          req,
+          routeEconomicsCompareRequestSchema.parse({
+            snapshotId: snapId,
+            effectiveDateIso: '2026-12-30',
+            alternatives: [{ ...baseAlt, ...tc.patch }],
+          }),
+        ),
+      (err: unknown) => {
+        if (!(err instanceof BadRequestException)) return false;
+        const body = err.getResponse() as { code?: string };
+        return body?.code === 'SNAPSHOT_INPUT_MISMATCH';
+      },
+      `Tampered field '${tc.name}' MUST throw 400 SNAPSHOT_INPUT_MISMATCH`,
+    );
+  }
+
+  // Also verify baseIncludesRestTime: true tampering when snapshot has zero rest (server expects false)
+  const zeroRestSnap = buildSnapshotResponseFixture({ zeroRest: true });
+  const zeroRestSvc = makeSnapshotRoutingService(zeroRestSnap);
+  const zeroRestAlt = deriveRouteEconomicsInputFromAlternative(zeroRestSnap.alternatives[0]!, {
+    parentDataSourceKind: 'LIVE_PROVIDER',
+    provenanceVerified: true,
+  });
+  assert.equal(zeroRestAlt.baseIncludesRestTime, false);
+  await assert.rejects(
+    () =>
+      zeroRestSvc.service.compareEconomics(
+        zeroRestSvc.req,
+        routeEconomicsCompareRequestSchema.parse({
+          snapshotId: zeroRestSvc.snapId,
+          effectiveDateIso: '2026-12-30',
+          alternatives: [{ ...zeroRestAlt, baseIncludesRestTime: true }],
+        }),
+      ),
+    (err: unknown) =>
+      err instanceof BadRequestException
+      && (err.getResponse() as { code?: string })?.code === 'SNAPSHOT_INPUT_MISMATCH',
+  );
+});
+
+test('F1 & F6 adversarial: unverified client overrides/null or partial snapshots & UNKNOWN tollTaxBasis NEVER yield FULL or verified netProfitTry', async () => {
+  // 1. economicSummary === null with client-injected costs & revenue -> PARTIAL, verifiedTotalCostTry: null, netProfitTry: null
+  const nullEconSnap = buildSnapshotResponseFixture({ economicSummary: 'NULL' });
+  const nullSvc = makeSnapshotRoutingService(nullEconSnap);
+  const nullAlt = deriveRouteEconomicsInputFromAlternative(nullEconSnap.alternatives[0]!, {
+    parentDataSourceKind: 'LIVE_PROVIDER',
+    provenanceVerified: true,
+  });
+  const nullRes = await nullSvc.service.compareEconomics(
+    nullSvc.req,
+    routeEconomicsCompareRequestSchema.parse({
+      snapshotId: nullSvc.snapId,
+      effectiveDateIso: '2026-12-30',
+      alternatives: [
+        {
+          ...nullAlt,
+          fuelCostTry: '4000.00',
+          driverCostTry: '1200.00',
+          vehicleOperatingCostTry: '1500.00',
+          ferryCostTry: '500.00',
+          revenueTry: '25000.00',
+        },
+      ],
+    }),
+  );
+  assert.notEqual(nullRes.rows[0].costs.economicScope, 'FULL');
+  assert.equal(nullRes.rows[0].costs.verifiedTotalCostTry, null);
+  assert.equal(nullRes.rows[0].costs.netProfitTry, null);
+  assert.ok(nullRes.rows[0].warnings.includes('CLIENT_FINANCIAL_OVERRIDE_UNVERIFIED'));
+
+  // 2. PARTIAL snapshot where client fills missing costs & revenue -> NEVER FULL or netProfitTry
+  const partialSnap = buildSnapshotResponseFixture({ economicSummary: 'PARTIAL' });
+  const partialSvc = makeSnapshotRoutingService(partialSnap);
+  const partialAlt = deriveRouteEconomicsInputFromAlternative(partialSnap.alternatives[0]!, {
+    parentDataSourceKind: 'LIVE_PROVIDER',
+    provenanceVerified: true,
+  });
+  const partialRes = await partialSvc.service.compareEconomics(
+    partialSvc.req,
+    routeEconomicsCompareRequestSchema.parse({
+      snapshotId: partialSvc.snapId,
+      effectiveDateIso: '2026-12-30',
+      alternatives: [
+        {
+          ...partialAlt,
+          vehicleOperatingCostTry: '1800.00',
+          revenueTry: '25000.00',
+        },
+      ],
+    }),
+  );
+  assert.notEqual(partialRes.rows[0].costs.economicScope, 'FULL');
+  assert.equal(partialRes.rows[0].costs.verifiedTotalCostTry, null);
+  assert.equal(partialRes.rows[0].costs.netProfitTry, null);
+  assert.ok(partialRes.rows[0].warnings.includes('CLIENT_FINANCIAL_OVERRIDE_UNVERIFIED'));
+
+  // 3. Snapshot with revenue: null where client injects revenueTry / detourMinutes / restIncrementalCostTry
+  const noRevSnap = buildSnapshotResponseFixture({ economicSummary: 'NO_REVENUE' });
+  const noRevSvc = makeSnapshotRoutingService(noRevSnap);
+  const noRevAlt = deriveRouteEconomicsInputFromAlternative(noRevSnap.alternatives[0]!, {
+    parentDataSourceKind: 'LIVE_PROVIDER',
+    provenanceVerified: true,
+  });
+  const noRevRes = await noRevSvc.service.compareEconomics(
+    noRevSvc.req,
+    routeEconomicsCompareRequestSchema.parse({
+      snapshotId: noRevSvc.snapId,
+      effectiveDateIso: '2026-12-30',
+      alternatives: [
+        {
+          ...noRevAlt,
+          revenueTry: '30000.00',
+          detourMinutes: 15,
+          restIncrementalCostTry: '100.00',
+        },
+      ],
+    }),
+  );
+  assert.notEqual(noRevRes.rows[0].costs.economicScope, 'FULL');
+  assert.equal(noRevRes.rows[0].costs.verifiedTotalCostTry, null);
+  assert.equal(noRevRes.rows[0].costs.netProfitTry, null);
+  assert.ok(noRevRes.rows[0].warnings.includes('CLIENT_FINANCIAL_OVERRIDE_UNVERIFIED'));
+
+  // 4. F6: tollTaxBasis === 'UNKNOWN' in snapshot stays PARTIAL with netProfitTry: null
+  const unkTaxSnap = buildSnapshotResponseFixture({ tollTaxBasisEvent: 'UNKNOWN' });
+  // Clear unknownTollKm on snapshot so tollTaxBasis='UNKNOWN' is the sole blocker against FULL
+  unkTaxSnap.alternatives[0]!.tollSummary.coverageStatus = 'VERIFIED_PRICED';
+  unkTaxSnap.alternatives[0]!.tollSummary.unknownTollKm = 0;
+  const unkSvc = makeSnapshotRoutingService(unkTaxSnap);
+  const unkAlt = deriveRouteEconomicsInputFromAlternative(unkTaxSnap.alternatives[0]!, {
+    parentDataSourceKind: 'LIVE_PROVIDER',
+    provenanceVerified: true,
+  });
+  assert.equal(unkAlt.tollTaxBasis, 'UNKNOWN');
+  const unkRes = await unkSvc.service.compareEconomics(
+    unkSvc.req,
+    routeEconomicsCompareRequestSchema.parse({
+      snapshotId: unkSvc.snapId,
+      effectiveDateIso: '2026-12-30',
+      alternatives: [unkAlt],
+    }),
+  );
+  assert.equal(unkRes.rows[0].costs.economicScope, 'PARTIAL');
+  assert.equal(unkRes.rows[0].costs.verifiedTotalCostTry, null);
+  assert.equal(unkRes.rows[0].costs.netProfitTry, null);
+  assert.ok(unkRes.rows[0].warnings.includes('TOLL_TAX_BASIS_UNKNOWN_NOT_PROMOTED_TO_FULL'));
+
+  // 5. Challenger direct TS guard: NaN/Infinity/-1 numeric fields in compareRouteEconomics do not leak NaN totals
+  const nanRes = compareRouteEconomics({
+    rankingMode: 'BALANCED',
+    alternatives: [
+      {
+        ...unkAlt,
+        drivingMinutes: Number.NaN,
+        actualDistanceKm: -1,
+      },
+    ],
+    redactFinancials: false,
+    effectiveDateIso: '2026-12-30',
+  });
+  assert.equal(Number.isFinite(nanRes.rows[0].totalJourneyMinutes), true);
+  assert.equal(nanRes.rows[0].actualDistanceKm, 0);
 });

@@ -45,6 +45,22 @@ export function istanbulDate(now: Date = new Date()): string {
 }
 
 /**
+ * Adds a signed integer number of calendar days to the `Europe/Istanbul` local date of `now`
+ * and returns `YYYY-MM-DD`.
+ */
+export function istanbulDateAddDays(now: Date, days: number): string {
+  if (!Number.isFinite(now.getTime()) || !Number.isFinite(days)) {
+    throw new RangeError('INVALID_ISTANBUL_DATE_ARGS');
+  }
+  const { year, month, day } = istanbulParts(now);
+  const shifted = new Date(Date.UTC(year, month - 1, day + Math.trunc(days)));
+  const y = shifted.getUTCFullYear();
+  const m = String(shifted.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(shifted.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/**
  * Returns local billing/reporting period `YYYY-MM` in `Europe/Istanbul`.
  */
 export function istanbulPeriod(now: Date = new Date()): string {

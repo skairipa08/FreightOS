@@ -9,7 +9,7 @@ import {
   type RouteEconomicsRankingMode,
   type SmartRestPlanResponse,
 } from '@freightos/contracts';
-import { compareRouteEconomics, toTurkeyLocalDate } from '@freightos/routing';
+import { compareRouteEconomics, deriveRouteEconomicsInputFromAlternative, toTurkeyLocalDate } from '@freightos/routing';
 import { AlertTriangle, BarChart3, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useRoutingCopy } from './routing-copy';
@@ -20,47 +20,6 @@ const RANKING_LABELS: Record<RouteEconomicsRankingMode, { tr: string; en: string
   PROFIT: { tr: 'Net Kâr', en: 'Highest Profit', de: 'Gewinn' },
   TIME: { tr: 'Süre', en: 'Fastest', de: 'Zeit' },
 };
-
-const EXCLUDED_FROM_VEHICLE_OP = [
-  'FUEL',
-  'TOLL',
-  'VIGNETTE',
-  'FERRY',
-  'DRIVER',
-  'WAGES',
-  'SÜRÜCÜ',
-  'WEATHER',
-  'WAIT',
-  'BORDER',
-  'TRAFFIC',
-] as const;
-
-function sumStrictLines(
-  alt: RouteAlternative,
-  predicate: (categoryUpper: string) => boolean,
-): { sum: string | null; hasMissing: boolean } {
-  const lines = alt.economicSummary?.lines ?? [];
-  let found = false;
-  let hasMissing = false;
-  let sum = 0;
-  for (const line of lines) {
-    const cat = line.category.toUpperCase();
-    if (!predicate(cat)) continue;
-    if (line.status === 'NOT_APPLICABLE') continue;
-    if (line.status === 'MISSING' || line.amount === null || line.amount.trim() === '') {
-      hasMissing = true;
-      continue;
-    }
-    const n = Number(line.amount);
-    if (!Number.isFinite(n)) {
-      hasMissing = true;
-      continue;
-    }
-    sum += n;
-    found = true;
-  }
-  return { sum: found && !hasMissing ? sum.toFixed(2) : null, hasMissing };
-}
 
 export function RouteEconomicsPanel({
   alternatives,
@@ -92,131 +51,15 @@ export function RouteEconomicsPanel({
 
   const inputs = useMemo<RouteEconomicsAlternativeInput[]>(
     () =>
-      alternatives.map(alt => {
-        const emptyKm = alt.legs.filter(l => !l.isLoaded).reduce((s, l) => s + l.distanceKm, 0);
-        const loadedKm = alt.legs.filter(l => l.isLoaded).reduce((s, l) => s + l.distanceKm, 0);
-        const smartRest = smartRestPlanByAlt?.[alt.alternativeId] ?? null;
-        const restAndBreakMinutes = smartRest
-          ? smartRest.economics.totalBreakMinutes
-            + smartRest.economics.totalDailyRestMinutes
-            + smartRest.economics.totalWeeklyRestMinutes
-          : alt.driverCompliance
-            ? alt.driverCompliance.totalBreakMinutes
-              + alt.driverCompliance.totalDailyRestMinutes
-              + alt.driverCompliance.totalWeeklyRestMinutes
-            : 0;
-        const detourMinutes = smartRest?.economics.totalVerifiedDetourMinutes ?? 0;
-        const tollEvents = alt.tollSummary?.events ?? [];
-        const hasVerifiedZeroToll =
-          alt.tollSummary?.coverageStatus === 'VERIFIED_FREE_ROAD'
-          && alt.tollSummary.unknownTollKm === 0
-          && tollEvents.length === 0
-          && Number(alt.tollSummary.completeTotalAmount ?? 0) === 0;
-        const tollFreeEvidence: RouteEconomicsAlternativeInput['tollFreeEvidence'] =
-          tollEvents.length > 0
-            ? 'HAS_TOLL_EVENTS'
-            : hasVerifiedZeroToll
-              ? 'VERIFIED_ZERO_TOLL'
-              : 'UNVERIFIED_MISSING_DATA';
-        const isTollFree = hasVerifiedZeroToll;
-        const hasFerry = Boolean(alt.legs.some(l => l.segments.some(s => s.roadClass === 'FERRY')));
-        const curr = alt.economicSummary?.currency;
-        const isTry = curr === 'TRY' || !curr;
-        const baseIsFull =
-          alt.economicSummary?.economicScope === 'FULL'
-          && (alt.economicSummary?.missingCategories?.length ?? 0) === 0;
-        const fuelCostTry = isTry && alt.economicSummary?.fuelCost !== undefined ? alt.economicSummary.fuelCost : null;
-        const tollCostTry = isTry ? (alt.tollSummary?.completeTotalAmount ?? alt.economicSummary?.tollCost ?? null) : null;
-        const driverRes = isTry
-          ? sumStrictLines(alt, cat => cat.includes('DRIVER') || cat.includes('SÜRÜCÜ') || cat.includes('WAGES'))
-          : { sum: null, hasMissing: true };
-        // Sum ALL canonical non-fuel/toll/ferry/driver/delay CPIE lines (covers TYRE, TRACTOR_LEASE, TRAILER_LEASE, INSURANCE, CASCO, TAX, MAINT, etc.).
-        const vehicleOpRes = isTry
-          ? sumStrictLines(alt, cat => !EXCLUDED_FROM_VEHICLE_OP.some(ex => cat.includes(ex)))
-          : { sum: null, hasMissing: true };
-        const ferryRes = hasFerry && isTry
-          ? sumStrictLines(alt, cat => cat.includes('FERRY') || cat.includes('FERİBOT'))
-          : { sum: '0.00', hasMissing: false };
-        const driverCostTry = driverRes.sum;
-        const vehicleOpTry = baseIsFull && !vehicleOpRes.hasMissing ? vehicleOpRes.sum : null;
-        const ferryCostTry = hasFerry ? ferryRes.sum : '0.00';
-
-        // Reconcile smart-rest incremental cost cleanly without double-counting when base includes rest time.
-        const baseIncludesRestTime = smartRest
-          ? smartRest.economics.duplicateRestTimePrevented
-          : Boolean(driverCostTry !== null && restAndBreakMinutes > 0);
-        const restIncrementalCostTry = smartRest && !baseIncludesRestTime && smartRest.economics.totalKnownIncrementalTry !== null
-          ? smartRest.economics.totalKnownIncrementalTry.toFixed(2)
-          : null;
-        const parkingFeeStatus: RouteEconomicsAlternativeInput['parkingFeeStatus'] = smartRest
-          ? smartRest.economics.parkingFeeStatus
-          : restAndBreakMinutes > 0
-            ? 'UNKNOWN_NOT_ASSUMED_ZERO'
-            : 'KNOWN';
-
-        // Include traffic delays & operational waits so time comparison & cost-per-hour-saved match total calendar time.
-        const trafficDelayMinutes = alt.durationBreakdown?.trafficDelayMinutes
-          ?? alt.trafficSummary?.totalDelayMinutes
-          ?? 0;
-        const waitMinutes = alt.durationBreakdown?.waitMinutes
-          ?? alt.driverCompliance?.totalWaitMinutes
-          ?? 0;
-
-        const tollCrossingTimesIso = tollEvents
-          .map(e => e.crossingAt)
-          .filter((t): t is string => typeof t === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/.test(t));
-        const eventVersions = Array.from(
-          new Set(tollEvents.map(e => e.tariffVersion).filter((v): v is string => typeof v === 'string' && v.trim().length > 0)),
-        );
-
-        return {
-          alternativeId: alt.alternativeId,
-          label: alt.label,
-          isTollFree,
-          tollFreeEvidence,
-          hasFerry,
-          objectivesMatched: [...alt.objectivesMatched],
-          actualDistanceKm: alt.totalDistanceKm,
-          emptyKm: Math.round(emptyKm * 10) / 10,
-          loadedKm: Math.round(loadedKm * 10) / 10,
-          drivingMinutes: alt.totalDrivingMinutes,
-          trafficDelayMinutes,
-          waitMinutes,
-          restAndBreakMinutes,
-          detourMinutes,
-          fuelCostTry,
-          tollCostTry,
-          tollTariffValidity: 'UNKNOWN',
-          tollCrossingTimesIso: tollCrossingTimesIso.length > 0 ? tollCrossingTimesIso : undefined,
-          tollTaxBasis: 'KDV_INCLUSIVE',
-          tollOsmGapCount:
-            alt.tollSummary?.coverageStatus === 'PARTIAL'
-              ? 1
-              : alt.tollSummary && alt.tollSummary.unknownTollKm > 0
-                ? 1
-                : 0,
-          ferryCostTry,
-          driverCostTry,
-          vehicleOperatingCostTry: vehicleOpTry,
-          restIncrementalCostTry,
-          baseIncludesRestTime,
-          fuelDetourMinutes: 0,
-          fuelDetourCostTry: null,
-          baseIncludesFuelDetour: false,
-          parkingFeeStatus,
-          revenueTry: revenueTry && revenueTry.trim() ? revenueTry.trim() : null,
-          legCount: Math.max(1, alt.legs.length),
-          multiStop: alt.legs.length > 1,
-          dataSourceKind:
-            !demo && parentDataSourceKind === 'LIVE_PROVIDER' && provenanceVerified === true && alt.dataSourceKind === 'LIVE_PROVIDER'
-              ? 'LIVE_PROVIDER'
-              : alt.dataSourceKind === 'FIXTURE_SYNTHETIC'
-                ? 'FIXTURE_SYNTHETIC'
-                : 'UNAVAILABLE',
-          tariffVersion: eventVersions.length === 1 ? eventVersions[0] : null,
-          vatRate: '0.20',
-        };
-      }),
+      alternatives.map(alt =>
+        deriveRouteEconomicsInputFromAlternative(alt, {
+          smartRestPlan: smartRestPlanByAlt?.[alt.alternativeId] ?? null,
+          revenueTry,
+          parentDataSourceKind,
+          provenanceVerified,
+          demo,
+        }),
+      ),
     [alternatives, revenueTry, smartRestPlanByAlt, demo, parentDataSourceKind, provenanceVerified],
   );
 

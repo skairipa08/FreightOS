@@ -45,11 +45,16 @@ test('WP1 · 7-persona cross-module operational simulation (isolated freightos_t
     }
   });
 
-  const login = async (email: string, password = pw) => {
+  const login = async (email: string, password = pw, preferredOrgId?: string) => {
     const res = await server.post(`${api}/auth/login`).set('Origin', origin).send({ email, password }).expect(200);
     const cookie = (res.headers['set-cookie'] as unknown as string[])[0].split(';')[0];
     const orgs = await server.get(`${api}/organizations`).set('Cookie', cookie).expect(200);
-    const orgId = String(orgs.body.items[0].id);
+    const items = orgs.body.items as Array<{ id: string; name?: string }>;
+    const orgId = String(
+      (preferredOrgId ? items.find(o => o.id === preferredOrgId)?.id : undefined)
+      ?? items.find(o => o.name === 'Kuzey Kurgusal Lojistik')?.id
+      ?? items[0].id,
+    );
     return { Cookie: cookie, 'X-Organization-Id': orgId, Origin: origin, orgId };
   };
 
@@ -99,10 +104,10 @@ test('WP1 · 7-persona cross-module operational simulation (isolated freightos_t
   });
 
   const owner = await login('owner@north.example.test');
-  const dispatcher = await login('dispatch@north.example.test');
-  const accountant = await login('accountant@north.example.test');
-  const viewer = await login('viewer@north.example.test');
-  const driver = await login('driver@north.example.test');
+  const dispatcher = await login('dispatch@north.example.test', pw, owner.orgId);
+  const accountant = await login('accountant@north.example.test', pw, owner.orgId);
+  const viewer = await login('viewer@north.example.test', pw, owner.orgId);
+  const driver = await login('driver@north.example.test', pw, owner.orgId);
   const shipper = await login('owner@south.example.test');
 
   let tractorId = '';

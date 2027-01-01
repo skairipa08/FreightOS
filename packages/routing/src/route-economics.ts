@@ -1,9 +1,15 @@
 import Decimal from 'decimal.js';
 import type {
+  DataSourceKind,
+  RouteAlternative,
+  RouteEconomicsAlternativeInput,
   RouteEconomicsCompareRequest,
   RouteEconomicsCompareResponse,
   RouteEconomicsComparisonRow,
   RouteEconomicsScope,
+  SmartRestPlanResponse,
+  TollChargeEvent,
+  TurkishTollTaxBasis,
 } from '@freightos/contracts';
 import {
   evaluateTurkishTariffValidity,
@@ -13,12 +19,15 @@ import {
   splitTurkishTollVat,
   TURKISH_TARIFF_2027_VERIFIED_EFFECTIVE_FROM,
   TURKISH_TARIFF_VERIFIED_UNTIL,
+  TURKISH_TOLL_DEFAULT_VAT_RATE,
 } from './tr-toll-tariffs';
 
 export type RouteEconomicsValidationErrorCode =
   | 'CONFLICTING_TARIFF_VALIDITY_CLAIM'
+  | 'CONFLICTING_TOLL_FREE_CLAIM'
   | 'INVALID_EFFECTIVE_DATE'
-  | 'INVALID_CROSSING_TIME';
+  | 'INVALID_CROSSING_TIME'
+  | 'SNAPSHOT_INPUT_MISMATCH';
 
 export class RouteEconomicsValidationError extends Error {
   readonly code: RouteEconomicsValidationErrorCode;
@@ -40,25 +49,263 @@ export interface CompareRouteEconomicsOptions {
    */
   trustedProvenanceByAltId?: ReadonlySet<string> | ReadonlyMap<string, boolean> | ((alternativeId: string) => boolean);
   /**
+   * Alternative IDs carrying client-supplied financial/scenario overrides not verified
+   * by a server snapshot/plan. Never promoted to `FULL` or verified `netProfitTry`.
+   */
+  unverifiedOverrideAltIds?: ReadonlySet<string> | ReadonlyMap<string, boolean> | ((alternativeId: string) => boolean);
+  /**
    * When true (all HTTP server endpoints), throw `RouteEconomicsValidationError` if a client
-   * asserts a `tollTariffValidity` that conflicts with the server-derived status.
+   * asserts a `tollTariffValidity` or toll-free claim that conflicts with server derivation.
    */
   rejectConflictingTariffClaims?: boolean;
   /** Optional deterministic UTC clock for tests; converted strictly to `Europe/Istanbul`. */
   nowUtcIso?: string;
 }
 
+export interface DeriveRouteEconomicsInputOptions {
+  smartRestPlan?: SmartRestPlanResponse | null;
+  revenueTry?: string | null;
+  parentDataSourceKind?: DataSourceKind;
+  provenanceVerified?: boolean;
+  demo?: boolean;
+  vatRate?: string;
+}
+
+const EXCLUDED_FROM_VEHICLE_OP = [
+  'FUEL',
+  'TOLL',
+  'VIGNETTE',
+  'FERRY',
+  'DRIVER',
+  'WAGES',
+  'SÜRÜCÜ',
+  'WEATHER',
+  'WAIT',
+  'BORDER',
+  'TRAFFIC',
+] as const;
+
+const CROSSING_ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+
 function parseDec(v: string | null | undefined): Decimal | null {
   if (v === null || v === undefined || v.trim() === '') return null;
   try {
-    const d = new Decimal(v);
-    return d.isFinite() ? d : null;
+    const d = new Decimal(v.trim());
+    return d.isFinite() && !d.isNegative() ? d : null;
   } catch {
     return null;
   }
 }
 
-function isAltProvenanceTrusted(
+function sumStrictLines(
+  alt: RouteAlternative,
+  predicate: (categoryUpper: string) => boolean,
+): { sum: string | null; hasMissing: boolean } {
+  const lines = alt.economicSummary?.lines ?? [];
+  let found = false;
+  let hasMissing = false;
+  let sum = new Decimal(0);
+  for (const line of lines) {
+    const cat = line.category.toUpperCase();
+    if (!predicate(cat)) continue;
+    if (line.status === 'NOT_APPLICABLE') continue;
+    if (line.status === 'MISSING' || line.amount === null || line.amount.trim() === '') {
+      hasMissing = true;
+      continue;
+    }
+    const d = parseDec(line.amount);
+    if (d === null) {
+      hasMissing = true;
+      continue;
+    }
+    sum = sum.plus(d);
+    found = true;
+  }
+  return { sum: found && !hasMissing ? sum.toFixed(2) : null, hasMissing };
+}
+
+function deriveTollTaxBasis(
+  tollEvents: readonly TollChargeEvent[],
+  hasVerifiedZeroToll: boolean,
+): TurkishTollTaxBasis {
+  if (hasVerifiedZeroToll || tollEvents.length === 0) return 'KDV_INCLUSIVE';
+  const bases = new Set(tollEvents.map(e => e.taxBasis));
+  if (bases.has('UNKNOWN')) return 'UNKNOWN';
+  const hasGross = bases.has('GROSS');
+  const hasNet = bases.has('NET');
+  if (hasGross && hasNet) return 'UNKNOWN';
+  if (hasNet) return 'KDV_EXCLUSIVE';
+  return 'KDV_INCLUSIVE';
+}
+
+/**
+ * Canonical deterministic derivation of `RouteEconomicsAlternativeInput` from a `RouteAlternative`.
+ * Shared by both UI (`RouteEconomicsPanel`) and server (`RoutingService.compareEconomics`) so
+ * snapshot-backed requests match server expectations without drift.
+ */
+export function deriveRouteEconomicsInputFromAlternative(
+  alt: RouteAlternative,
+  opts?: DeriveRouteEconomicsInputOptions,
+): RouteEconomicsAlternativeInput {
+  const emptyKmRaw = alt.legs.length > 0
+    ? alt.legs.filter(l => !l.isLoaded).reduce((s, l) => s + l.distanceKm, 0)
+    : alt.emptyDistanceKm;
+  const loadedKmRaw = alt.legs.length > 0
+    ? alt.legs.filter(l => l.isLoaded).reduce((s, l) => s + l.distanceKm, 0)
+    : alt.loadedDistanceKm;
+  const smartRest = opts?.smartRestPlan ?? null;
+  const restAndBreakMinutes = smartRest
+    ? smartRest.economics.totalBreakMinutes
+      + smartRest.economics.totalDailyRestMinutes
+      + smartRest.economics.totalWeeklyRestMinutes
+    : alt.driverCompliance
+      ? alt.driverCompliance.totalBreakMinutes
+        + alt.driverCompliance.totalDailyRestMinutes
+        + alt.driverCompliance.totalWeeklyRestMinutes
+      : 0;
+  const detourMinutes = smartRest?.economics.totalVerifiedDetourMinutes ?? 0;
+
+  const tollEvents = alt.tollSummary?.events ?? [];
+  const hasVerifiedZeroToll =
+    alt.tollSummary?.coverageStatus === 'VERIFIED_FREE_ROAD'
+    && alt.tollSummary.unknownTollKm === 0
+    && tollEvents.length === 0
+    && Number(alt.tollSummary.completeTotalAmount ?? 0) === 0;
+  const tollFreeEvidence: RouteEconomicsAlternativeInput['tollFreeEvidence'] =
+    tollEvents.length > 0
+      ? 'HAS_TOLL_EVENTS'
+      : hasVerifiedZeroToll
+        ? 'VERIFIED_ZERO_TOLL'
+        : 'UNVERIFIED_MISSING_DATA';
+  const isTollFree = hasVerifiedZeroToll;
+  const hasFerry = Boolean(alt.legs.some(l => l.segments.some(s => s.roadClass === 'FERRY')));
+
+  const redacted = alt.economicSummary?.redactedByRole === true;
+  const curr = alt.economicSummary?.currency;
+  const isTry = !redacted && (curr === 'TRY' || !curr);
+  const tollCurr = alt.tollSummary?.currency;
+  const tollIsTry = !redacted && (!tollCurr || tollCurr === 'TRY') && (curr === 'TRY' || !curr);
+  const baseIsFull =
+    !redacted
+    && alt.economicSummary?.economicScope === 'FULL'
+    && (alt.economicSummary?.missingCategories?.length ?? 0) === 0;
+
+  const fuelCostTry =
+    isTry && alt.economicSummary?.fuelCost !== undefined && alt.economicSummary.fuelCost !== null
+      ? alt.economicSummary.fuelCost
+      : null;
+  const tollCostTry = tollIsTry
+    ? (alt.tollSummary?.completeTotalAmount ?? (isTry ? alt.economicSummary?.tollCost : null) ?? null)
+    : null;
+  const driverRes = isTry
+    ? sumStrictLines(alt, cat => cat.includes('DRIVER') || cat.includes('SÜRÜCÜ') || cat.includes('WAGES'))
+    : { sum: null, hasMissing: true };
+  // Sum ALL canonical non-fuel/toll/ferry/driver/delay CPIE lines (covers TYRE, TRACTOR_LEASE, TRAILER_LEASE, INSURANCE, CASCO, TAX, MAINT, etc.).
+  const vehicleOpRes = isTry
+    ? sumStrictLines(alt, cat => !EXCLUDED_FROM_VEHICLE_OP.some(ex => cat.includes(ex)))
+    : { sum: null, hasMissing: true };
+  const ferryRes = hasFerry && isTry
+    ? sumStrictLines(alt, cat => cat.includes('FERRY') || cat.includes('FERİBOT'))
+    : { sum: '0.00', hasMissing: false };
+  const driverCostTry = driverRes.sum;
+  const vehicleOperatingCostTry = baseIsFull && !vehicleOpRes.hasMissing ? vehicleOpRes.sum : null;
+  const ferryCostTry = hasFerry ? ferryRes.sum : '0.00';
+
+  // Reconcile smart-rest incremental cost cleanly without double-counting when base includes rest time.
+  const baseIncludesRestTime = smartRest
+    ? smartRest.economics.duplicateRestTimePrevented
+    : Boolean(driverCostTry !== null && restAndBreakMinutes > 0);
+  const restIncrementalCostTry =
+    !redacted && smartRest && !baseIncludesRestTime && smartRest.economics.totalKnownIncrementalTry !== null
+      ? smartRest.economics.totalKnownIncrementalTry.toFixed(2)
+      : null;
+  const parkingFeeStatus: RouteEconomicsAlternativeInput['parkingFeeStatus'] = smartRest
+    ? smartRest.economics.parkingFeeStatus
+    : restAndBreakMinutes > 0
+      ? 'UNKNOWN_NOT_ASSUMED_ZERO'
+      : 'KNOWN';
+
+  // Include traffic delays & operational waits so time comparison & cost-per-hour-saved match total calendar time.
+  const trafficDelayMinutes = alt.durationBreakdown?.trafficDelayMinutes
+    ?? alt.trafficSummary?.totalDelayMinutes
+    ?? 0;
+  const waitMinutes = alt.durationBreakdown?.waitMinutes
+    ?? alt.driverCompliance?.totalWaitMinutes
+    ?? 0;
+
+  const tollCrossingTimesIso = tollEvents
+    .map(e => e.crossingAt)
+    .filter((t): t is string => typeof t === 'string' && CROSSING_ISO_RE.test(t));
+  const eventVersions = Array.from(
+    new Set(tollEvents.map(e => e.tariffVersion).filter((v): v is string => typeof v === 'string' && v.trim().length > 0)),
+  );
+
+  const explicitRevenue = opts?.revenueTry !== undefined
+    ? (opts.revenueTry && opts.revenueTry.trim() ? opts.revenueTry.trim() : null)
+    : undefined;
+  const snapRevenue =
+    !redacted && alt.economicSummary?.currency === 'TRY' && alt.economicSummary.revenue !== null
+      ? alt.economicSummary.revenue
+      : null;
+  const resolvedRevenueTry = redacted
+    ? null
+    : explicitRevenue !== undefined
+      ? explicitRevenue
+      : snapRevenue;
+
+  return {
+    alternativeId: alt.alternativeId,
+    label: alt.label,
+    isTollFree,
+    tollFreeEvidence,
+    hasFerry,
+    objectivesMatched: [...alt.objectivesMatched],
+    actualDistanceKm: alt.totalDistanceKm,
+    emptyKm: Math.round(emptyKmRaw * 10) / 10,
+    loadedKm: Math.round(loadedKmRaw * 10) / 10,
+    drivingMinutes: alt.totalDrivingMinutes,
+    trafficDelayMinutes,
+    waitMinutes,
+    restAndBreakMinutes,
+    detourMinutes,
+    fuelCostTry,
+    tollCostTry,
+    tollTariffValidity: 'UNKNOWN',
+    tollCrossingTimesIso: tollCrossingTimesIso.length > 0 ? tollCrossingTimesIso : undefined,
+    tollTaxBasis: deriveTollTaxBasis(tollEvents, hasVerifiedZeroToll),
+    tollOsmGapCount:
+      alt.tollSummary?.coverageStatus === 'PARTIAL'
+        ? 1
+        : alt.tollSummary && alt.tollSummary.unknownTollKm > 0
+          ? 1
+          : 0,
+    ferryCostTry,
+    driverCostTry,
+    vehicleOperatingCostTry,
+    restIncrementalCostTry,
+    baseIncludesRestTime,
+    fuelDetourMinutes: 0,
+    fuelDetourCostTry: null,
+    baseIncludesFuelDetour: false,
+    parkingFeeStatus,
+    revenueTry: resolvedRevenueTry,
+    legCount: Math.max(1, alt.legs.length),
+    multiStop: alt.legs.length > 1,
+    dataSourceKind:
+      !opts?.demo
+      && opts?.parentDataSourceKind === 'LIVE_PROVIDER'
+      && opts?.provenanceVerified === true
+      && alt.dataSourceKind === 'LIVE_PROVIDER'
+        ? 'LIVE_PROVIDER'
+        : alt.dataSourceKind === 'FIXTURE_SYNTHETIC'
+          ? 'FIXTURE_SYNTHETIC'
+          : 'UNAVAILABLE',
+    tariffVersion: eventVersions.length === 1 ? eventVersions[0] : null,
+    vatRate: opts?.vatRate ?? TURKISH_TOLL_DEFAULT_VAT_RATE,
+  };
+}
+
+function hasAltFlag(
   alternativeId: string,
   source: CompareRouteEconomicsOptions['trustedProvenanceByAltId'],
 ): boolean {
@@ -131,14 +378,25 @@ export function compareRouteEconomics(
 
   let excludedUnverifiedCount = 0;
 
+  const safeNonNeg = (value: number | undefined | null): number =>
+    typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0;
+
   const evaluated = input.alternatives.map(alt => {
-    const fuelDetourMinutes = Math.max(0, alt.fuelDetourMinutes ?? 0);
+    const actualDistanceKm = safeNonNeg(alt.actualDistanceKm);
+    const emptyKm = safeNonNeg(alt.emptyKm);
+    const loadedKm = safeNonNeg(alt.loadedKm);
+    const drivingMinutes = safeNonNeg(alt.drivingMinutes);
+    const trafficDelayMinutes = safeNonNeg(alt.trafficDelayMinutes);
+    const waitMinutes = safeNonNeg(alt.waitMinutes);
+    const restAndBreakMinutes = safeNonNeg(alt.restAndBreakMinutes);
+    const detourMinutes = safeNonNeg(alt.detourMinutes);
+    const fuelDetourMinutes = safeNonNeg(alt.fuelDetourMinutes);
     const totalJourneyMinutes = Math.round(
-      Math.max(0, alt.drivingMinutes)
-      + Math.max(0, alt.trafficDelayMinutes)
-      + Math.max(0, alt.waitMinutes)
-      + Math.max(0, alt.restAndBreakMinutes)
-      + Math.max(0, alt.detourMinutes)
+      drivingMinutes
+      + trafficDelayMinutes
+      + waitMinutes
+      + restAndBreakMinutes
+      + detourMinutes
       + fuelDetourMinutes,
     );
 
@@ -159,7 +417,30 @@ export function compareRouteEconomics(
     const datesToCheck = rawCrossingTimes.length > 0 ? rawCrossingTimes : [effectiveDateIso];
 
     // Require POSITIVE evidence for toll-free classification; missing data is NEVER zero.
-    const verifiedTollFree = alt.isTollFree && alt.tollFreeEvidence === 'VERIFIED_ZERO_TOLL';
+    const rawTollCost = parseDec(alt.tollCostTry);
+    const hasPositiveToll = rawTollCost !== null && rawTollCost.gt(0);
+    const contradictoryTollFreeClaim =
+      (alt.isTollFree && alt.tollFreeEvidence === 'HAS_TOLL_EVENTS')
+      || (!alt.isTollFree && alt.tollFreeEvidence === 'VERIFIED_ZERO_TOLL')
+      || (alt.isTollFree && alt.tollFreeEvidence === 'VERIFIED_ZERO_TOLL' && (alt.tollOsmGapCount > 0 || hasPositiveToll));
+    if (contradictoryTollFreeClaim && options?.rejectConflictingTariffClaims) {
+      throw new RouteEconomicsValidationError(
+        'CONFLICTING_TOLL_FREE_CLAIM',
+        'Ücretsiz yol iddiası geçiş ücreti kanıtı veya OSM kapsam boşluğuyla çelişiyor.',
+        {
+          alternativeId: alt.alternativeId,
+          isTollFree: alt.isTollFree,
+          tollFreeEvidence: alt.tollFreeEvidence,
+          tollOsmGapCount: alt.tollOsmGapCount,
+          tollCostTry: alt.tollCostTry,
+        },
+      );
+    }
+    const verifiedTollFree =
+      alt.isTollFree
+      && alt.tollFreeEvidence === 'VERIFIED_ZERO_TOLL'
+      && alt.tollOsmGapCount === 0
+      && !hasPositiveToll;
 
     // Derive tariff validity STRICTLY server-side (never blindly trust client tollTariffValidity).
     const derivedTariff = verifiedTollFree
@@ -194,9 +475,10 @@ export function compareRouteEconomics(
     }
 
     // Trusted server-side provenance check: client assertion alone NEVER yields LIVE_PROVIDER.
-    const trustedServerProvenance = isAltProvenanceTrusted(alt.alternativeId, options?.trustedProvenanceByAltId);
+    const trustedServerProvenance = hasAltFlag(alt.alternativeId, options?.trustedProvenanceByAltId);
+    const hasUnverifiedOverride = hasAltFlag(alt.alternativeId, options?.unverifiedOverrideAltIds);
     const claimedLive = alt.dataSourceKind === 'LIVE_PROVIDER';
-    const isVerifiedSource = claimedLive && trustedServerProvenance;
+    const isVerifiedSource = claimedLive && trustedServerProvenance && !hasUnverifiedOverride;
     const effectiveDataSourceKind: 'LIVE_PROVIDER' | 'FIXTURE_SYNTHETIC' | 'UNAVAILABLE' = isVerifiedSource
       ? 'LIVE_PROVIDER'
       : alt.dataSourceKind === 'FIXTURE_SYNTHETIC'
@@ -206,6 +488,10 @@ export function compareRouteEconomics(
     if (claimedLive && !trustedServerProvenance) {
       rowWarnings.push('UNVERIFIED_CLIENT_PROVENANCE_REJECTED');
       warnings.add('UNVERIFIED_CLIENT_PROVENANCE_REJECTED');
+    }
+    if (hasUnverifiedOverride) {
+      rowWarnings.push('CLIENT_FINANCIAL_OVERRIDE_UNVERIFIED');
+      warnings.add('CLIENT_FINANCIAL_OVERRIDE_UNVERIFIED');
     }
     if (!isVerifiedSource) {
       excludedUnverifiedCount += 1;
@@ -333,10 +619,10 @@ export function compareRouteEconomics(
           ? 'PARTIAL'
           : 'UNAVAILABLE';
 
-    const verifiedTotalCost = economicScope === 'FULL' && knownSubtotal !== null ? knownSubtotal : null;
+    const verifiedTotalCost = isVerifiedSource && economicScope === 'FULL' && knownSubtotal !== null ? knownSubtotal : null;
     const revenue = redact ? null : parseDec(alt.revenueTry);
     const netProfit =
-      !redact && verifiedTotalCost !== null && revenue !== null
+      !redact && isVerifiedSource && verifiedTotalCost !== null && revenue !== null
         ? revenue.minus(verifiedTotalCost).toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
         : null;
     const marginPct =
@@ -349,7 +635,17 @@ export function compareRouteEconomics(
     }
 
     return {
-      alt,
+      alt: {
+        ...alt,
+        actualDistanceKm,
+        emptyKm,
+        loadedKm,
+        drivingMinutes,
+        trafficDelayMinutes,
+        waitMinutes,
+        restAndBreakMinutes,
+        detourMinutes,
+      },
       effectiveDataSourceKind,
       verifiedTollFree,
       isVerifiedSource,

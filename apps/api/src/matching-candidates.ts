@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import {
   calculationResult,
   catalogVariant,
+  exchangeInput,
   financeCurrency,
   marketTerms,
   profileInput,
@@ -581,7 +582,7 @@ export class CandidateFinder {
           continue;
         }
         // 7. Fuel price & date validity match
-        if (estInput.currency !== currency || estInput.date !== day) continue;
+        if (!estInput.currency || estInput.currency !== currency || estInput.date !== day) continue;
         if (effectiveFuelPrice !== undefined && estInput.fuelPrice !== undefined && Number(estInput.fuelPrice) !== Number(effectiveFuelPrice)) {
           continue;
         }
@@ -589,7 +590,9 @@ export class CandidateFinder {
           continue;
         }
         // 8. FX rates match
-        if (canonical(estInput.exchange ?? []) !== canonical(params.exchange ?? [])) continue;
+        const parsedFx = exchangeInput.array().safeParse(estInput.exchange ?? []);
+        if (!parsedFx.success) continue;
+        if (canonical(parsedFx.data) !== canonical(params.exchange ?? [])) continue;
         // 9. Distances match current request inputs
         if (loadedKm !== undefined && Number(estInput.loadedKm ?? -1) !== Number(loadedKm)) continue;
         if (emptyKm !== undefined && Number(estInput.emptyKm ?? -1) !== Number(emptyKm)) continue;
@@ -614,7 +617,7 @@ export class CandidateFinder {
         if (!parsedResult.success) continue;
         // 13. CPIE engine version and currency match
         if (parsedResult.data.engineVersion !== engineVersion) continue;
-        if (parsedResult.data.currency !== currency) continue;
+        if (parsedResult.data.currency !== currency || parsedResult.data.currency !== estInput.currency) continue;
         if ((parsedResult.data.coverage ?? 'PARTIAL') !== requestedScope) continue;
 
         existingEstimate = {
@@ -623,6 +626,7 @@ export class CandidateFinder {
           vehicleId: vehicle.id,
           trailerId: trailer?.id ?? null,
           currency: parsedResult.data.currency,
+          fxSnapshot: parsedFx.data,
           profit: parsedResult.data.profit,
           totalCost: parsedResult.data.totalCost,
           margin: parsedResult.data.margin,

@@ -127,6 +127,8 @@ export class MatchingService {
   ): Promise<void> {
     if (!this.liveData || !params.canViewFinance) return;
     if (finance.exchange && finance.exchange.length > 0 && finance.fuelPrice !== undefined) return;
+    const prevFuelPrice = finance.fuelPrice;
+    const prevFuelPriceCurrency = finance.fuelPriceCurrency;
     try {
       const plates = inferTurkishProvincePlates([
         { country: params.originCountry, city: params.originCity },
@@ -166,6 +168,14 @@ export class MatchingService {
             : `${bundle.fuel.diesel.provider}:${bundle.fuel.diesel.effectiveDate}:${bundle.fuel.diesel.granularity}`,
           evidence: !isPartialCorridorFuel && bundle.fuel.diesel.provider.startsWith('EPDK') ? 'A' : 'B',
         };
+      }
+      // Only fuel price changes unconditionally invalidate cached estimates; FX snapshot compatibility
+      // (including unused third-party FX pairs vs required cross-currency rates) is checked by @freightos/matching.
+      if (
+        finance.fuelPrice !== prevFuelPrice
+        || finance.fuelPriceCurrency !== prevFuelPriceCurrency
+      ) {
+        finance.existingEstimate = null;
       }
     } catch {
       // Keep missing FX/fuel unset — NEVER substitute zero or synthetic values.
@@ -863,7 +873,7 @@ export class MatchingService {
       ? Math.max(0.5, (baselineTripRow.plannedDelivery.getTime() - baselineTripRow.plannedPickup.getTime()) / 86_400_000).toFixed(2)
       : '1.00';
     const baselineLoadedKm = input.baselineLoadedKm ?? (baselineTripRow?.freight.distanceKm != null ? String(baselineTripRow.freight.distanceKm) : undefined);
-    const baselineEmptyKm = input.baselineEmptyKm ?? '0';
+    const baselineEmptyKm = input.baselineEmptyKm;
     const baselinePayloadKg = input.baselinePayloadKg ?? baselineTripRow?.freight.weightKg ?? null;
 
     const baselineTrip = baselineTripRow && tripSnapshot && baselineLoadedKm !== undefined
