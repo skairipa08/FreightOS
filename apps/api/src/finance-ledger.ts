@@ -325,18 +325,24 @@ export class FinanceLedger {
 
   async overview(request: ApiRequest) {
     const scope = this.store.scoped(request);
-    const [entries, trips] = await this.store.db.$transaction([
+    const [entries, unreconciledCompletedCount, reconciledTrips] = await this.store.db.$transaction([
       this.store.db.financeEntry.findMany({ where: scope, orderBy: [{ transactionOn: 'desc' }, { id: 'desc' }], take: 100 }),
-      this.store.db.trip.findMany({ where: { ...scope, status: 'COMPLETED' }, select: {
-        id: true, vehicleId:true, vehiclePlate:true, reference:true, snapshot:true, startKm: true, endKm: true, startedAt: true, deliveredAt: true, plannedPickup: true, plannedDelivery: true,
-        financeEntries: { where: { reversedAt: null }, select: { id: true } },
-        financeReconciliations: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1, select: { details: true, estimate: { select: { currency: true, snapshot:true } } } },
-      } }),
+      this.store.db.trip.count({ where: { ...scope, status: 'COMPLETED', financeReconciliations: { none: {} } } }),
+      this.store.db.trip.findMany({
+        where: { ...scope, status: 'COMPLETED', financeReconciliations: { some: {} } },
+        orderBy: [{ deliveredAt: 'desc' }, { id: 'desc' }],
+        select: {
+          id: true, vehicleId:true, vehiclePlate:true, reference:true, snapshot:true, startKm: true, endKm: true, startedAt: true, deliveredAt: true, plannedPickup: true, plannedDelivery: true,
+          financeEntries: { where: { reversedAt: null }, select: { id: true } },
+          financeReconciliations: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1, select: { details: true, estimate: { select: { currency: true, snapshot:true } } } },
+        },
+      }),
     ], { isolationLevel: 'RepeatableRead' });
     const metrics = new Map<string, { currency:Currency; basis:'NET'|'GROSS'; revenue: Prisma.Decimal; cost: Prisma.Decimal; profitable: number; loss: number; km: number; withDistance: number; distanceCost: Prisma.Decimal }>();
     const fleet = [];
+    const FLEET_LIST_CAP = 100;
     let completeTrips = 0;
-    for (const trip of trips) {
+    for (const trip of reconciledTrips) {
       const closure = trip.financeReconciliations[0];
       if (!closure) continue;
       const details = closure.details as { signature: string; revenue: string; cost: string; input:Reconciliation;
@@ -355,13 +361,15 @@ export class FinanceLedger {
       if (profit.lt(0)) row.loss++;
       const km = auditTripMetrics(trip).km;
       if (km !== null && km > 0) { row.km += km; row.withDistance++; row.distanceCost = row.distanceCost.add(cost); }
-      const snap = trip.snapshot as {originCity?:string;destinationCity?:string;originCountry?:string;destinationCountry?:string};
-      fleet.push({tripId:trip.id, reference:trip.reference, vehicleId:trip.vehicleId,vehicle:trip.vehiclePlate,
-        route:snap.originCity && snap.destinationCity ? [snap.originCity,snap.originCountry,'→',snap.destinationCity,snap.destinationCountry].join(' ') : null,
-        customer:details.input.customer??null, currency, profit:money(profit), revenue:details.revenue,cost:details.cost,
-        waiting:details.waiting??[],basis,
-        economics:economics(details.revenue,details.cost,km,details.input.pickupOdometer!==undefined && trip.startKm!==null
-          ? details.input.pickupOdometer-trip.startKm : null)});
+      if (fleet.length < FLEET_LIST_CAP) {
+        const snap = trip.snapshot as {originCity?:string;destinationCity?:string;originCountry?:string;destinationCountry?:string};
+        fleet.push({tripId:trip.id, reference:trip.reference, vehicleId:trip.vehicleId,vehicle:trip.vehiclePlate,
+          route:snap.originCity && snap.destinationCity ? [snap.originCity,snap.originCountry,'→',snap.destinationCity,snap.destinationCountry].join(' ') : null,
+          customer:details.input.customer??null, currency, profit:money(profit), revenue:details.revenue,cost:details.cost,
+          waiting:details.waiting??[],basis,
+          economics:economics(details.revenue,details.cost,km,details.input.pickupOdometer!==undefined && trip.startKm!==null
+            ? details.input.pickupOdometer-trip.startKm : null)});
+      }
       metrics.set(key, row);
     }
     const totals = [...metrics.values()].map(row => ({
@@ -372,7 +380,7 @@ export class FinanceLedger {
     }));
     return {
       costs: entries.filter(row => row.kind === 'COST').map(showEntry), revenue: entries.filter(row => row.kind === 'REVENUE').map(showEntry),
-      fleet, incompleteTrips: trips.length - completeTrips, completeTrips, totals,
+      fleet, incompleteTrips: unreconciledCompletedCount + (reconciledTrips.length - completeTrips), completeTrips, totals,
     };
   }
 }

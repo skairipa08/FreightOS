@@ -56,6 +56,7 @@ import { postLedgerEntryInTx, reverseLedgerEntryInTx } from './finance-ledger';
 import type { ApiRequest } from './http';
 import { operationConflict, OperationsStore } from './operations-store';
 import { LocalPrivateStorageProvider } from './storage-provider';
+import { istanbulDate } from './istanbul-time';
 
 function serializeExtractionField(row: DocumentExtractionField): DocumentExtractionFieldView {
   return {
@@ -747,7 +748,7 @@ export class DocumentReconciliationService {
           }
         }
 
-        const todayUtc = new Date().toISOString().slice(0, 10);
+        const todayUtc = istanbulDate();
         const paymentStatus = isCreditNote
           ? 'UNPAID'
           : computeInvoicePaymentStatus({
@@ -1076,7 +1077,7 @@ export class DocumentReconciliationService {
           operationConflict('PAYMENT_EXCEEDS_INVOICE_GROSS', 'Ödenen toplam tutar alacak dekontu düşülmüş fatura brüt tutarını aşamaz.');
         }
 
-        const paidOnStr = input.paidOn ?? new Date().toISOString().slice(0, 10);
+        const paidOnStr = input.paidOn ?? istanbulDate();
 
         await tx.documentIdempotencyKey.create({
           data: {
@@ -1563,7 +1564,7 @@ export class DocumentReconciliationService {
         grossAmount: bal.effectiveGross.toFixed(4),
         paidAmount: nextPaid.toFixed(4),
         dueDate: invoice.dueDate ? invoice.dueDate.toISOString().slice(0, 10) : null,
-        todayUtc: new Date().toISOString().slice(0, 10),
+        todayUtc: istanbulDate(),
       });
 
       const updated = await tx.documentInvoice.update({
@@ -1637,7 +1638,7 @@ export class DocumentReconciliationService {
             grossAmount: bal.effectiveGross.toFixed(4),
             paidAmount: decimal(origInv.paidAmount.toString()).toFixed(4),
             dueDate: origInv.dueDate ? origInv.dueDate.toISOString().slice(0, 10) : null,
-            todayUtc: new Date().toISOString().slice(0, 10),
+            todayUtc: istanbulDate(),
           });
           await tx.documentInvoice.update({ where: { id: origInv.id }, data: { paymentStatus: nextOrigStatus } });
         }

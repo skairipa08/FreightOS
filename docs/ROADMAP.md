@@ -1,5 +1,9 @@
 # Yol haritası
 
+## [ZARVEKT-DEEP-HARDENING-01](audits/ZARVEKT_DEEP_HARDENING_01_REPORT.md) · 2027-01-01
+
+WP1–WP8 otonom derin sertleştirme kampanyası tamamlandı (`22` bulgu kapatıldı: `1` P0, `15` P1, `5` P2, `1` P3; `250` araçta `trips_overview` `p50` `199.08→22.50 ms`, `vehicles` `p50` `119.03→22.91 ms`, `finance_overview` boyut `−45.3%`). Sıradaki adımlar: bağımsız PR incelemesi, PR #103 (`feat/route-economics-fix-02`) ile koordinasyon, resmî `2027` KGM/YİD tarife PDF içe aktarımı, dış sağlayıcı/fiziksel cihaz doğrulaması ve `SEC05-07` registry digest imzalama. Üretim **NO-GO**, `LIVE_DATA_PRODUCTION_GATE=false`, `TR-ONLY-01`, `ZARVEKT`.
+
 ## [SEC-IMAGE-CLOSURE-01](security/SEC09_RELEASE_BLOCKERS.md) · 2026-12-31
 
 Caddy (22 HIGH), PostGIS/gosu (`CVE-2025-68121` + `sqlite-libs` 2 HIGH) ve ClamAV (3 HIGH) imaj bulguları kaynakta kapatıldı; `image-dispositions.json` sıfır aktif istisnaya (`matches: []`) indirildi (`expires_utc: 2027-01-15` uzatılmadı) ve CI'da `actions/attest-build-provenance` ile Valhalla SBOM/provenance manifest imzalama eklendi. Açık üretim engelleri: kurucu onaylı DNS/Cloudflare geçişi, kurumsal e-posta doğrulaması, barındırma seçimi, yetkili OCI registry manifest digest imzalama (`SEC05-07`) ve `LIVE_DATA_PRODUCTION_GATE=false` / `PILOT_OPERATIONAL_DOCUMENTS_ENABLED=false` kapıları.

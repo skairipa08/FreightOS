@@ -9,6 +9,7 @@ import { AuthorizationModule, OrganizationAccess } from './authorization';
 import { getPipelineStatus } from './fie-analytics';
 import { SchemaPipe, type ApiRequest } from './http';
 import { OperationsStore, OperationsStoreModule } from './operations-store';
+import { istanbulParts, istanbulPeriod } from './istanbul-time';
 
 const corridorQuerySchema = z.strictObject({
   currency: z.string().trim().length(3).toUpperCase().default('TRY'),
@@ -22,7 +23,8 @@ function isConsecutiveMonth(prev: string, cur: string): boolean {
 }
 
 function previousClosedMonthUtc(now = new Date()): string {
-  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+  const tr = istanbulParts(now);
+  const d = new Date(Date.UTC(tr.year, tr.month - 2, 1));
   return d.toISOString().slice(0, 7);
 }
 
@@ -595,7 +597,7 @@ export class AdminGeospatialController {
       return {
         status: 'ESTIMATED',
         modelVersion: 'mean-6m-v2',
-        targetMonth: new Date().toISOString().slice(0, 7),
+        targetMonth: istanbulPeriod(),
         consecutiveClosedMonths: trailing.length,
         requiredClosedMonths: 12,
         forecast: {

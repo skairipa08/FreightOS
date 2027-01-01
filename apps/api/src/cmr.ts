@@ -35,6 +35,7 @@ import type {
   Prisma,
 } from '@prisma/client';
 import { createHash, randomUUID } from 'node:crypto';
+import { istanbulDate } from './istanbul-time';
 import { AuditLogs } from './audit-logs';
 import { permits } from './authorization';
 import { generateCmrPdf } from './cmr-pdf';
@@ -367,7 +368,7 @@ export class CmrService {
         conditions?: string | null;
       };
 
-      const todayYmd = new Date().toISOString().slice(0, 10);
+      const todayYmd = istanbulDate();
       const originCountry = snap.originCountry.toUpperCase();
       const destinationCountry = snap.destinationCountry.toUpperCase();
       const isInternational = originCountry !== destinationCountry;

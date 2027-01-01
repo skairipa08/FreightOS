@@ -2,6 +2,10 @@
 
 ## Güncel çalışma durumu
 
+2027-01-01T11:15:00+03:00 · Antigravity · ZARVEKT-DEEP-HARDENING-01 · `REVIEW_REQUIRED` · `D:/FreightOS-Worktrees/zarvekt-deep-hardening-01` · `feat/zarvekt-deep-hardening-01` (initial baseline `8415ee9`, rebased onto `5b94978` PR #104; code commits `594c8ad`, `58599bd`, `4ef983c`, `71699e8`, `2764245`). `QUOTA_MONITORING_UNSUPPORTED`. Completed WP1–WP8; closed 22 verified findings (`H-01..H-22`: 1 P0, 15 P1, 5 P2, 1 P3). Final validation: `build` 7/7, `typecheck` 12/12, `lint` PASS (`0` errors, `0` map violations), `check:i18n` PASS, `test` 3/3 + 317/317, `test:migration` PASS, `test:integration` PASS (32 suites), `test:e2e:backend` 17/17, `test-gates.py` 11/11, `semgrep` 0 findings; `test:e2e` 76 passed / 3 skipped / 1 env-only (`map-demo.spec.ts:79` expected `503` without `CUSTOM_ROUTING_BASE_URL`). Temp Docker DB containers removed. Report: `docs/audits/ZARVEKT_DEEP_HARDENING_01_REPORT.md`. Next: independent PR review & CI check (do not auto-merge). Production NO-GO, `LIVE_DATA_PRODUCTION_GATE=false`, `PILOT_OPERATIONAL_DOCUMENTS_ENABLED=false`, `TR-ONLY-01`, `ZARVEKT`.
+
+## Previous sprint
+
 2026-12-31T15:20:00+03:00 · Antigravity · ZARVEKT-INFRA-CONSOLIDATION-01 · D:/FreightOS-Worktrees/zarvekt-infra-consolidation · feat/zarvekt-infra-consolidation (from 7add5ed). Audited PR #99 (5fe9ddd → 7add5ed) + local fe469b9 + main f51337b (FUEL-INTELLIGENCE-01 preserved). Enforced unique required FOS_INGRESS_PREFIX (/24: demo 172.30.251, staging 172.30.252, production 172.30.253, recovery-drill 172.30.250). Hardened compose.production.yaml + start-service.sh to fail closed NO-GO even without compose.no-go.yaml. Fixed tests/e2e/trust.spec.ts (/api/public-status 503). Production NO-GO, LIVE_DATA_PRODUCTION_GATE=false, TR-ONLY-01, ZARVEKT.
 
 ## Previous sprint

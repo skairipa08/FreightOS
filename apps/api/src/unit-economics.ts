@@ -10,6 +10,7 @@ import {
 import type { Prisma } from '@prisma/client';
 import type { z } from 'zod';
 import { day } from './billing-policy';
+import { istanbulMonthStartUtc, istanbulPeriod } from './istanbul-time';
 
 type Tx = Prisma.TransactionClient;
 export type MeterEventPayload = z.infer<typeof meterEventInput>;
@@ -96,7 +97,7 @@ export async function recordMeterEvent(tx: Tx, input: MeterEventPayload) {
     return { id: existing.id, deduplicated: true };
   }
   const sourceDate = new Date(input.sourceDate);
-  const period = sourceDate.toISOString().slice(0, 7);
+  const period = istanbulPeriod(sourceDate);
   const cost = calculateMeterCost(input.units, input.rateMinor, input.currency);
   const organizationId = input.isSharedOverhead ? null : (input.organizationId ?? null);
 
@@ -263,8 +264,8 @@ export function aggregateMeterEvents(events: MeterEventSummaryInput[], targetCur
 }
 
 export async function computeUnitEconomics(tx: Tx, policy: BillingPolicy, now = new Date()) {
-  const period = now.toISOString().slice(0, 7);
-  const periodStart = new Date(period + '-01T00:00:00Z');
+  const period = istanbulPeriod(now);
+  const periodStart = istanbulMonthStartUtc(period);
 
   const [meterRows, bills, ledgerRows] = await Promise.all([
     tx.serviceMeterEvent.findMany({

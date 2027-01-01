@@ -16,6 +16,7 @@ import { AuthorizationModule, OrganizationAccess } from './authorization';
 import { DatabaseModule } from './database';
 import { SchemaPipe, type ApiRequest } from './http';
 import { OperationsStore, OperationsStoreModule } from './operations-store';
+import { istanbulDate, istanbulParts } from './istanbul-time';
 
 const D = (v: string | number | Prisma.Decimal | bigint | null | undefined) =>
   new Prisma.Decimal(v === null || v === undefined ? 0 : typeof v === 'bigint' ? v.toString() : v);
@@ -101,9 +102,10 @@ function resolveDateWindows(q: z.infer<typeof querySchema>, now: Date): {
   isIncompleteCurrentMonth: boolean;
   explanation: string;
 } {
-  const y = now.getUTCFullYear();
-  const m = now.getUTCMonth();
-  const dom = now.getUTCDate();
+  const tr = istanbulParts(now);
+  const y = tr.year;
+  const m = tr.month - 1;
+  const dom = tr.day;
 
   if (q.period === 'custom') {
     if (!q.dateFrom || !q.dateTo) {
@@ -117,7 +119,7 @@ function resolveDateWindows(q: z.infer<typeof querySchema>, now: Date): {
     const days = Math.max(1, Math.round((toD.getTime() - fromD.getTime()) / 86_400_000) + 1);
     const prevEnd = new Date(fromD.getTime() - 86_400_000);
     const prevStart = new Date(prevEnd.getTime() - (days - 1) * 86_400_000);
-    const touchesToday = q.dateTo >= isoDate(now);
+    const touchesToday = q.dateTo >= istanbulDate(now);
     return {
       dateFrom: q.dateFrom,
       dateTo: q.dateTo,
@@ -277,7 +279,8 @@ function sanitizePeriodMonths(q: z.infer<typeof querySchema>, win: { dateFrom: s
   if (q.period === 'last_12m' || q.period === 'custom' || q.period === 'yoy') {
     return buildMonthSeries(win.dateFrom, win.dateTo);
   }
-  return buildMonthSeries(isoDate(startOfUtcMonth(now.getUTCFullYear(), now.getUTCMonth() - 11)), isoDate(now));
+  const tr = istanbulParts(now);
+  return buildMonthSeries(isoDate(startOfUtcMonth(tr.year, tr.month - 12)), istanbulDate(now));
 }
 
 function classifyActivities(activities: string[]): 'CARRIER' | 'SHIPPER' | 'FORWARDER' | 'MULTI_ACTIVITY' | 'UNCLASSIFIED' {
@@ -314,7 +317,7 @@ export class AdminFounderAnalyticsController {
     const monthsEndDate =
       q.period === 'last_12m' || q.period === 'custom' || q.period === 'yoy'
         ? win.dateTo
-        : isoDate(now);
+        : istanbulDate(now);
     const internalAdminIds = getExplicitInternalAdminIds();
     const offset = (q.page - 1) * q.pageSize;
 

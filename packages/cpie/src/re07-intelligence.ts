@@ -1,5 +1,6 @@
 import DecimalJs from 'decimal.js';
 import type { Exchange } from '@freightos/contracts';
+import { validSource } from './index';
 
 type Currency = Exchange['from'];
 
@@ -297,7 +298,9 @@ export function rankDeterministicActions(
       });
       continue;
     }
-    const rate = fx.exchange.find(r => r.from === f.currency && r.to === fx.targetCurrency && r.date === fx.day && r.source.evidence !== 'U');
+    const rate = fx.exchange.find(
+      r => r.from === f.currency && r.to === fx.targetCurrency && r.date === fx.day && validSource(r.source, fx.day) && dec(r.rate).gt(0),
+    );
     if (!rate) {
       unrankedMissingFx.push(f);
       continue;

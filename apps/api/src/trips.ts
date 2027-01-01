@@ -17,7 +17,7 @@ import { SchemaPipe, type ApiRequest } from './http';
 import { Contract } from './openapi';
 import { notice } from './marketplace-access';
 import { operationConflict, OperationsStore, OperationsStoreModule } from './operations-store';
-import { driverIdle, runningTrip, usesVehicle, vehicleBusy, vehicleIdle, verifyAssignment } from './trip-rules';
+import { driverIdle, runningTrip, usesVehicle, vehicleIdle, verifyAssignment } from './trip-rules';
 
 export function tripItem(row: TripRow) {
   return tripItemSchema.parse({ ...row, plannedPickup: row.plannedPickup.toISOString(), plannedDelivery: row.plannedDelivery.toISOString(),
@@ -138,81 +138,128 @@ class Trips {
 
   async overview(request: ApiRequest) {
     const scope = this.store.scoped(request);
+    const orgId = scope.organizationId;
     const isViewer = request.scope?.role === 'VIEWER';
     const now = new Date();
-    const soon = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
-    const assets = { ...scope, archivedAt: null };
-    const docScopeFilter = isViewer
-      ? { category: { notIn: ['INVOICE', 'FUEL_RECEIPT', 'TOLL_RECEIPT', 'TRANSPORT_CONTRACT'] as ('INVOICE' | 'FUEL_RECEIPT' | 'TOLL_RECEIPT' | 'TRANSPORT_CONTRACT')[] } }
-      : {};
-    const [company, activeFreight, totalVehicles, totalTrailers, availableVehicles, availableTrailers, runningVehicles, runningTrailers, availableDrivers,
-      plannedTrips, runningTrips, recentCompleted, upcoming,
-      unreconciledCompletedTrips, quarantinedDocuments, unverifiedDocuments, expiringSoonDocuments, pendingMarketInboundBids, pendingMarketBookings] = await this.store.db.$transaction([
-      this.store.db.organization.findFirst({ where: { id: scope.organizationId, memberships: scope.organization.memberships },
+    const soonIso = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const [
+      company,
+      activeFreight,
+      vehicleStatsRows,
+      availableDrivers,
+      tripStatsRows,
+      recentCompleted,
+      upcoming,
+      docStatsRows,
+      pendingMarketInboundBids,
+      pendingMarketBookings,
+    ] = await this.store.db.$transaction([
+      this.store.db.organization.findFirst({ where: { id: orgId, memberships: scope.organization.memberships },
         select: { timeZone: true } }),
       this.store.db.freightListing.count({ where: { ...scope, status: 'ACTIVE' } }),
-      this.store.db.vehicle.count({ where: assets }),
-      this.store.db.vehicle.count({ where: { ...assets, type: 'TRAILER' } }),
-      this.store.db.vehicle.count({ where: { ...assets, ...vehicleIdle, status: 'AVAILABLE' } }),
-      this.store.db.vehicle.count({ where: { ...assets, ...vehicleIdle, status: 'AVAILABLE', type: 'TRAILER' } }),
-      this.store.db.vehicle.count({ where: { ...assets, ...vehicleBusy } }),
-      this.store.db.vehicle.count({ where: { ...assets, ...vehicleBusy, type: 'TRAILER' } }),
-      this.store.db.driver.count({ where: { ...assets, ...driverIdle, status: 'AVAILABLE' } }),
-      this.store.db.trip.count({ where: { ...scope, status: 'PLANNED' } }),
-      this.store.db.trip.count({ where: { ...scope, ...runningTrip } }),
+      this.store.db.$queryRaw<Array<{
+        totalVehicles: number;
+        totalTrailers: number;
+        availableVehicles: number;
+        availableTrailers: number;
+        runningVehicles: number;
+        runningTrailers: number;
+      }>>`
+        WITH busy AS (
+          SELECT t."vehicleId" AS vid FROM "Trip" t
+          WHERE t."organizationId" = ${orgId}::uuid AND t."status" IN ('LOADING', 'IN_TRANSIT', 'DELIVERED')
+          UNION
+          SELECT t."trailerId" AS vid FROM "Trip" t
+          WHERE t."organizationId" = ${orgId}::uuid AND t."trailerId" IS NOT NULL AND t."status" IN ('LOADING', 'IN_TRANSIT', 'DELIVERED')
+        )
+        SELECT
+          COUNT(*)::int AS "totalVehicles",
+          COUNT(*) FILTER (WHERE v."type" = 'TRAILER')::int AS "totalTrailers",
+          COUNT(*) FILTER (WHERE v."status" = 'AVAILABLE' AND b.vid IS NULL)::int AS "availableVehicles",
+          COUNT(*) FILTER (WHERE v."type" = 'TRAILER' AND v."status" = 'AVAILABLE' AND b.vid IS NULL)::int AS "availableTrailers",
+          COUNT(*) FILTER (WHERE b.vid IS NOT NULL)::int AS "runningVehicles",
+          COUNT(*) FILTER (WHERE v."type" = 'TRAILER' AND b.vid IS NOT NULL)::int AS "runningTrailers"
+        FROM "Vehicle" v
+        LEFT JOIN busy b ON b.vid = v."id"
+        WHERE v."organizationId" = ${orgId}::uuid AND v."archivedAt" IS NULL
+      `,
+      this.store.db.driver.count({ where: { ...scope, archivedAt: null, ...driverIdle, status: 'AVAILABLE' } }),
+      this.store.db.$queryRaw<Array<{
+        plannedTrips: number;
+        runningTrips: number;
+        unreconciledCompletedTrips: number;
+      }>>`
+        SELECT
+          COUNT(*) FILTER (WHERE t."status" = 'PLANNED')::int AS "plannedTrips",
+          COUNT(*) FILTER (WHERE t."status" IN ('LOADING', 'IN_TRANSIT', 'DELIVERED'))::int AS "runningTrips",
+          CASE WHEN ${isViewer}::boolean THEN 0 ELSE
+            COUNT(*) FILTER (WHERE t."status" = 'COMPLETED' AND NOT EXISTS (
+              SELECT 1 FROM "FinanceReconciliation" r
+              WHERE r."organizationId" = t."organizationId" AND r."tripId" = t."id"
+            ))::int
+          END AS "unreconciledCompletedTrips"
+        FROM "Trip" t
+        WHERE t."organizationId" = ${orgId}::uuid
+      `,
       this.store.db.trip.findMany({ where: { ...scope, status: 'COMPLETED' }, orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }], take: 5 }),
       this.store.db.trip.findMany({ where: { ...scope, status: 'PLANNED', plannedPickup: { gte: now } },
         orderBy: [{ plannedPickup: 'asc' }, { id: 'asc' }], take: 5 }),
-      isViewer
-        ? this.store.db.trip.count({ where: { id: '00000000-0000-0000-0000-000000000000' } })
-        : this.store.db.trip.count({ where: { ...scope, status: 'COMPLETED', financeReconciliations: { none: {} } } }),
-      this.store.db.document.count({
-        where: {
-          ...scope,
-          ...docScopeFilter,
-          status: 'ACTIVE',
-          versions: { some: { quarantined: true } },
-        },
-      }),
-      this.store.db.document.count({
-        where: {
-          ...scope,
-          ...docScopeFilter,
-          status: 'ACTIVE',
-          verificationStatus: 'UNVERIFIED',
-        },
-      }),
-      this.store.db.document.count({
-        where: {
-          ...scope,
-          ...docScopeFilter,
-          status: 'ACTIVE',
-          validUntil: { not: null, lte: soon },
-        },
-      }),
+      this.store.db.$queryRaw<Array<{
+        quarantinedDocuments: number;
+        unverifiedDocuments: number;
+        expiringSoonDocuments: number;
+      }>>`
+        SELECT
+          COUNT(*) FILTER (WHERE EXISTS (
+            SELECT 1 FROM "DocumentVersion" dv
+            WHERE dv."organizationId" = d."organizationId" AND dv."documentId" = d."id" AND dv."quarantined" = true
+          ))::int AS "quarantinedDocuments",
+          COUNT(*) FILTER (WHERE d."verificationStatus" = 'UNVERIFIED')::int AS "unverifiedDocuments",
+          COUNT(*) FILTER (WHERE d."validUntil" IS NOT NULL AND d."validUntil" <= ${soonIso}::date)::int AS "expiringSoonDocuments"
+        FROM "Document" d
+        WHERE d."organizationId" = ${orgId}::uuid
+          AND d."status" = 'ACTIVE'
+          AND (NOT ${isViewer}::boolean OR d."category"::text NOT IN ('INVOICE', 'FUEL_RECEIPT', 'TOLL_RECEIPT', 'TRANSPORT_CONTRACT'))
+      `,
       this.store.db.freightBid.count({
         where: {
-          listing: { organizationId: scope.organizationId, status: 'PUBLISHED' },
+          listing: { organizationId: orgId, status: 'PUBLISHED' },
           status: { in: ['SUBMITTED', 'REVISED'] },
         },
       }),
       this.store.db.transportBooking.count({
         where: {
           status: 'PENDING',
-          OR: [{ carrierId: scope.organizationId }, { listing: { organizationId: scope.organizationId } }],
+          OR: [{ carrierId: orgId }, { listing: { organizationId: orgId } }],
         },
       }),
     ], { isolationLevel: 'RepeatableRead' });
     if (!company) throw new NotFoundException();
-    return { ...company, activeFreight, totalVehicles, totalTrailers, availableVehicles, runningVehicles, availableDrivers, plannedTrips, runningTrips,
-      motorVehicles: totalVehicles - totalTrailers, availableMotorVehicles: availableVehicles - availableTrailers,
-      runningMotorVehicles: runningVehicles - runningTrailers,
-      recentCompleted: recentCompleted.map(tripItem), upcoming: upcoming.map(tripItem),
+    const vs = vehicleStatsRows[0] ?? {
+      totalVehicles: 0, totalTrailers: 0, availableVehicles: 0, availableTrailers: 0, runningVehicles: 0, runningTrailers: 0,
+    };
+    const ts = tripStatsRows[0] ?? { plannedTrips: 0, runningTrips: 0, unreconciledCompletedTrips: 0 };
+    const ds = docStatsRows[0] ?? { quarantinedDocuments: 0, unverifiedDocuments: 0, expiringSoonDocuments: 0 };
+    return {
+      ...company,
+      activeFreight,
+      totalVehicles: vs.totalVehicles,
+      totalTrailers: vs.totalTrailers,
+      availableVehicles: vs.availableVehicles,
+      runningVehicles: vs.runningVehicles,
+      availableDrivers,
+      plannedTrips: ts.plannedTrips,
+      runningTrips: ts.runningTrips,
+      motorVehicles: vs.totalVehicles - vs.totalTrailers,
+      availableMotorVehicles: vs.availableVehicles - vs.availableTrailers,
+      runningMotorVehicles: vs.runningVehicles - vs.runningTrailers,
+      recentCompleted: recentCompleted.map(tripItem),
+      upcoming: upcoming.map(tripItem),
       actionSummary: {
-        unreconciledCompletedTrips,
-        quarantinedDocuments,
-        unverifiedDocuments,
-        expiringSoonDocuments,
+        unreconciledCompletedTrips: ts.unreconciledCompletedTrips,
+        quarantinedDocuments: ds.quarantinedDocuments,
+        unverifiedDocuments: ds.unverifiedDocuments,
+        expiringSoonDocuments: ds.expiringSoonDocuments,
         pendingMarketInboundBids,
         pendingMarketBookings,
       },

@@ -207,6 +207,9 @@ export function evaluateRequirementRules(params: {
           daysToday !== null && daysToday >= 0 && daysTransport !== null && daysTransport < 0
             ? `DOCUMENT_EXPIRES_BEFORE_PLANNED_TRANSPORT_${rule.requiredCategory}`
             : `DOCUMENT_EXPIRED_${rule.requiredCategory}`;
+      } else if (doc.validFrom !== null && doc.validFrom > context.plannedTransportDate) {
+        complianceStatus = 'PENDING_REVIEW';
+        reasonCode = `DOCUMENT_NOT_YET_EFFECTIVE_${rule.requiredCategory}`;
       } else if (doc.verificationStatus === 'VERIFICATION_UNAVAILABLE') {
         complianceStatus = 'VERIFICATION_UNAVAILABLE';
         reasonCode = `VERIFICATION_UNAVAILABLE_${rule.requiredCategory}`;

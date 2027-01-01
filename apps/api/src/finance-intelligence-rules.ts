@@ -5,6 +5,7 @@ import {
 } from '@freightos/contracts';
 import { decimal, isFixed, money } from './cpie';
 import { classifyAgingBucket, computeDaysBetweenUtc } from './receivables-helpers';
+import { istanbulDate, istanbulParts } from './istanbul-time';
 
 export type Dec = ReturnType<typeof decimal>;
 
@@ -36,8 +37,9 @@ export function decodeIndexCursor(cursor?: string): number {
 }
 
 export function defaultDateRange(now = new Date()): { from: string; to: string } {
-  const to = now.toISOString().slice(0, 10);
-  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 5, 1));
+  const to = istanbulDate(now);
+  const tr = istanbulParts(now);
+  const start = new Date(Date.UTC(tr.year, tr.month - 6, 1));
   return { from: start.toISOString().slice(0, 10), to };
 }
 

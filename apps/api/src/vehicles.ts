@@ -82,23 +82,42 @@ class Vehicles {
         ...(normalizedPlate(search.toUpperCase()) ? [{ plateKey: { contains: normalizedPlate(search.toUpperCase()) } }] : []),
       ] : undefined,
     };
-    const active = { ...scope, archivedAt: null };
-    const available = { ...active, ...vehicleIdle, status: 'AVAILABLE' } satisfies Prisma.VehicleWhereInput;
-    const carryingUnits = { ...available, type: { in: ['VAN', 'RIGID'] } } satisfies Prisma.VehicleWhereInput;
-    const [rows, total, activeCount, availableCount, onTrip, maintenance, capacity, unknownPayloadCount] = await this.store.db.$transaction([
+    const orgId = scope.organizationId;
+    const [rows, total, metricRows] = await this.store.db.$transaction([
       this.store.db.vehicle.findMany({ where, orderBy: [orders[query.sort], { id: 'asc' }], include: assignments,
         skip: (query.page - 1) * query.limit, take: query.limit }),
       this.store.db.vehicle.count({ where }),
-      this.store.db.vehicle.count({ where: active }),
-      this.store.db.vehicle.count({ where: available }),
-      this.store.db.vehicle.count({ where: { ...active, ...vehicleBusy } }),
-      this.store.db.vehicle.count({ where: { ...active, status: 'MAINTENANCE' } }),
-      this.store.db.vehicle.aggregate({ where: carryingUnits, _sum: { payloadKg: true } }),
-      this.store.db.vehicle.count({ where: { ...carryingUnits, payloadKg: null } }),
+      this.store.db.$queryRaw<Array<{
+        total: number;
+        available: number;
+        onTrip: number;
+        maintenance: number;
+        knownPayloadKg: number | null;
+        unknownPayloadCount: number;
+      }>>`
+        WITH busy AS (
+          SELECT t."vehicleId" AS vid FROM "Trip" t
+          WHERE t."organizationId" = ${orgId}::uuid AND t."status" IN ('LOADING', 'IN_TRANSIT', 'DELIVERED')
+          UNION
+          SELECT t."trailerId" AS vid FROM "Trip" t
+          WHERE t."organizationId" = ${orgId}::uuid AND t."trailerId" IS NOT NULL AND t."status" IN ('LOADING', 'IN_TRANSIT', 'DELIVERED')
+        )
+        SELECT
+          COUNT(*)::int AS "total",
+          COUNT(*) FILTER (WHERE v."status" = 'AVAILABLE' AND b.vid IS NULL)::int AS "available",
+          COUNT(*) FILTER (WHERE b.vid IS NOT NULL)::int AS "onTrip",
+          COUNT(*) FILTER (WHERE v."status" = 'MAINTENANCE')::int AS "maintenance",
+          SUM(v."payloadKg") FILTER (WHERE v."status" = 'AVAILABLE' AND b.vid IS NULL AND v."type" IN ('VAN', 'RIGID'))::int AS "knownPayloadKg",
+          COUNT(*) FILTER (WHERE v."status" = 'AVAILABLE' AND b.vid IS NULL AND v."type" IN ('VAN', 'RIGID') AND v."payloadKg" IS NULL)::int AS "unknownPayloadCount"
+        FROM "Vehicle" v
+        LEFT JOIN busy b ON b.vid = v."id"
+        WHERE v."organizationId" = ${orgId}::uuid AND v."archivedAt" IS NULL
+      `,
     ], { isolationLevel: 'RepeatableRead' });
+    const m = metricRows[0] ?? { total: 0, available: 0, onTrip: 0, maintenance: 0, knownPayloadKg: null, unknownPayloadCount: 0 };
     return { items: rows.map(serialize), total, page: query.page, limit: query.limit, metrics: {
-      total: activeCount, available: availableCount, onTrip, maintenance,
-      knownPayloadKg: capacity._sum.payloadKg, unknownPayloadCount,
+      total: m.total, available: m.available, onTrip: m.onTrip, maintenance: m.maintenance,
+      knownPayloadKg: m.knownPayloadKg, unknownPayloadCount: m.unknownPayloadCount,
     } };
   }
 

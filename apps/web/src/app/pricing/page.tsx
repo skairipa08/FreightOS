@@ -199,7 +199,12 @@ function Pricing() {
               ))}
             </div>
             <h2>{t('Plan karşılaştırması', 'Compare plans')}</h2>
-            <div className="price-scroll">
+            <div
+              className="price-scroll"
+              tabIndex={0}
+              role="region"
+              aria-label={t('Plan karşılaştırması tablosu', 'Plan comparison table')}
+            >
               <table>
                 <thead>
                   <tr>

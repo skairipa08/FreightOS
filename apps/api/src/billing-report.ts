@@ -20,6 +20,7 @@ export async function analytics(tx: Prisma.TransactionClient, currency: string, 
       kind: { in: ['carrier', 'shipper', 'infrastructure', 'acquisition', 'partner', 'optionalFee', 'payment'] },
     },
     orderBy: { createdAt: 'asc' },
+    select: { organizationId: true, kind: true, createdAt: true, endsAt: true, payload: true },
   });
   const start = new Date(now.getTime() - 30 * day);
   const terms = rows

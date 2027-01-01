@@ -10,6 +10,7 @@ import {
 } from '@freightos/contracts';
 import type { Prisma } from '@prisma/client';
 import type { ApiRequest } from './http';
+import { istanbulMonthStartUtc, istanbulNextMonthStartUtc, istanbulPeriod } from './istanbul-time';
 
 type Tx = Prisma.TransactionClient;
 export const day = 86400000;
@@ -37,12 +38,13 @@ export function contractEnd(start: Date, yearly: boolean) {
   return end;
 }
 export async function usage(tx: Tx, organizationId: string, now = new Date()) {
-  const period = now.toISOString().slice(0, 7);
-  const from = new Date(period + '-01T00:00:00Z');
+  const period = istanbulPeriod(now);
+  const from = istanbulMonthStartUtc(period);
+  const to = istanbulNextMonthStartUtc(period);
   const [vehicles, listings, files, counters] = await Promise.all([
     tx.vehicle.count({ where: { organizationId, archivedAt: null, type: { not: 'TRAILER' } } }),
     tx.marketplaceListing.count({
-      where: { organizationId, publishedAt: { gte: from, lt: contractEnd(from, false) } },
+      where: { organizationId, publishedAt: { gte: from, lt: to } },
     }),
     tx.documentVersion.aggregate({
       where: { organizationId, NOT: { storageKey: { startsWith: 'PURGED_ANONYMIZED:' } } },
@@ -145,7 +147,7 @@ export async function activate(
   });
   const duration = p[program === 'pilot' ? 'pilotDays' : program === 'solo' ? 'soloDays' : 'trialDays'];
   const endsAt = overrideEnd ?? new Date(now.getTime() + duration * day);
-  if (endsAt <= new Date() && (program === 'pilot' || pilotOverride)) conflict('INVALID_DATES');
+  if (endsAt <= now && (program === 'pilot' || pilotOverride)) conflict('INVALID_DATES');
   if (program === 'solo') {
     if (!pilotOverride && p.soloEnrollmentPaused) conflict('SOLO_ENROLLMENT_PAUSED');
     const fleet = await tx.vehicle.findMany({
@@ -191,12 +193,12 @@ export async function activate(
     );
   }
 }
-export async function protectSolo(tx: Tx, organizationId: string) {
+export async function protectSolo(tx: Tx, organizationId: string, now = new Date()) {
   const last = await tx.billingEntry.findFirst({
     where: { organizationId, kind: 'carrier' },
     orderBy: { createdAt: 'desc' },
   });
-  if (last?.endsAt && last.endsAt > new Date() && termSchema.parse(last.payload).program === 'solo')
+  if (last?.endsAt && last.endsAt > now && termSchema.parse(last.payload).program === 'solo')
     conflict('SOLO_VEHICLE_LOCKED');
 }
 export function legalAllowed(policy: BillingPolicy, key: keyof BillingPolicy['legal']) {
