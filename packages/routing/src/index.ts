@@ -1,3 +1,4 @@
+export * from './truck-plan';
 export * from './capabilities';
 export * from './policy';
 export * from './vehicle-profile';
