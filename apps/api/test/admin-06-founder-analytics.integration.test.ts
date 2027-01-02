@@ -6,6 +6,7 @@ import { Prisma, PrismaClient } from '@prisma/client';
 import { createApp } from '../src/app';
 import { hashPassword } from '../src/auth';
 import { Database } from '../src/database';
+import { istanbulParts } from '../src/istanbul-time';
 import { elevateForTest } from './security-fixture';
 
 const run = process.env.RUN_DB_INTEGRATION_TESTS === 'true';
@@ -744,9 +745,9 @@ test('ADMIN-06 Founder Analytics: auth, membership history, ledger, cashflow, MR
   const gbpBurn = new Prisma.Decimal(resGbp.body.unitEconomics.netBurnRate.value ?? '0');
   const gbpClosing = new Prisma.Decimal(resGbp.body.cashFlow.closingBalance);
   const gbpOpNeg = new Prisma.Decimal(resGbp.body.cashFlow.operatingNetCashFlow).abs();
-  const nowUtc = new Date();
-  const daysInCurMonth = new Date(Date.UTC(nowUtc.getUTCFullYear(), nowUtc.getUTCMonth() + 1, 0)).getUTCDate();
-  const exactMtdMonths = new Prisma.Decimal(nowUtc.getUTCDate()).div(daysInCurMonth);
+  const nowIst = istanbulParts(new Date());
+  const daysInCurMonth = new Date(Date.UTC(nowIst.year, nowIst.month, 0)).getUTCDate();
+  const exactMtdMonths = new Prisma.Decimal(nowIst.day).div(daysInCurMonth);
   assert.ok(gbpBurn.gt(0), 'Operating burn rate MUST stay positive even when founder funding makes total cash positive');
   assert.equal(gbpBurn.toFixed(2), gbpOpNeg.div(exactMtdMonths).toFixed(2));
   assert.equal(resGbp.body.unitEconomics.netBurnRate.calculationScope, 'COMPANY_WIDE');
