@@ -13,19 +13,25 @@ type Identity = { org: string; trip: string; public_key: string; seq: number; la
 
 function deny(): never { throw new Error('TELEMETRY_DENIED'); }
 
-// Private host only. The host must authorize the dispatcher and verify possession
-// of the public key out of band. No network listener or unsigned OsmAnd fallback.
+// Private host only. The trusted host authorizes the dispatcher and trip.
+// No network listener or unsigned OsmAnd fallback.
 export function telemetry(db: PrismaClient, authorizedOrg: string) {
   if (process.env.NODE_ENV !== 'test') deny();
   const org = z.uuid().parse(authorizedOrg);
+  let bucket = 0, attempts = 0;
   return {
-    async enroll(tripId: string, pem: string) {
+    async enroll(tripId: string, pem: string, prove: (challenge: string) => Promise<string>) {
       const trip = z.uuid().parse(tripId);
       if (!pem.startsWith('-----BEGIN PUBLIC KEY-----') || pem.length > 256) deny();
       const key = createPublicKey(pem);
       if (key.asymmetricKeyType !== 'ed25519') deny();
       const canonical = key.export({type:'spki',format:'pem'}).toString();
       const device = randomUUID();
+      const deadline = Date.now()+60000;
+      const challenge = JSON.stringify(['enroll-v1',org,trip,device,deadline]);
+      const proof = await prove(challenge);
+      if (Date.now() > deadline || proof.length > 100 ||
+          !verify(null,Buffer.from(challenge),key,Buffer.from(proof,'base64url'))) deny();
       await db.$executeRaw`INSERT INTO private_device (id,org,trip,public_key)
         VALUES (${device},${org},${trip},${canonical})`;
       return device;
@@ -34,6 +40,9 @@ export function telemetry(db: PrismaClient, authorizedOrg: string) {
       await db.$executeRaw`UPDATE private_device SET revoked=true WHERE org=${org} AND id=${device}`;
     },
     async ingest(body: string, signature: string) {
+      const minute = Math.floor(Date.now()/60000);
+      if (minute !== bucket) { bucket = minute; attempts = 0; }
+      if (++attempts > 120) deny();
       if (body.length > 1024 || signature.length > 100) deny();
       const fix = packet.parse(JSON.parse(body));
       const ok = await db.$transaction(async tx => {

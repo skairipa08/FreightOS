@@ -22,7 +22,10 @@ test('private signed telemetry and tenant isolation', async t=>{
   await db.$executeRaw`CREATE TABLE private_fix(org text,device text,seq float8,body text,PRIMARY KEY(org,device,seq))`;
   const {privateKey,publicKey}=generateKeyPairSync('ed25519');
   const a=telemetry(db,randomUUID()), b=telemetry(db,randomUUID()),trip=randomUUID();
-  const device=await a.enroll(trip,publicKey.export({type:'spki',format:'pem'}));
+  const pem=publicKey.export({type:'spki',format:'pem'});
+  await assert.rejects(a.enroll(trip,pem,async()=> 'invalid'));
+  const device=await a.enroll(trip,pem,async challenge=>
+    sign(null,Buffer.from(challenge),privateKey).toString('base64url'));
   const fix={protocol:'signed-fix-v1',device,trip,sequence:1,at:Date.now()-20000,lat:41,lon:29,accuracy:5};
   function send(client,changes={},key=privateKey){
     const body=JSON.stringify({...fix,...changes});
