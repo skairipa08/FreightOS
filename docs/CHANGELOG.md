@@ -1,5 +1,9 @@
 # Changelog
 
+## 2027-01-02 · [ADOPTION-03](ADOPTION_03.md)
+
+Added advisory truck matrix and solver replay, service scheduling, web command persistence, private telemetry experiments and tracking endpoint protections.
+
 ## 2026-12-31 · [SEC-IMAGE-CLOSURE-01](security/SEC09_RELEASE_BLOCKERS.md) (Caddy/PostGIS/ClamAV Remediation & CI Provenance)
 
 Added `infrastructure/deploy/Dockerfile.caddy` (pinned Caddy `v2.11.9` commit `0d98caea58f794f88e709b1bef2880996a471bca` with verified tarball SHA-256, `golang:1.27.5-alpine3.25`, `alpine:3.25.1`, `GOSUMDB=sum.golang.org` upgrades for `smallstep/certificates@v0.31.0`, `klauspost/compress@v1.21.0`, and `golang.org/x/net@v0.65.0`, non-root `USER 1000:1000`), removing all 22 Caddy HIGH CVEs. Enforced `sqlite-libs>=3.54.1-r2` in `Dockerfile.postgis` (fixing `CVE-2026-154739`/`CVE-2026-154740` alongside Go `1.27.5` `gosu`). Wired `Dockerfile.caddy` into `compose.production.yaml`, `infrastructure/corporate/compose.yaml`, `runtime-smoke.py`, `scan-images.sh`, `image-gate.py`, and `rc03.unit.test.ts`; updated stale Debian digest in `scripts/security/testcontainers-interrupt.cjs`. Cleared all stale exceptions in `scripts/security/image-dispositions.json` (`matches: []`, `expires_utc: 2027-01-15` unchanged). Added `scripts/security/write-provenance-manifest.py` and least-privilege `attest-provenance` job in `.github/workflows/security.yml` using SHA-pinned `actions/attest-build-provenance@v4.2.2` (`push-to-registry: false`). Preserved `TR-ONLY-01`, `ZARVEKT`, production **NO-GO**, and disabled live-data/document gates.

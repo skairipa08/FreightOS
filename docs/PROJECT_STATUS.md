@@ -1,5 +1,9 @@
 # FreightOS project status
 
+## 2027-01-02 · [ADOPTION-03](ADOPTION_03.md)
+
+Review required. Web only, TR-ONLY-01 and NO-GO. No provider activation, shared database changes or new production services.
+
 ## [SEC-IMAGE-CLOSURE-01](security/SEC09_RELEASE_BLOCKERS.md) · 2026-12-31 (İmaj CVE Kapanışı ve CI Provenance Attestation)
 
 NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`, `PILOT_OPERATIONAL_DOCUMENTS_ENABLED=false`). `origin/main` (`c7cde0e`) üzerinden izole `feat/sec-image-closure-01` dalında tamamlandı; **TR-ONLY-01** ve **ZARVEKT** korundu. `infrastructure/deploy/Dockerfile.caddy` (sabit `v2.11.9` kaynak arşiv SHA-256 doğrulamalı, `golang:1.27.5-alpine3.25`, `alpine:3.25.1`, `smallstep/certificates@v0.31.0`, `klauspost/compress@v1.21.0`, `golang.org/x/net@v0.65.0`, `USER 1000:1000`) ile 22 Caddy HIGH CVE kapatıldı. `Dockerfile.postgis` (`gosu` Go `1.27.5`, `krb5-libs>=1.22.5-r0`, `sqlite-libs>=3.54.1-r2`), `Dockerfile.clamav` (`busybox`/`ssl_client` `1.38.0-r13`) ve `valhalla` Trivy `0.77.0` `--release` taramasında `0` HIGH/CRITICAL döndü. `scripts/security/image-dispositions.json` içindeki tüm istisna listeleri sıfırlandı (`matches: []`, `expires_utc: 2027-01-15` uzatılmadı). CI'da `write-provenance-manifest.py` + `actions/attest-build-provenance` ile provenance manifesti ve Valhalla SBOM imzalama eklendi; imzalı **OCI registry manifest digest** yayınlama onayı dışındaki üretim engeli (`SEC05-07`) açık tutulur.

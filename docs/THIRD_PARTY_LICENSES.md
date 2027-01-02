@@ -1,5 +1,9 @@
 # Third-party inventory
 
+## 2027-01-02 · [ADOPTION-03](ADOPTION_03.md)
+
+No new shipping dependency. See the [scoped SBOM](ADOPTION_03.sbom.json) and solver distribution hold. Preserve existing MIT and Apache notices. No Fleetbase or Navigator source imported.
+
 2026-12-31 · `FUEL-INTELLIGENCE-01`: Extracted nationwide Turkish OSM fuel station catalog (`packages/routing/src/data/tr-fuel-stations-data.ts`, `1,200` stations across `81` provinces; `1,109` explicit diesel, `22` explicit AdBlue, `0` fabricated pump prices or unverified HGV tags) from `turkey-latest.osm.pbf` (`MD5: a1a0119710114b7ca5b20ec9da4b2c0d`, `ODbL-1.0`, `© OpenStreetMap contributors`) via `infrastructure/valhalla/extract_tr_fuel_stations.py`. No new npm dependencies added.
 
 2026-12-31 · `LEGACY-CLOSURE-01`: Updated scoped overrides to `archiver-utils@5.0.2>glob@15.0.14` (BlueOak-1.0.0) and `glob@15.0.14>minimatch@11.0.26` (BlueOak-1.0.0) to resolve `GHSA-w4g8-mp59-hhc3` (CWE-863, low, published 2026-12-31T00:30Z). Scoped exact-version `minimumReleaseAgeExclude` in `pnpm-workspace.yaml` pins `glob@15.0.14`, `minimatch@11.0.26`, and already-locked `@isaacs/nonrecursive-glob-match@1.1.14` until 7-day maturity (`2027-01-01T21:53Z` / `2027-01-04T22:06Z`).
