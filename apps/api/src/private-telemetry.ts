@@ -62,3 +62,51 @@ export function telemetry(db: PrismaClient, authorizedOrg: string) {
     },
   };
 }
+
+type Zone = { south: number; north: number; west: number; east: number; version: string };
+
+// Advisory events projected from one authenticated stream. A fresh pair is
+// required on either side of the boundary. Silence never establishes dwell.
+export function zoneEvents(fixes: Fix[], zone: Zone, now: number) {
+  const events: { key: string; kind: string; at: number }[] = [];
+  let inside = false;
+  let pending = 0, entered = 0, last = 0, sequence = 0;
+  let dwelled = false;
+  for (const fix of fixes) {
+    if (fix.device !== fixes[0].device || fix.trip !== fixes[0].trip ||
+        fix.sequence <= sequence || fix.at <= last || fix.at > now || now - fix.at > 90000) continue;
+    if (fix.at - last > 30000) {
+      pending = 0;
+      entered = 0;
+      inside = false;
+    }
+    last = fix.at;
+    sequence = fix.sequence;
+    const margin = Math.min(fix.lat-zone.south,zone.north-fix.lat,fix.lon-zone.west,zone.east-fix.lon);
+    // Conservative angular dead band for the TR pilot. No road metric.
+    if (fix.accuracy > 20 || Math.abs(margin) < 0.0003) {
+      pending = entered = 0;
+      continue;
+    }
+    const emit = (kind: string) => events.push({
+      kind, at: fix.at, key: [fix.device, fix.trip, zone.version, fix.sequence, kind].join(':'),
+    });
+    if ((margin > 0) !== inside) {
+      if (!pending) pending = fix.at;
+      if (fix.at - pending < 10000) continue;
+      inside = !inside;
+      emit(inside ? 'ENTRY' : 'EXIT');
+      emit(inside ? 'ARRIVAL' : 'DEPARTURE');
+      entered = inside ? fix.at : 0;
+      dwelled = false;
+    } else if (inside && !dwelled) {
+      if (pending || !entered) entered = fix.at;
+      if (fix.at - entered >= 30000) {
+        emit('DWELL');
+        dwelled = true;
+      }
+    }
+    pending = 0;
+  }
+  return events;
+}

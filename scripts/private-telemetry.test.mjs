@@ -2,7 +2,7 @@ import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import prisma from '../apps/api/node_modules/@prisma/client/index.js';
-import { telemetry } from '../apps/api/src/private-telemetry.ts';
+import { telemetry, zoneEvents } from '../apps/api/src/private-telemetry.ts';
 
 test('private signed telemetry and tenant isolation', async t=>{
   const url = new URL(process.env.TEST_DATABASE_URL);
@@ -42,6 +42,14 @@ test('private signed telemetry and tenant isolation', async t=>{
   await send(a,next);
   assert.equal((await a.history(device,trip)).length,2);
   assert.deepEqual(await b.history(device,trip),[]);
+  const zone={version:'dock-v1',south:40.99,north:41.01,west:28.99,east:29.01};
+  assert.deepEqual(zoneEvents(await a.history(device,trip),zone,Date.now()).map(x=>x.kind),['ENTRY','ARRIVAL']);
+  const now=Date.now();
+  const positions=[41,41.00999,41,41,41,41,42,42].map((lat,i)=>({
+    ...fix, sequence:i+1, lat, at:now-80000+[0,5,10,20,35,50,60,72][i]*1000,
+  }));
+  assert.deepEqual(zoneEvents(positions,zone,now).map(x=>x.kind),['ENTRY','ARRIVAL','DWELL','EXIT','DEPARTURE']);
+  assert.deepEqual(zoneEvents(positions,zone,now+100000),[]);
   await b.revoke(device);
   assert.equal((await a.history(device,trip)).length,2);
   await a.revoke(device);
