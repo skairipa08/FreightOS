@@ -290,14 +290,34 @@ export class CandidateFinder {
       };
     });
 
+    // Pre-index complianceDocs by (category:entityKind:entityId) to avoid O(N*M) scans on 1k+ fleets
+    const complianceDocsByKey = new Map<string, typeof complianceDocs>();
+    for (const d of complianceDocs) {
+      for (const l of d.links) {
+        const idxKey = `${d.category}:${l.entityKind}:${l.entityId}`;
+        const bucket = complianceDocsByKey.get(idxKey);
+        if (bucket) bucket.push(d);
+        else complianceDocsByKey.set(idxKey, [d]);
+      }
+    }
+
     const evaluateDocFlags = (
       entityKinds: readonly ('VEHICLE' | 'TRAILER' | 'DRIVER')[],
       entityId: string,
       category: 'ADR_CERTIFICATE' | 'DRIVER_LICENSE',
     ) => {
-      const matched = complianceDocs.filter(
-        d => d.category === category && d.links.some(l => entityKinds.includes(l.entityKind as 'VEHICLE' | 'TRAILER' | 'DRIVER') && l.entityId === entityId),
-      );
+      const seen = new Set<string>();
+      const matched: typeof complianceDocs = [];
+      for (const kind of entityKinds) {
+        const bucket = complianceDocsByKey.get(`${category}:${kind}:${entityId}`);
+        if (!bucket) continue;
+        for (const d of bucket) {
+          if (!seen.has(d.id)) {
+            seen.add(d.id);
+            matched.push(d);
+          }
+        }
+      }
       if (matched.length === 0) return { hasAny: false, verified: false, expiredOrRejected: false };
       const isDocExpiredOrRejected = (d: (typeof matched)[number]) =>
         d.verificationStatus === 'EXPIRED'

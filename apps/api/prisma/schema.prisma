@@ -532,6 +532,7 @@ model TransportBooking {
   @@unique([carrierId, freightId])
   @@index([listingId, status, expiresAt])
   @@index([carrierId, selectedAt, id])
+  @@index([carrierId, status])
 }
 
 model BookingFeedback {
@@ -692,6 +693,8 @@ model Vehicle {
   @@unique([organizationId, plateCountry, plateKey])
   @@unique([organizationId, id])
   @@index([organizationId, archivedAt, status, id])
+  @@index([organizationId, archivedAt, plate, id])
+  @@index([organizationId, archivedAt, createdAt, id])
   @@index([catalogVariantId])
 }
 
@@ -816,6 +819,8 @@ model Driver {
 
   @@unique([organizationId, id])
   @@index([organizationId, archivedAt, status, id])
+  @@index([organizationId, archivedAt, lastName, firstName, id])
+  @@index([organizationId, archivedAt, createdAt, id])
 }
 
 enum TripStatus {
@@ -881,6 +886,10 @@ model Trip {
 
   @@unique([organizationId, reference])
   @@index([organizationId, status, plannedPickup, id])
+  @@index([organizationId, status, deliveredAt, id])
+  @@index([organizationId, status, updatedAt, id])
+  @@index([organizationId, createdAt, id])
+  @@index([organizationId, plannedDelivery, id])
   @@index([organizationId, vehicleId, plannedPickup, plannedDelivery])
   @@index([organizationId, trailerId, plannedPickup, plannedDelivery])
   @@index([organizationId, driverId, plannedPickup, plannedDelivery])
@@ -998,6 +1007,8 @@ model FinanceEntry {
   @@unique([organizationId, id])
   @@unique([organizationId, kind, externalRef])
   @@index([organizationId, tripId, kind, transactionOn])
+  @@index([organizationId, transactionOn, id])
+  @@index([organizationId, category, reversedAt, transactionOn])
 }
 
 model FinanceReconciliation {
@@ -1173,6 +1184,7 @@ model RouteSnapshot {
   @@index([organizationId, tripId, createdAt])
   @@index([organizationId, listingId, createdAt])
   @@index([organizationId, createdAt])
+  @@index([organizationId, routeStatus, createdAt])
 }
 
 model RouteAlternative {
@@ -1611,6 +1623,7 @@ model DocumentVersion {
   @@unique([documentId, versionNumber])
   @@unique([organizationId, id])
   @@index([organizationId, contentHash])
+  @@index([organizationId, documentId, quarantined])
 }
 
 model DocumentLink {

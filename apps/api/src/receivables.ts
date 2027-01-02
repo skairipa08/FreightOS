@@ -613,29 +613,25 @@ export class ReceivablesService {
         }
       }
 
-      let createdCount = 0;
-      for (const c of candidates) {
-        const existing = await tx.complianceAlert.findUnique({
-          where: { organizationId_dedupeKey: { organizationId, dedupeKey: c.dedupeKey } },
-        });
-        if (existing) continue;
-        await tx.complianceAlert.create({
-          data: {
-            id: randomUUID(),
-            organizationId,
-            dedupeKey: c.dedupeKey,
-            subjectKind: c.subjectKind,
-            subjectId: c.subjectId,
-            title: c.title.slice(0, 200),
-            dueDate: c.dueDate,
-            daysRemaining: c.daysRemaining,
-            severity: classifyExpirySeverity(c.daysRemaining),
-            deliveryStatus: 'SANDBOX_QUEUED',
-            deliveryError: 'Canlı e-posta/SMS bildirim sağlayıcısı yapılandırılmadı (sandbox modu).',
-          },
-        });
-        createdCount++;
-      }
+      const createResult = candidates.length > 0
+        ? await tx.complianceAlert.createMany({
+            data: candidates.map(c => ({
+              id: randomUUID(),
+              organizationId,
+              dedupeKey: c.dedupeKey,
+              subjectKind: c.subjectKind,
+              subjectId: c.subjectId,
+              title: c.title.slice(0, 200),
+              dueDate: c.dueDate,
+              daysRemaining: c.daysRemaining,
+              severity: classifyExpirySeverity(c.daysRemaining),
+              deliveryStatus: 'SANDBOX_QUEUED',
+              deliveryError: 'Canlı e-posta/SMS bildirim sağlayıcısı yapılandırılmadı (sandbox modu).',
+            })),
+            skipDuplicates: true,
+          })
+        : { count: 0 };
+      const createdCount = createResult.count;
       if (createdCount > 0) {
         await this.audit.record(request, 'COMPLIANCE_ALERT_GENERATED', { resourceId: organizationId }, tx);
       }
