@@ -14,16 +14,21 @@ import {
 import {
   agingCurrencySummarySchema,
   cancelReceivableSchema,
-  complianceAlertViewSchema,
+  bulkAcknowledgeComplianceAlertsInputSchema,
   categoryQueryVariants,
+  complianceAlertViewSchema,
   createReceivableSchema,
   customerProfitabilityRowSchema,
   fleetMaintenanceSummarySchema,
   normalizeFinanceCategory,
   receivableViewSchema,
   recordPaymentSchema,
+  type BulkAcknowledgeComplianceAlertsInput,
+  type BulkAcknowledgeComplianceAlertsResponse,
   type ReceivableView,
 } from '@freightos/contracts';
+import { runWithBulkIdempotency } from './bulk-idempotency';
+import { computeDaysFromDbDateToInstant } from './receivables-helpers';
 import type { ReceivableInvoice, ReceivablePayment } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -568,7 +573,7 @@ export class ReceivablesService {
 
       for (const d of drivers) {
         if (!d.licenseExpires) continue;
-        const days = computeDaysBetweenUtc(today, d.licenseExpires);
+        const days = -computeDaysFromDbDateToInstant(d.licenseExpires, today);
         if (days <= 30) {
           candidates.push({
             dedupeKey: `driver-license:${d.id}:${d.licenseExpires.toISOString().slice(0, 10)}`,
@@ -582,7 +587,7 @@ export class ReceivablesService {
       }
       for (const doc of docs) {
         if (!doc.validUntil) continue;
-        const days = computeDaysBetweenUtc(today, doc.validUntil);
+        const days = -computeDaysFromDbDateToInstant(doc.validUntil, today);
         if (days <= 30) {
           candidates.push({
             dedupeKey: `doc-expiry:${doc.id}:${doc.validUntil.toISOString().slice(0, 10)}`,
@@ -637,6 +642,57 @@ export class ReceivablesService {
       return { generated: createdCount, checked: candidates.length };
     });
   }
+
+  async bulkAcknowledgeComplianceAlerts(
+    request: ApiRequest,
+    input: BulkAcknowledgeComplianceAlertsInput,
+  ): Promise<BulkAcknowledgeComplianceAlertsResponse> {
+    const canReadFinance = request.scope!.role !== 'DISPATCHER' && request.scope!.role !== 'VIEWER' && request.scope!.role !== 'DRIVER';
+    const res = await this.store.write(request, 'dispatch', async (tx, organizationId) =>
+      runWithBulkIdempotency<BulkAcknowledgeComplianceAlertsResponse>(
+        tx,
+        {
+          organizationId,
+          scope: 'COMPLIANCE_ALERT_BULK_ACK',
+          idempotencyKey: input.idempotencyKey,
+          payload: { alertIds: input.alertIds },
+          actorId: request.scope!.userId,
+          conflictCode: 'COMPLIANCE_ACK_KEY_CONFLICT',
+        },
+        async () => {
+          const rows = await tx.complianceAlert.findMany({
+            where: { organizationId, id: { in: input.alertIds } },
+          });
+          const byId = new Map(rows.map(r => [r.id, r]));
+          const results: BulkAcknowledgeComplianceAlertsResponse['results'] = [];
+          let acknowledgedCount = 0;
+          let skippedCount = 0;
+          for (const id of input.alertIds) {
+            const alert = byId.get(id);
+            if (!alert || (!canReadFinance && alert.subjectKind === 'RECEIVABLE_OVERDUE')) {
+              skippedCount += 1;
+              results.push({ alertId: id, status: 'NOT_FOUND' });
+              continue;
+            }
+            if (alert.acknowledgedAt) {
+              skippedCount += 1;
+              results.push({ alertId: id, status: 'ALREADY_ACKNOWLEDGED' });
+              continue;
+            }
+            await tx.complianceAlert.update({
+              where: { id: alert.id },
+              data: { acknowledgedAt: new Date() },
+            });
+            acknowledgedCount += 1;
+            results.push({ alertId: id, status: 'ACKNOWLEDGED' });
+          }
+          return { acknowledgedCount, skippedCount, results };
+        },
+      ),
+    );
+    await this.audit.record(request, 'COMPLIANCE_ALERT_ACKNOWLEDGED', { resourceId: request.scope!.organizationId });
+    return res;
+  }
 }
 
 @Controller('receivables')
@@ -676,6 +732,15 @@ class ReceivablesController {
   @Contract({ auth: true, scoped: true, result: complianceAlertViewSchema.array() })
   alerts(@Req() req: ApiRequest) {
     return this.service.listComplianceAlerts(req);
+  }
+
+  @Post('compliance-alerts/bulk-acknowledge')
+  @OrganizationAccess('dispatch')
+  bulkAcknowledgeAlerts(
+    @Req() req: ApiRequest,
+    @Body(new SchemaPipe(bulkAcknowledgeComplianceAlertsInputSchema)) body: BulkAcknowledgeComplianceAlertsInput,
+  ) {
+    return this.service.bulkAcknowledgeComplianceAlerts(req, body);
   }
 
   @Post('compliance-alerts/generate')

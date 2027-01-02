@@ -324,6 +324,7 @@ POST	/api/v1/matching/return-loads	MatchingController.returnLoads	SessionGuard+O
 POST	/api/v1/matching/search	MatchingController.search	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
 POST	/api/v1/ops-assistant/ask	OpsAssistantController.ask	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
 POST	/api/v1/ops-assistant/exceptions/:key/acknowledge	OpsAssistantController.ack	SessionGuard+OrganizationGuard	write	live-membership	allow	allow	allow	deny	deny	deny
+POST	/api/v1/ops-assistant/exceptions/bulk-acknowledge	OpsAssistantController.bulkAck	SessionGuard+OrganizationGuard	write	live-membership	allow	allow	allow	deny	deny	deny
 POST	/api/v1/organization-management	OrganizationManagementController.create	SessionGuard	custom	review-handler	custom	custom	custom	custom	custom	custom
 POST	/api/v1/organization-management/invitations	OrganizationManagementController.invite	SessionGuard+OrganizationGuard	team	live-membership	allow	allow	deny	deny	deny	deny
 POST	/api/v1/organization-management/invitations/:id/resend	OrganizationManagementController.resend	SessionGuard+OrganizationGuard	team	live-membership	allow	allow	deny	deny	deny	deny
@@ -345,6 +346,7 @@ POST	/api/v1/re-intelligence/fuel/calibrate/rollback	ReIntelligenceController.ro
 POST	/api/v1/receivables	ReceivablesController.create	SessionGuard+OrganizationGuard	finance-revenue	live-membership	allow	allow	deny	deny	deny	deny
 POST	/api/v1/receivables/:id/cancel	ReceivablesController.cancel	SessionGuard+OrganizationGuard	finance-correct	live-membership	allow	allow	deny	deny	deny	deny
 POST	/api/v1/receivables/:id/payments	ReceivablesController.pay	SessionGuard+OrganizationGuard	finance-revenue	live-membership	allow	allow	deny	deny	deny	deny
+POST	/api/v1/receivables/compliance-alerts/bulk-acknowledge	ReceivablesController.bulkAcknowledgeAlerts	SessionGuard+OrganizationGuard	dispatch	live-membership	allow	allow	allow	deny	deny	deny
 POST	/api/v1/receivables/compliance-alerts/generate	ReceivablesController.generateAlerts	SessionGuard+OrganizationGuard	dispatch	live-membership	allow	allow	allow	deny	deny	deny
 POST	/api/v1/recurring-loads	RecurringLoadsController.create	SessionGuard+OrganizationGuard	write	live-membership	allow	allow	allow	deny	deny	deny
 POST	/api/v1/recurring-loads/:id/cancel	RecurringLoadsController.cancel	SessionGuard+OrganizationGuard	write	live-membership	allow	allow	allow	deny	deny	deny

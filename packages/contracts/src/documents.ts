@@ -1310,3 +1310,12 @@ export type CreateCustomerTrackingLinkInput = z.infer<typeof createCustomerTrack
 export type CustomerTrackingLinkView = z.infer<typeof customerTrackingLinkViewSchema>;
 export type CustomerTrackingCreateResponse = z.infer<typeof customerTrackingCreateResponseSchema>;
 export type CustomerTrackingPublicView = z.infer<typeof customerTrackingPublicViewSchema>;
+
+export const bulkDocumentVerifySchema = z.strictObject({
+  documentIds: z.array(idSchema).min(1).max(50),
+  decision: z.enum(['VERIFIED', 'REJECTED']),
+  verificationSourceLevel: documentVerificationSourceLevelSchema.optional(),
+  note: z.string().trim().max(240).optional(),
+  idempotencyKey: z.string().trim().min(8).max(160),
+});
+export type BulkDocumentVerifyInput = z.infer<typeof bulkDocumentVerifySchema>;

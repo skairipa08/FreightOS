@@ -1,11 +1,15 @@
 import { providerJson } from '@freightos/routing';
-import { Body, Controller, Get, Injectable, Module, NotFoundException, Param, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, Injectable, Module, NotFoundException, Optional, Param, Post, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import type { Role } from '@prisma/client';
 import {
   ALLOWED_REMOTE_OLLAMA_MODELS,
+  bulkAcknowledgeExceptionsInputSchema,
   supportAssistantQuerySchema,
   supportAssistantResponseSchema,
   supportAssistantStatusSchema,
+  type BulkAcknowledgeExceptionsInput,
+  type BulkAcknowledgeExceptionsResponse,
   type OperationalExceptionItem,
   type OperationalExceptionKind,
   type OpsAutomationSummary,
@@ -14,9 +18,12 @@ import {
   type SupportAssistantStatus,
 } from '@freightos/contracts';
 import { AuditLogs, AuditLogsModule } from './audit-logs';
-import { AuthorizationModule, OrganizationAccess } from './authorization';
+import { AuthorizationModule, OrganizationAccess, permits } from './authorization';
+import { runWithBulkIdempotency } from './bulk-idempotency';
 import { Database, DatabaseModule } from './database';
 import { SchemaPipe, type ApiRequest } from './http';
+import { computeDaysBetweenCalendarDates, istanbulDate, istanbulDateAddDays } from './istanbul-time';
+import { OperationsStore, OperationsStoreModule } from './operations-store';
 import {
   FREIGHTOS_DOCS_CORPUS,
   retrieveGroundedChunks,
@@ -68,6 +75,8 @@ export function dedupeOperationalExceptions(
   const items = Array.from(map.values()).sort((a, b) => {
     const s = SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity];
     if (s !== 0) return s;
+    const p = (b.priorityScore ?? 0) - (a.priorityScore ?? 0);
+    if (p !== 0) return p;
     return Date.parse(b.detectedAtIso) - Date.parse(a.detectedAtIso);
   });
 
@@ -76,6 +85,14 @@ export function dedupeOperationalExceptions(
     OVERDUE_TASK: 0,
     DISPATCH_REMINDER: 0,
     TOLL_OR_FUEL_DATA_GAP: 0,
+    DELAYED_LOADING: 0,
+    WAITING_COST_EXPOSURE: 0,
+    OVERLAPPING_ASSIGNMENT: 0,
+    DOCUMENT_EXPIRY: 0,
+    MAINTENANCE_CONFLICT: 0,
+    OVERDUE_RECEIVABLE: 0,
+    UNPROFITABLE_LOAD: 0,
+    STALE_ROUTE_ESTIMATE: 0,
   };
   for (const item of items) byKind[item.kind] += 1;
 
@@ -320,16 +337,50 @@ export function buildExceptionKey(organizationId: string, kind: OperationalExcep
   return `${organizationId}:${kind}:${entityId}:${eventVersion}`;
 }
 
+export interface ExceptionAccessContext {
+  role?: Role;
+  userId?: string;
+}
+
 @Injectable()
 export class OpsAssistantService {
-  constructor(private readonly db: Database) {}
+  constructor(
+    private readonly db: Database,
+    @Optional() private readonly store?: OperationsStore,
+  ) {}
 
-  async listRealExceptions(organizationId: string, now = new Date()): Promise<OpsAutomationSummary> {
+  async listRealExceptions(
+    organizationId: string,
+    now = new Date(),
+    access?: ExceptionAccessContext,
+  ): Promise<OpsAutomationSummary> {
     const nowIso = now.toISOString();
-    const nowDay = nowIso.slice(0, 10);
+    const nowDay = istanbulDate(now);
+    const expiryCutoffDay = istanbulDateAddDays(now, 30);
     const tomorrow = new Date(now.getTime() + 24 * 3_600_000);
+    const staleThreshold = new Date(now.getTime() - 72 * 3_600_000);
+    const delayedLoadingCutoff = new Date(now.getTime() - 60 * 60_000);
 
-    const [overdueTrips, upcomingTrips, incompleteRoutes, docLinks, ackRows] = await Promise.all([
+    const canReadFinance = Boolean(access?.role && permits(access.role, 'finance-read'));
+    const isDispatcher = access?.role === 'DISPATCHER';
+    const isViewerOrDriver = !access?.role || access.role === 'VIEWER' || access.role === 'DRIVER';
+
+    const [
+      overdueTrips,
+      upcomingTrips,
+      loadingTrips,
+      openScheduledTrips,
+      incompleteRoutes,
+      staleRouteSnapshots,
+      docLinks,
+      expiringDocs,
+      expiringDrivers,
+      vehicles,
+      openWaitDisputes,
+      overdueReceivables,
+      lossEstimates,
+      ackRows,
+    ] = await Promise.all([
       this.db.trip.findMany({
         where: {
           organizationId,
@@ -351,6 +402,24 @@ export class OpsAssistantService {
         orderBy: [{ plannedPickup: 'asc' }, { id: 'asc' }],
         take: 25,
       }),
+      this.db.trip.findMany?.({
+        where: {
+          organizationId,
+          status: 'LOADING',
+          plannedPickup: { lt: delayedLoadingCutoff },
+        },
+        select: { id: true, reference: true, plannedPickup: true },
+        take: 20,
+      }) ?? Promise.resolve([]),
+      this.db.trip.findMany?.({
+        where: {
+          organizationId,
+          status: { in: ['DRAFT', 'PLANNED', 'LOADING', 'IN_TRANSIT'] },
+        },
+        select: { id: true, reference: true, status: true, vehicleId: true, driverId: true, plannedPickup: true, plannedDelivery: true },
+        orderBy: [{ plannedPickup: 'asc' }, { id: 'asc' }],
+        take: 60,
+      }) ?? Promise.resolve([]),
       this.db.routeSnapshot.findMany({
         where: {
           organizationId,
@@ -360,6 +429,16 @@ export class OpsAssistantService {
         orderBy: { createdAt: 'desc' },
         take: 15,
       }),
+      this.db.routeSnapshot.findMany?.({
+        where: {
+          organizationId,
+          createdAt: { lt: staleThreshold },
+          trip: { status: { in: ['DRAFT', 'PLANNED', 'LOADING', 'IN_TRANSIT'] } },
+        },
+        select: { id: true, tripId: true, createdAt: true, routeStatus: true },
+        orderBy: { createdAt: 'asc' },
+        take: 20,
+      }) ?? Promise.resolve([]),
       this.db.documentLink.findMany({
         where: { organizationId, entityKind: 'TRIP' },
         select: {
@@ -378,6 +457,72 @@ export class OpsAssistantService {
           },
         },
       }),
+      this.db.document?.findMany?.({
+        where: {
+          organizationId,
+          status: 'ACTIVE',
+          validUntil: { lte: new Date(`${expiryCutoffDay}T00:00:00Z`) },
+        },
+        select: { id: true, title: true, category: true, validUntil: true },
+        take: 30,
+      }) ?? Promise.resolve([]),
+      this.db.driver?.findMany?.({
+        where: {
+          organizationId,
+          archivedAt: null,
+          licenseExpires: { lte: new Date(`${expiryCutoffDay}T00:00:00Z`) },
+        },
+        select: { id: true, firstName: true, lastName: true, licenseExpires: true },
+        take: 25,
+      }) ?? Promise.resolve([]),
+      this.db.vehicle?.findMany?.({
+        where: {
+          organizationId,
+          archivedAt: null,
+        },
+        select: { id: true, plate: true, status: true, serviceLog: true },
+        take: 100,
+      }) ?? Promise.resolve([]),
+      this.db.waitDisputeCase?.findMany?.({
+        where: {
+          organizationId,
+          status: { in: ['DRAFT', 'EVIDENCE_COLLECTED', 'SUBMITTED', 'UNDER_REVIEW', 'OBJECTED'] },
+        },
+        select: { id: true, tripId: true, status: true, billableWaitMinutes: true, claimedAmount: true, currency: true, createdAt: true },
+        take: 25,
+      }) ?? Promise.resolve([]),
+      canReadFinance
+        ? (this.db.receivableInvoice?.findMany?.({
+            where: {
+              organizationId,
+              cancelledAt: null,
+              dueOn: { lt: new Date(`${nowDay}T00:00:00Z`) },
+            },
+            select: {
+              id: true,
+              invoiceRef: true,
+              customerName: true,
+              dueOn: true,
+              amount: true,
+              currency: true,
+              payments: { select: { amount: true } },
+            },
+            take: 30,
+          }) ?? Promise.resolve([]))
+        : Promise.resolve([]),
+      !isViewerOrDriver
+        ? (this.db.financialEstimate?.findMany?.({
+            where: {
+              organizationId,
+              totalCost: { not: null },
+              profit: { lt: 0 },
+              ...(isDispatcher && access?.userId ? { actorId: access.userId } : {}),
+            },
+            select: { id: true, tripId: true, freightId: true, currency: true, totalCost: true, profit: true, result: true, actorId: true, createdAt: true },
+            orderBy: { createdAt: 'desc' },
+            take: 30,
+          }) ?? Promise.resolve([]))
+        : Promise.resolve([]),
       this.db.opsExceptionAckRecord.findMany({
         where: { organizationId },
         select: { exceptionKey: true },
@@ -386,7 +531,7 @@ export class OpsAssistantService {
 
     const ackSet = new Set(ackRows.map(a => a.exceptionKey));
 
-    // Evaluate REAL document validity per trip: category, ACTIVE status, expiry date, and quarantine/malware scan status.
+    // Evaluate REAL document validity per trip: category, ACTIVE status, expiry date (Europe/Istanbul!), and quarantine/scan status.
     const docStatusByTrip = new Map<string, 'VALID' | 'QUARANTINED' | 'EXPIRED' | 'MISSING'>();
     for (const link of docLinks) {
       const doc = link.document;
@@ -406,6 +551,7 @@ export class OpsAssistantService {
 
     const rawItems: OperationalExceptionItem[] = [];
 
+    // 1. Existing: OVERDUE_TASK & MISSING_DOCUMENT
     for (const trip of overdueTrips) {
       const entityId = trip.id;
       const displayRef = trip.reference || trip.id.slice(0, 8);
@@ -421,8 +567,12 @@ export class OpsAssistantService {
           exceptionKey: overdueKey,
           eventVersion: overdueVersion,
           severity: 'HIGH',
+          priorityScore: 90,
           titleTr: `Gecikmiş sefer teslimatı: ${displayRef}`,
+          explanationTr: `Planlanan teslim tarihi (${dueTag}) geçti; sefer hâlâ açık durumda.`,
+          evidenceCodes: ['DELIVERY_DEADLINE_PASSED'],
           actionLabelTr: 'Seferi incele ve güncelle',
+          resolutionTarget: { view: 'trips', params: { tripId: entityId } },
           detectedAtIso: nowIso,
           dueAtIso: trip.plannedDelivery.toISOString(),
           requiresHumanConfirmation: true,
@@ -448,8 +598,12 @@ export class OpsAssistantService {
             exceptionKey: docKey,
             eventVersion: docVersion,
             severity: 'HIGH',
+            priorityScore: 88,
             titleTr: `Sefer belgesi (e-CMR/ePOD) ${reasonLabel}: ${displayRef}`,
+            explanationTr: `Sefer için geçerli bir teslimat belgesi doğrulanamadı (durum: ${docState}).`,
+            evidenceCodes: [`DOC_${docState}`],
             actionLabelTr: docState === 'QUARANTINED' ? 'Karantina incelemesini aç' : 'Belge merkezinden yükle',
+            resolutionTarget: { view: 'documents', params: { docTab: 'compliance', docTripId: entityId } },
             detectedAtIso: nowIso,
             dueAtIso: trip.plannedDelivery.toISOString(),
             requiresHumanConfirmation: true,
@@ -458,6 +612,7 @@ export class OpsAssistantService {
       }
     }
 
+    // 2. Existing: DISPATCH_REMINDER (preserved for ops01 compatibility)
     for (const trip of upcomingTrips) {
       const entityId = trip.id;
       const displayRef = trip.reference || trip.id.slice(0, 8);
@@ -473,14 +628,320 @@ export class OpsAssistantService {
         exceptionKey: key,
         eventVersion: dispatchVersion,
         severity: delayed ? 'HIGH' : 'MEDIUM',
+        priorityScore: delayed ? 82 : 55,
         titleTr: delayed ? `Yükleme saati geçti, sefer hâlâ planlı · ${displayRef}` : `24 saat içinde sevk · ${displayRef}`,
+        explanationTr: delayed ? 'Planlanan yükleme saati geçti; sefer başlatılmadı.' : 'Sefer 24 saat içinde yüklenecek.',
+        evidenceCodes: [delayed ? 'PICKUP_PASSED_UNSTARTED' : 'UPCOMING_DISPATCH_24H'],
         actionLabelTr: delayed ? 'Sürücüyle yükleme durumunu teyit et ve teslim planını kontrol et' : 'Araç/sürücü atamasını onayla',
+        resolutionTarget: { view: 'trips', params: { tripId: entityId } },
         detectedAtIso: nowIso,
         dueAtIso: trip.plannedPickup.toISOString(),
         requiresHumanConfirmation: true,
       });
     }
 
+    // 3. R5 #1: DELAYED_LOADING (status = LOADING, plannedPickup + 60m passed)
+    for (const trip of loadingTrips as Array<{ id: string; reference: string | null; plannedPickup: Date }>) {
+      if (!trip?.plannedPickup) continue;
+      const displayRef = trip.reference || trip.id.slice(0, 8);
+      const ver = `load-${trip.plannedPickup.toISOString().slice(0, 16)}-day-${nowDay}`;
+      const key = buildExceptionKey(organizationId, 'DELAYED_LOADING', trip.id, ver);
+      if (ackSet.has(key)) continue;
+      rawItems.push({
+        organizationId,
+        kind: 'DELAYED_LOADING',
+        entityId: trip.id,
+        displayRef,
+        exceptionKey: key,
+        eventVersion: ver,
+        severity: 'HIGH',
+        priorityScore: 85,
+        titleTr: `Gecikmiş yükleme: ${displayRef}`,
+        explanationTr: 'Planlanan yükleme saatinden 60 dakikadan fazla süre geçtiği hâlde sefer hâlâ LOADING durumunda.',
+        evidenceCodes: ['PICKUP_PASSED_UNSTARTED', 'LOADING_STALLED'],
+        actionLabelTr: 'Seferi incele ve yükleme durumunu güncelle',
+        resolutionTarget: { view: 'trips', params: { tripId: trip.id } },
+        detectedAtIso: nowIso,
+        dueAtIso: trip.plannedPickup.toISOString(),
+        requiresHumanConfirmation: true,
+      });
+    }
+
+    // 4. R5 #2: WAITING_COST_EXPOSURE (open WaitDisputeCase; VIEWER redacted!)
+    for (const wd of openWaitDisputes as Array<{
+      id: string; tripId: string; status: string; billableWaitMinutes?: number | null;
+      claimedAmount?: { toString(): string } | number | string | null; currency?: string | null;
+    }>) {
+      const ver = `wd-${wd.status}-day-${nowDay}`;
+      const key = buildExceptionKey(organizationId, 'WAITING_COST_EXPOSURE', wd.id, ver);
+      if (ackSet.has(key)) continue;
+      const redactAmount = !canReadFinance;
+      rawItems.push({
+        organizationId,
+        kind: 'WAITING_COST_EXPOSURE',
+        entityId: wd.id,
+        displayRef: wd.tripId.slice(0, 8),
+        exceptionKey: key,
+        eventVersion: ver,
+        severity: wd.status === 'OBJECTED' ? 'HIGH' : 'MEDIUM',
+        priorityScore: wd.status === 'OBJECTED' ? 78 : 60,
+        titleTr: redactAmount
+          ? `Açık bekleme uyuşmazlığı (${wd.status})`
+          : `Açık bekleme maliyeti (${wd.billableWaitMinutes ?? 0} dk · ${wd.status})`,
+        explanationTr: 'Çözülmemiş bekleme uyuşmazlığı bulunuyor; finansal deftere yansıtma insan onayı gerektirir.',
+        evidenceCodes: ['WAIT_EXCEEDS_FREE_WINDOW', `DISPUTE_${wd.status}`],
+        actionLabelTr: 'Bekleme uyuşmazlığını incele',
+        resolutionTarget: { view: 'documents', params: { docTab: 'disputes', docTripId: wd.tripId } },
+        redactedByRole: redactAmount,
+        amountSummary: redactAmount || wd.claimedAmount == null
+          ? null
+          : { amount: String(wd.claimedAmount), currency: wd.currency ?? 'TRY' },
+        detectedAtIso: nowIso,
+        requiresHumanConfirmation: true,
+      });
+    }
+
+    // 5. R5 #3: OVERLAPPING_ASSIGNMENT
+    const activeOpen = (openScheduledTrips as Array<{
+      id: string; reference: string | null; status: string;
+      vehicleId: string | null; driverId: string | null;
+      plannedPickup: Date; plannedDelivery: Date;
+    }>).filter(t => t?.plannedPickup && t?.plannedDelivery);
+    const overlapFlagged = new Set<string>();
+    for (let i = 0; i < activeOpen.length; i++) {
+      for (let j = i + 1; j < activeOpen.length; j++) {
+        const a = activeOpen[i];
+        const b = activeOpen[j];
+        if (a.plannedPickup >= b.plannedDelivery || b.plannedPickup >= a.plannedDelivery) continue;
+        const sharedVehicle = Boolean(a.vehicleId && a.vehicleId === b.vehicleId);
+        const sharedDriver = Boolean(a.driverId && a.driverId === b.driverId);
+        if (!sharedVehicle && !sharedDriver) continue;
+        const pairId = `${a.id.slice(0, 8)}-${b.id.slice(0, 8)}`;
+        if (overlapFlagged.has(pairId)) continue;
+        overlapFlagged.add(pairId);
+        const ver = `ovl-${sharedVehicle ? 'veh' : 'drv'}-day-${nowDay}`;
+        const key = buildExceptionKey(organizationId, 'OVERLAPPING_ASSIGNMENT', a.id, ver);
+        if (ackSet.has(key)) continue;
+        rawItems.push({
+          organizationId,
+          kind: 'OVERLAPPING_ASSIGNMENT',
+          entityId: a.id,
+          displayRef: `${a.reference || a.id.slice(0, 8)} / ${b.reference || b.id.slice(0, 8)}`,
+          exceptionKey: key,
+          eventVersion: ver,
+          severity: 'HIGH',
+          priorityScore: 86,
+          titleTr: `Çakışan ${sharedVehicle ? 'araç' : 'sürücü'} ataması`,
+          explanationTr: 'İki açık seferin planlanan zaman pencereleri çakışıyor.',
+          evidenceCodes: [sharedVehicle ? 'VEHICLE_OVERLAP' : 'DRIVER_OVERLAP'],
+          actionLabelTr: 'Planlama çizelgesinde düzelt',
+          resolutionTarget: { view: 'planning', params: { tripId: a.id } },
+          detectedAtIso: nowIso,
+          dueAtIso: a.plannedPickup.toISOString(),
+          requiresHumanConfirmation: true,
+        });
+      }
+    }
+
+    // 6. R5 #4: DOCUMENT_EXPIRY (Europe/Istanbul!)
+    for (const doc of expiringDocs as Array<{ id: string; title: string; category: string; validUntil: Date | null }>) {
+      if (!doc?.validUntil) continue;
+      const dueStr = doc.validUntil.toISOString().slice(0, 10);
+      const daysRemaining = computeDaysBetweenCalendarDates(nowDay, dueStr);
+      const ver = `exp-${dueStr}`;
+      const key = buildExceptionKey(organizationId, 'DOCUMENT_EXPIRY', doc.id, ver);
+      if (ackSet.has(key)) continue;
+      const expired = daysRemaining < 0;
+      rawItems.push({
+        organizationId,
+        kind: 'DOCUMENT_EXPIRY',
+        entityId: doc.id,
+        displayRef: doc.category,
+        exceptionKey: key,
+        eventVersion: ver,
+        severity: expired || daysRemaining <= 7 ? 'HIGH' : 'MEDIUM',
+        priorityScore: expired ? 84 : daysRemaining <= 7 ? 74 : 50,
+        titleTr: expired ? `Süresi dolmuş belge: ${doc.title}` : `Belge süresi yaklaşıyor (${daysRemaining}g): ${doc.title}`,
+        explanationTr: `Geçerlilik tarihi (Europe/Istanbul): ${dueStr}.`,
+        evidenceCodes: [expired ? 'DOC_EXPIRED' : 'DOC_EXPIRING_SOON'],
+        actionLabelTr: 'Belge merkezini aç',
+        resolutionTarget: { view: 'documents', params: { docTab: 'compliance', docEntityKind: 'DOCUMENT', docEntityId: doc.id } },
+        detectedAtIso: nowIso,
+        dueAtIso: doc.validUntil.toISOString(),
+        requiresHumanConfirmation: true,
+      });
+    }
+    for (const drv of expiringDrivers as Array<{ id: string; firstName: string; lastName: string; licenseExpires: Date | null }>) {
+      if (!drv?.licenseExpires) continue;
+      const drvName = `${drv.firstName} ${drv.lastName}`.trim();
+      const dueStr = drv.licenseExpires.toISOString().slice(0, 10);
+      const daysRemaining = computeDaysBetweenCalendarDates(nowDay, dueStr);
+      const ver = `lic-${dueStr}`;
+      const key = buildExceptionKey(organizationId, 'DOCUMENT_EXPIRY', drv.id, ver);
+      if (ackSet.has(key)) continue;
+      const expired = daysRemaining < 0;
+      rawItems.push({
+        organizationId,
+        kind: 'DOCUMENT_EXPIRY',
+        entityId: drv.id,
+        displayRef: drvName,
+        exceptionKey: key,
+        eventVersion: ver,
+        severity: expired || daysRemaining <= 7 ? 'HIGH' : 'MEDIUM',
+        priorityScore: expired ? 87 : daysRemaining <= 7 ? 76 : 52,
+        titleTr: expired ? `Süresi dolmuş ehliyet: ${drvName}` : `Ehliyet süresi yaklaşıyor (${daysRemaining}g): ${drvName}`,
+        explanationTr: `Sürücü ehliyet bitiş tarihi (Europe/Istanbul): ${dueStr}.`,
+        evidenceCodes: [expired ? 'LICENSE_EXPIRED' : 'LICENSE_EXPIRING_SOON'],
+        actionLabelTr: 'Belge/sürücü kaydını güncelle',
+        resolutionTarget: { view: 'documents', params: { docTab: 'compliance', docEntityKind: 'DRIVER', docEntityId: drv.id } },
+        detectedAtIso: nowIso,
+        dueAtIso: drv.licenseExpires.toISOString(),
+        requiresHumanConfirmation: true,
+      });
+    }
+
+    // 7. R5 #5: MAINTENANCE_CONFLICT
+    const openTripsByVehicle = new Map<string, number>();
+    for (const t of activeOpen) {
+      if (!t.vehicleId) continue;
+      openTripsByVehicle.set(t.vehicleId, (openTripsByVehicle.get(t.vehicleId) ?? 0) + 1);
+    }
+    for (const veh of vehicles as Array<{ id: string; plate: string; status: string; serviceLog: unknown }>) {
+      const assignedCount = openTripsByVehicle.get(veh.id) ?? 0;
+      const isUnavailableStatus = veh.status === 'MAINTENANCE' || veh.status === 'OUT_OF_SERVICE';
+      if (isUnavailableStatus && assignedCount > 0) {
+        const ver = `mnt-${veh.status}-day-${nowDay}`;
+        const key = buildExceptionKey(organizationId, 'MAINTENANCE_CONFLICT', veh.id, ver);
+        if (!ackSet.has(key)) {
+          rawItems.push({
+            organizationId,
+            kind: 'MAINTENANCE_CONFLICT',
+            entityId: veh.id,
+            displayRef: veh.plate,
+            exceptionKey: key,
+            eventVersion: ver,
+            severity: 'HIGH',
+            priorityScore: 89,
+            titleTr: `Bakım/dışı araç açık sefere atanmış: ${veh.plate}`,
+            explanationTr: `Araç durumu ${veh.status} iken ${assignedCount} açık sefere bağlı.`,
+            evidenceCodes: ['MAINTENANCE_TRIP_CONFLICT'],
+            actionLabelTr: 'Filo kaydını incele',
+            resolutionTarget: { view: 'fleet', params: { vehicleId: veh.id } },
+            detectedAtIso: nowIso,
+            requiresHumanConfirmation: true,
+          });
+        }
+      }
+      if (Array.isArray(veh.serviceLog)) {
+        for (const entry of veh.serviceLog as Array<{ date?: string; intervalDays?: number }>) {
+          if (!entry?.date || !entry?.intervalDays || !Number.isFinite(entry.intervalDays)) continue;
+          const baseDate = new Date(`${entry.date.slice(0, 10)}T00:00:00Z`);
+          if (Number.isNaN(baseDate.getTime())) continue;
+          const nextServiceDay = istanbulDateAddDays(baseDate, entry.intervalDays);
+          if (nextServiceDay < nowDay) {
+            const ver = `srv-${nextServiceDay}`;
+            const key = buildExceptionKey(organizationId, 'MAINTENANCE_CONFLICT', veh.id, ver);
+            if (!ackSet.has(key)) {
+              rawItems.push({
+                organizationId,
+                kind: 'MAINTENANCE_CONFLICT',
+                entityId: veh.id,
+                displayRef: veh.plate,
+                exceptionKey: key,
+                eventVersion: ver,
+                severity: assignedCount > 0 ? 'HIGH' : 'MEDIUM',
+                priorityScore: assignedCount > 0 ? 79 : 58,
+                titleTr: `Periyodik bakım gecikti: ${veh.plate}`,
+                explanationTr: `Sonraki bakım tarihi (${nextServiceDay}) geçti.`,
+                evidenceCodes: ['SERVICE_INTERVAL_OVERDUE'],
+                actionLabelTr: 'Bakım kaydını güncelle',
+                resolutionTarget: { view: 'fleet', params: { vehicleId: veh.id } },
+                detectedAtIso: nowIso,
+                requiresHumanConfirmation: true,
+              });
+            }
+            break;
+          }
+        }
+      }
+    }
+
+    // 8. R5 #6: OVERDUE_RECEIVABLE (strictly finance-read ONLY)
+    if (canReadFinance) {
+      for (const rec of overdueReceivables as Array<{
+        id: string; invoiceRef: string; customerName: string; dueOn: Date;
+        amount: { toString(): string }; currency: string; payments: Array<{ amount: { toString(): string } }>;
+      }>) {
+        const paidSum = rec.payments.reduce((acc, p) => acc + Number(p.amount.toString()), 0);
+        const outstanding = Number(rec.amount.toString()) - paidSum;
+        if (outstanding <= 0) continue;
+        const dueStr = rec.dueOn.toISOString().slice(0, 10);
+        const daysOver = Math.max(0, computeDaysBetweenCalendarDates(dueStr, nowDay));
+        if (daysOver <= 0) continue;
+        const ver = `due-${dueStr}-day-${nowDay}`;
+        const key = buildExceptionKey(organizationId, 'OVERDUE_RECEIVABLE', rec.id, ver);
+        if (ackSet.has(key)) continue;
+        rawItems.push({
+          organizationId,
+          kind: 'OVERDUE_RECEIVABLE',
+          entityId: rec.id,
+          displayRef: rec.invoiceRef,
+          exceptionKey: key,
+          eventVersion: ver,
+          severity: daysOver > 30 ? 'HIGH' : 'MEDIUM',
+          priorityScore: daysOver > 30 ? 85 : 68,
+          titleTr: `Vadesi geçmiş alacak (${daysOver}g): ${rec.invoiceRef}`,
+          explanationTr: `${rec.customerName} müşterisine ait alacak faturasının vadesi (${dueStr}) geçti.`,
+          evidenceCodes: ['RECEIVABLE_OVERDUE'],
+          actionLabelTr: 'Tahsilat kaydını aç',
+          resolutionTarget: { view: 'finance', params: { financeSection: 'invoices', receivableId: rec.id } },
+          amountSummary: { amount: outstanding.toFixed(2), currency: rec.currency },
+          detectedAtIso: nowIso,
+          dueAtIso: rec.dueOn.toISOString(),
+          requiresHumanConfirmation: true,
+        });
+      }
+    }
+
+    // 9. R5 #7: UNPROFITABLE_LOAD (omitted for VIEWER/DRIVER; DISPATCHER sees own estimates only; COMPLETE cost only)
+    if (!isViewerOrDriver) {
+      for (const est of lossEstimates as Array<{
+        id: string; tripId: string | null; freightId: string; currency: string;
+        totalCost: { toString(): string } | null; profit: { toString(): string } | null;
+        result?: unknown; actorId: string; createdAt: Date;
+      }>) {
+        if (est.totalCost == null || est.profit == null) continue;
+        const resultObj = est.result as { warnings?: string[] } | null | undefined;
+        if (resultObj && Array.isArray(resultObj.warnings) && resultObj.warnings.length > 0) continue;
+        const profitNum = Number(est.profit.toString());
+        if (!Number.isFinite(profitNum) || profitNum >= 0) continue;
+        const ver = `loss-${est.createdAt.toISOString().slice(0, 10)}`;
+        const key = buildExceptionKey(organizationId, 'UNPROFITABLE_LOAD', est.id, ver);
+        if (ackSet.has(key)) continue;
+        rawItems.push({
+          organizationId,
+          kind: 'UNPROFITABLE_LOAD',
+          entityId: est.id,
+          displayRef: est.tripId ? est.tripId.slice(0, 8) : est.id.slice(0, 8),
+          exceptionKey: key,
+          eventVersion: ver,
+          severity: 'HIGH',
+          priorityScore: 81,
+          titleTr: `Negatif kâr tahmini: ${est.tripId ? est.tripId.slice(0, 8) : est.id.slice(0, 8)}`,
+          explanationTr: 'Tam maliyet kapsamlı hesaplamada tahmini kâr negatif çıktı.',
+          evidenceCodes: ['NEGATIVE_PROFIT_COMPLETE_COST'],
+          actionLabelTr: 'Finans detayında incele',
+          resolutionTarget: est.tripId
+            ? { view: 'finance', params: { financeSection: 'cpie', financeTrip: est.tripId } }
+            : { view: 'finance', params: { financeSection: 'cpie', financeFreight: est.freightId } },
+          amountSummary: { amount: profitNum.toFixed(2), currency: est.currency },
+          detectedAtIso: nowIso,
+          requiresHumanConfirmation: true,
+        });
+      }
+    }
+
+    // 10. Existing: TOLL_OR_FUEL_DATA_GAP
     for (const snap of incompleteRoutes) {
       const entityId = snap.id;
       const gapVersion = `gap-${snap.routeStatus}-${snap.createdAt.toISOString().slice(0, 16)}`;
@@ -494,9 +955,38 @@ export class OpsAssistantService {
         exceptionKey: key,
         eventVersion: gapVersion,
         severity: 'MEDIUM',
+        priorityScore: 54,
         titleTr: `Eksik maliyet/rota kapsamı (${snap.routeStatus}): ${entityId.slice(0, 8)}`,
+        explanationTr: 'Rota anlık görüntüsünde geçiş ücreti veya yakıt kapsamı eksik.',
+        evidenceCodes: [`ROUTE_${snap.routeStatus}`],
         actionLabelTr: 'Rota/maliyet girdilerini tamamla',
+        resolutionTarget: { view: 'routes', params: {} },
         detectedAtIso: snap.createdAt.toISOString(),
+        requiresHumanConfirmation: true,
+      });
+    }
+
+    // 11. R5 #8: STALE_ROUTE_ESTIMATE
+    for (const snap of staleRouteSnapshots as Array<{ id: string; tripId: string | null; createdAt: Date; routeStatus: string }>) {
+      if (!snap?.createdAt || snap.createdAt >= staleThreshold) continue;
+      const ver = `stale-${snap.createdAt.toISOString().slice(0, 10)}-day-${nowDay}`;
+      const key = buildExceptionKey(organizationId, 'STALE_ROUTE_ESTIMATE', snap.id, ver);
+      if (ackSet.has(key)) continue;
+      rawItems.push({
+        organizationId,
+        kind: 'STALE_ROUTE_ESTIMATE',
+        entityId: snap.id,
+        displayRef: snap.tripId ? snap.tripId.slice(0, 8) : snap.id.slice(0, 8),
+        exceptionKey: key,
+        eventVersion: ver,
+        severity: 'MEDIUM',
+        priorityScore: 48,
+        titleTr: `Bayat rota tahmini (>72 saat): ${snap.id.slice(0, 8)}`,
+        explanationTr: 'Açık sefere bağlı rota/tarife anlık görüntüsü 72 saatten eski; yeniden hesaplama önerilir.',
+        evidenceCodes: ['ROUTE_SNAPSHOT_TTL_EXCEEDED'],
+        actionLabelTr: 'Rotayı yeniden hesapla',
+        resolutionTarget: { view: 'routes', params: snap.tripId ? { tripId: snap.tripId } : {} },
+        detectedAtIso: nowIso,
         requiresHumanConfirmation: true,
       });
     }
@@ -506,10 +996,16 @@ export class OpsAssistantService {
 
   /**
    * Validates that `exceptionKey` corresponds to a real active exception for `organizationId`
-   * before persisting the versioned acknowledgement.
+   * and `access` scope before persisting the versioned acknowledgement.
    */
-  async acknowledgeException(organizationId: string, userId: string, exceptionKey: string, now = new Date()) {
-    const active = await this.listRealExceptions(organizationId, now);
+  async acknowledgeException(
+    organizationId: string,
+    userId: string,
+    exceptionKey: string,
+    now = new Date(),
+    access?: ExceptionAccessContext,
+  ) {
+    const active = await this.listRealExceptions(organizationId, now, access);
     const matched = active.items.find(item => item.exceptionKey === exceptionKey);
     if (!matched) {
       throw new NotFoundException('EXCEPTION_EVENT_NOT_FOUND_OR_OUTDATED');
@@ -530,6 +1026,65 @@ export class OpsAssistantService {
         acknowledgedAt: now,
       },
     });
+  }
+
+  async bulkAcknowledgeExceptions(
+    organizationId: string,
+    userId: string,
+    input: BulkAcknowledgeExceptionsInput,
+    access: ExceptionAccessContext,
+    now = new Date(),
+  ): Promise<BulkAcknowledgeExceptionsResponse> {
+    const runTx = async (tx: Parameters<Parameters<Database['$transaction']>[0]>[0]) =>
+      runWithBulkIdempotency<BulkAcknowledgeExceptionsResponse>(
+        tx,
+        {
+          organizationId,
+          scope: 'OPS_EXCEPTION_BULK_ACK',
+          idempotencyKey: input.idempotencyKey,
+          payload: { exceptionKeys: input.exceptionKeys, note: input.note ?? null },
+          actorId: userId,
+          conflictCode: 'EXCEPTION_ACK_KEY_CONFLICT',
+        },
+        async () => {
+          const active = await this.listRealExceptions(organizationId, now, access);
+          const byKey = new Map(active.items.map(i => [i.exceptionKey, i]));
+          const existingAcks = await tx.opsExceptionAckRecord.findMany({
+            where: { organizationId, exceptionKey: { in: input.exceptionKeys } },
+            select: { exceptionKey: true },
+          });
+          const ackedSet = new Set(existingAcks.map(a => a.exceptionKey));
+          const results: BulkAcknowledgeExceptionsResponse['results'] = [];
+          let acknowledgedCount = 0;
+          let skippedCount = 0;
+          for (const key of input.exceptionKeys) {
+            if (ackedSet.has(key)) {
+              skippedCount += 1;
+              results.push({ exceptionKey: key, status: 'ALREADY_ACKNOWLEDGED' });
+              continue;
+            }
+            const matched = byKey.get(key);
+            if (!matched) {
+              skippedCount += 1;
+              results.push({ exceptionKey: key, status: 'NOT_FOUND_OR_OUTDATED' });
+              continue;
+            }
+            await tx.opsExceptionAckRecord.create({
+              data: {
+                organizationId,
+                exceptionKey: key,
+                entityId: matched.entityId,
+                eventVersion: matched.eventVersion ?? null,
+                acknowledgedByUserId: userId,
+              },
+            });
+            acknowledgedCount += 1;
+            results.push({ exceptionKey: key, status: 'ACKNOWLEDGED' });
+          }
+          return { acknowledgedCount, skippedCount, results };
+        },
+      );
+    return this.db.$transaction(runTx);
   }
 
   summarizeExceptions(organizationId: string, items: readonly OperationalExceptionItem[]): OpsAutomationSummary {
@@ -583,7 +1138,7 @@ export class OpsAssistantService {
       db: this.db,
       listActiveExceptionCount: scope
         ? async orgId => {
-            const ex = await this.listRealExceptions(orgId);
+            const ex = await this.listRealExceptions(orgId, new Date(), scope ? { role: scope.role, userId: scope.userId } : undefined);
             const first = ex.items[0];
             const urgent = ex.items.filter(i => i.severity === 'HIGH').length;
             prioritySummary = first
@@ -716,13 +1271,38 @@ class OpsAssistantController {
   @Get('exceptions')
   @OrganizationAccess('read')
   exceptions(@Req() req: ApiRequest) {
-    return this.service.listRealExceptions(req.scope!.organizationId);
+    return this.service.listRealExceptions(req.scope!.organizationId, new Date(), {
+      role: req.scope!.role,
+      userId: req.scope!.userId,
+    });
+  }
+
+  @Post('exceptions/bulk-acknowledge')
+  @OrganizationAccess('write')
+  async bulkAck(
+    @Req() req: ApiRequest,
+    @Body(new SchemaPipe(bulkAcknowledgeExceptionsInputSchema)) body: BulkAcknowledgeExceptionsInput,
+  ) {
+    const res = await this.service.bulkAcknowledgeExceptions(
+      req.scope!.organizationId,
+      req.scope!.userId,
+      body,
+      { role: req.scope!.role, userId: req.scope!.userId },
+    );
+    await this.audit.record(req, 'COMPLIANCE_ALERT_ACKNOWLEDGED', { resourceId: req.scope!.organizationId });
+    return res;
   }
 
   @Post('exceptions/:key/acknowledge')
   @OrganizationAccess('write')
   async ack(@Req() req: ApiRequest, @Param('key') key: string) {
-    const res = await this.service.acknowledgeException(req.scope!.organizationId, req.scope!.userId, key);
+    const res = await this.service.acknowledgeException(
+      req.scope!.organizationId,
+      req.scope!.userId,
+      key,
+      new Date(),
+      { role: req.scope!.role, userId: req.scope!.userId },
+    );
     await this.audit.record(req, 'COMPLIANCE_ALERT_ACKNOWLEDGED', { resourceId: res.id });
     return res;
   }
@@ -735,7 +1315,7 @@ class OpsAssistantController {
 }
 
 @Module({
-  imports: [DatabaseModule, AuthorizationModule, AuditLogsModule],
+  imports: [DatabaseModule, AuthorizationModule, AuditLogsModule, OperationsStoreModule],
   controllers: [OpsAssistantController],
   providers: [OpsAssistantService],
   exports: [OpsAssistantService],

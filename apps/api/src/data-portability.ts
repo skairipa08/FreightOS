@@ -349,6 +349,8 @@ export class DataPortabilityService {
           const model = pick(row.values, 'model');
           const yearRaw = pick(row.values, 'year');
           const payloadRaw = pick(row.values, 'payloadKg');
+          const fuelTypeRaw = pick(row.values, 'fuelType').toUpperCase();
+          const ALLOWED_FUEL_TYPES = new Set(['DIESEL', 'HVO', 'B100', 'LNG', 'CNG', 'ELECTRIC', 'HYDROGEN']);
 
           if (!plate || !brand || !model) {
             errors.push({ row: r, column: !plate ? 'Plaka' : !brand ? 'Marka' : 'Model', code: 'REQUIRED', message: 'Plaka, marka ve model zorunludur.' });
@@ -357,6 +359,16 @@ export class DataPortabilityService {
           if (!VEHICLE_KINDS.has(kind)) {
             errors.push({ row: r, column: 'Tur', code: 'INVALID_ENUM', message: `Geçersiz araç türü: ${kind} (TRACTOR, RIGID, VAN, TRAILER)` });
             continue;
+          }
+          if (fuelTypeRaw) {
+            if (kind === 'TRAILER') {
+              errors.push({ row: r, column: 'Yakit', code: 'TRAILER_FUEL_FORBIDDEN', message: 'TRAILER satırında yakıt/enerji türü belirtilemez.' });
+              continue;
+            }
+            if (!ALLOWED_FUEL_TYPES.has(fuelTypeRaw)) {
+              errors.push({ row: r, column: 'Yakit', code: 'INVALID_ENUM', message: `Geçersiz enerji türü: ${fuelTypeRaw} (DIESEL, HVO, B100, LNG, CNG, ELECTRIC, HYDROGEN)` });
+              continue;
+            }
           }
           if (seenKeys.has(plate)) {
             duplicateRows++;

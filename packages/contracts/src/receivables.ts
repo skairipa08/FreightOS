@@ -160,3 +160,19 @@ export type AgingCurrencySummary = z.infer<typeof agingCurrencySummarySchema>;
 export type CustomerProfitabilityRow = z.infer<typeof customerProfitabilityRowSchema>;
 export type ComplianceAlertView = z.infer<typeof complianceAlertViewSchema>;
 export type FleetMaintenanceSummary = z.infer<typeof fleetMaintenanceSummarySchema>;
+
+export const bulkAcknowledgeComplianceAlertsInputSchema = z.strictObject({
+  alertIds: z.array(idSchema).min(1).max(50),
+  idempotencyKey: z.string().trim().min(8).max(160),
+});
+export type BulkAcknowledgeComplianceAlertsInput = z.infer<typeof bulkAcknowledgeComplianceAlertsInputSchema>;
+
+export const bulkAcknowledgeComplianceAlertsResponseSchema = z.object({
+  acknowledgedCount: z.number().int().nonnegative(),
+  skippedCount: z.number().int().nonnegative(),
+  results: z.array(z.object({
+    alertId: idSchema,
+    status: z.enum(['ACKNOWLEDGED', 'ALREADY_ACKNOWLEDGED', 'NOT_FOUND']),
+  })),
+});
+export type BulkAcknowledgeComplianceAlertsResponse = z.infer<typeof bulkAcknowledgeComplianceAlertsResponseSchema>;

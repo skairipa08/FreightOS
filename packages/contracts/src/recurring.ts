@@ -160,3 +160,11 @@ export const publishOccurrenceFreightInputSchema = z.strictObject({
   confirmExplicitPublication: z.literal(true),
 });
 export type PublishOccurrenceFreightInput = z.infer<typeof publishOccurrenceFreightInputSchema>;
+
+export const bulkApproveOccurrencesSchema = z.strictObject({
+  occurrenceIds: z.array(z.uuid()).min(1).max(50),
+  rateAmount: explicitPositiveRateSchema,
+  currency: z.string().regex(/^[A-Z]{3}$/).optional(),
+  idempotencyKey: z.string().trim().min(8).max(160),
+});
+export type BulkApproveOccurrencesInput = z.infer<typeof bulkApproveOccurrencesSchema>;

@@ -1,6 +1,7 @@
 import type { AgingCurrencySummary, CustomerProfitabilityRow } from '@freightos/contracts';
 import { decimal, money } from './cpie';
 import { economics } from './finance-actuals';
+import { computeDaysBetweenCalendarDates, istanbulDate } from './istanbul-time';
 
 export type AgingBucket = 'CURRENT' | 'D1_30' | 'D31_60' | 'D61_90' | 'D90_PLUS';
 
@@ -8,6 +9,14 @@ export function computeDaysBetweenUtc(earlier: Date, later: Date): number {
   const utcA = Date.UTC(earlier.getUTCFullYear(), earlier.getUTCMonth(), earlier.getUTCDate());
   const utcB = Date.UTC(later.getUTCFullYear(), later.getUTCMonth(), later.getUTCDate());
   return Math.round((utcB - utcA) / 86_400_000);
+}
+
+/**
+ * Compares a Prisma `@db.Date` column (stored at UTC midnight) against an instant `today`
+ * using the `Europe/Istanbul` local calendar day so `2026-12-31T21:30Z` counts as `2027-01-01`.
+ */
+export function computeDaysFromDbDateToInstant(dbDate: Date, instant: Date): number {
+  return computeDaysBetweenCalendarDates(dbDate.toISOString().slice(0, 10), istanbulDate(instant));
 }
 
 export function classifyAgingBucket(daysOverdue: number): AgingBucket {
@@ -41,7 +50,7 @@ export function computeReceivableStatus(
   if (outstanding.lte(0)) {
     return { status: 'PAID', outstanding: '0.00', daysOverdue: 0, agingBucket: 'CURRENT' };
   }
-  const daysOverdue = Math.max(0, computeDaysBetweenUtc(dueOn, today));
+  const daysOverdue = Math.max(0, computeDaysFromDbDateToInstant(dueOn, today));
   const agingBucket = classifyAgingBucket(daysOverdue);
   if (daysOverdue > 0) {
     return { status: 'OVERDUE', outstanding: money(outstanding), daysOverdue, agingBucket };
@@ -100,7 +109,7 @@ export function buildAgingByCurrency(
       g.totalOutstanding = g.totalOutstanding.add(out);
       if (row.agingBucket === 'CURRENT') {
         g.current = g.current.add(out);
-        const daysUntilDue = computeDaysBetweenUtc(today, row.dueOn);
+        const daysUntilDue = -computeDaysFromDbDateToInstant(row.dueOn, today);
         if (daysUntilDue >= 0 && daysUntilDue <= 30) {
           g.expectedNext30Days = g.expectedNext30Days.add(out);
         }

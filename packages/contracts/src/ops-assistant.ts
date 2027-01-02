@@ -5,8 +5,33 @@ export const operationalExceptionKindSchema = z.enum([
   'OVERDUE_TASK',
   'DISPATCH_REMINDER',
   'TOLL_OR_FUEL_DATA_GAP',
+  'DELAYED_LOADING',
+  'WAITING_COST_EXPOSURE',
+  'OVERLAPPING_ASSIGNMENT',
+  'DOCUMENT_EXPIRY',
+  'MAINTENANCE_CONFLICT',
+  'OVERDUE_RECEIVABLE',
+  'UNPROFITABLE_LOAD',
+  'STALE_ROUTE_ESTIMATE',
 ]);
 export type OperationalExceptionKind = z.infer<typeof operationalExceptionKindSchema>;
+
+export const exceptionResolutionTargetSchema = z.strictObject({
+  view: z.enum([
+    'overview',
+    'trips',
+    'planning',
+    'fleet',
+    'drivers',
+    'documents',
+    'finance',
+    'routes',
+    'freight',
+    'marketJobs',
+  ]),
+  params: z.record(z.string().max(40), z.string().max(160)),
+});
+export type ExceptionResolutionTarget = z.infer<typeof exceptionResolutionTargetSchema>;
 
 export const operationalExceptionItemSchema = z.strictObject({
   organizationId: z.string().min(1),
@@ -16,13 +41,36 @@ export const operationalExceptionItemSchema = z.strictObject({
   exceptionKey: z.string().min(1).max(240).optional(),
   eventVersion: z.string().min(1).max(120).optional(),
   severity: z.enum(['LOW', 'MEDIUM', 'HIGH']),
+  priorityScore: z.number().int().min(0).max(100).optional(),
   titleTr: z.string().min(1).max(200),
+  explanationTr: z.string().min(1).max(400).optional(),
+  evidenceCodes: z.array(z.string().max(80)).optional(),
   actionLabelTr: z.string().min(1).max(120),
+  resolutionTarget: exceptionResolutionTargetSchema.optional(),
+  redactedByRole: z.boolean().optional(),
+  amountSummary: z.object({ amount: z.string(), currency: z.string() }).nullable().optional(),
   detectedAtIso: z.iso.datetime(),
   dueAtIso: z.iso.datetime().nullable().optional(),
   requiresHumanConfirmation: z.literal(true),
 });
 export type OperationalExceptionItem = z.infer<typeof operationalExceptionItemSchema>;
+
+export const bulkAcknowledgeExceptionsInputSchema = z.strictObject({
+  exceptionKeys: z.array(z.string().min(1).max(240)).min(1).max(50),
+  idempotencyKey: z.string().trim().min(8).max(160),
+  note: z.string().trim().max(240).optional(),
+});
+export type BulkAcknowledgeExceptionsInput = z.infer<typeof bulkAcknowledgeExceptionsInputSchema>;
+
+export const bulkAcknowledgeExceptionsResponseSchema = z.object({
+  acknowledgedCount: z.number().int().nonnegative(),
+  skippedCount: z.number().int().nonnegative(),
+  results: z.array(z.object({
+    exceptionKey: z.string(),
+    status: z.enum(['ACKNOWLEDGED', 'ALREADY_ACKNOWLEDGED', 'NOT_FOUND_OR_OUTDATED']),
+  })),
+});
+export type BulkAcknowledgeExceptionsResponse = z.infer<typeof bulkAcknowledgeExceptionsResponseSchema>;
 
 export const opsAutomationSummarySchema = z.object({
   organizationId: z.string(),

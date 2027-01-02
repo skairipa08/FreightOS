@@ -94,3 +94,21 @@ export function istanbulNextMonthStartUtc(period: string): Date {
   }
   return new Date(`${y}-${String(m).padStart(2, '0')}-01T00:00:00+03:00`);
 }
+
+/**
+ * Signed integer calendar-day difference between two YYYY-MM-DD strings (`later - earlier`).
+ */
+export function computeDaysBetweenCalendarDates(earlierYmd: string, laterYmd: string): number {
+  const [ey, em, ed] = earlierYmd.split('-').map(Number);
+  const [ly, lm, ld] = laterYmd.split('-').map(Number);
+  const utcA = Date.UTC(ey, em - 1, ed);
+  const utcB = Date.UTC(ly, lm - 1, ld);
+  return Math.round((utcB - utcA) / 86_400_000);
+}
+
+/**
+ * Signed integer calendar-day difference between two instants/dates evaluated in `Europe/Istanbul`.
+ */
+export function istanbulDiffDays(earlier: Date, later: Date): number {
+  return computeDaysBetweenCalendarDates(istanbulDate(earlier), istanbulDate(later));
+}
