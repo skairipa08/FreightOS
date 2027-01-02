@@ -46,15 +46,22 @@ test('private signed telemetry and tenant isolation', async t=>{
   assert.equal((await a.history(device,trip)).length,2);
   assert.deepEqual(await b.history(device,trip),[]);
   const zone={version:'dock-v1',south:40.99,north:41.01,west:28.99,east:29.01};
-  assert.deepEqual(zoneEvents(await a.history(device,trip),zone,Date.now()).map(x=>x.kind),['ENTRY','ARRIVAL']);
+  assert.deepEqual(zoneEvents(await a.history(device,trip),zone,Date.now()).map(x=>x.kind),[]);
   const now=Date.now();
-  const positions=[41,41.00999,41,41,41,41,42,42].map((lat,i)=>({
-    ...fix, sequence:i+1, lat, at:now-80000+[0,5,10,20,35,50,60,72][i]*1000,
+  const positions=[42,42,41.00999,41,41,41,41,42,42].map((lat,i)=>({
+    ...fix, sequence:i+1, lat, at:now-80000+[0,10,15,20,30,45,60,65,75][i]*1000,
   }));
   assert.deepEqual(zoneEvents(positions,zone,now).map(x=>x.kind),['ENTRY','ARRIVAL','DWELL','EXIT','DEPARTURE']);
   assert.deepEqual(zoneEvents(positions,zone,now+100000),[]);
   await b.revoke(device);
   assert.equal((await a.history(device,trip)).length,2);
+  const gap = (lat) => [42,42,41,41,lat,lat,lat].map((value,i)=>({
+    ...fix,sequence:i+1,lat:value,at:now-90000+[0,10,15,25,56,66,89][i]*1000,
+  }));
+  for (const lat of [41,42]) {
+    assert.deepEqual(zoneEvents(gap(lat),zone,now).map(e=>e.kind),['ENTRY','ARRIVAL']);
+    assert.deepEqual(zoneEvents(gap(lat).slice(4),zone,now),[]);
+  }
   await a.revoke(device);
   assert.deepEqual(await a.history(device,trip),[]);
   await assert.rejects(send(a,{sequence:3,at:next.at+5000}));

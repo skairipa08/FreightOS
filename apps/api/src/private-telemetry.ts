@@ -78,7 +78,9 @@ type Zone = { south: number; north: number; west: number; east: number; version:
 // required on either side of the boundary. Silence never establishes dwell.
 export function zoneEvents(fixes: Fix[], zone: Zone, now: number) {
   const events: { key: string; kind: string; at: number }[] = [];
-  let inside = false;
+  // A partial history starts with unknown membership, never assumed outside.
+  let inside: boolean | undefined;
+  let baseline: boolean | undefined;
   let pending = 0, entered = 0, last = 0, sequence = 0;
   let dwelled = false;
   for (const fix of fixes) {
@@ -87,7 +89,8 @@ export function zoneEvents(fixes: Fix[], zone: Zone, now: number) {
     if (fix.at - last > 30000) {
       pending = 0;
       entered = 0;
-      inside = false;
+      inside = baseline = undefined;
+      dwelled = false;
     }
     last = fix.at;
     sequence = fix.sequence;
@@ -95,6 +98,19 @@ export function zoneEvents(fixes: Fix[], zone: Zone, now: number) {
     // Conservative angular dead band for the TR pilot. No road metric.
     if (fix.accuracy > 20 || Math.abs(margin) < 0.0003) {
       pending = entered = 0;
+      continue;
+    }
+    if (inside === undefined) {
+      const observed = margin > 0;
+      if (!pending || baseline !== observed) {
+        pending = fix.at;
+        baseline = observed;
+      } else if (fix.at - pending >= 10000) {
+        inside = observed;
+        pending = 0;
+        // Never infer dwell or a crossing from the unobserved interval.
+        dwelled = observed;
+      }
       continue;
     }
     const emit = (kind: string) => events.push({
