@@ -2,6 +2,10 @@
 
 ## Güncel çalışma durumu
 
+2027-01-02T14:18:20+03:00 · ZRV-17 · PR #113 closure audit of fcf8f25. Targeted regression checks passed. Final CI and disposition in OpenBoard. See docs/ADOPTION_03.md for downgrade procedure. NO-GO, TR-ONLY-01, LIVE_DATA_PRODUCTION_GATE=false.
+
+2027-01-02T13:57:29+03:00 · Codex · ZRV-17 ADOPTION-03 · D:/FreightOS-Worktrees/adoption03 · feat/zarvekt-adoption-03 · e8ac509 → e9d79a020 · REVIEW_REQUIRED. See docs/ADOPTION_03.md and OpenBoard for PR and verification. No fleet runtime, device ingestion or merge authorized. NO-GO, LIVE_DATA_PRODUCTION_GATE=false, TR-ONLY-01.
+
 2026-12-31T15:20:00+03:00 · Antigravity · ZARVEKT-INFRA-CONSOLIDATION-01 · D:/FreightOS-Worktrees/zarvekt-infra-consolidation · feat/zarvekt-infra-consolidation (from 7add5ed). Audited PR #99 (5fe9ddd → 7add5ed) + local fe469b9 + main f51337b (FUEL-INTELLIGENCE-01 preserved). Enforced unique required FOS_INGRESS_PREFIX (/24: demo 172.30.251, staging 172.30.252, production 172.30.253, recovery-drill 172.30.250). Hardened compose.production.yaml + start-service.sh to fail closed NO-GO even without compose.no-go.yaml. Fixed tests/e2e/trust.spec.ts (/api/public-status 503). Production NO-GO, LIVE_DATA_PRODUCTION_GATE=false, TR-ONLY-01, ZARVEKT.
 
 ## Previous sprint

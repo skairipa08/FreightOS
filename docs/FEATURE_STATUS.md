@@ -1,5 +1,9 @@
 # Özellik durumu
 
+## 2027-01-02 · [ADOPTION-03](ADOPTION_03.md)
+
+#36/37/45 add vehicle service orders, due reminders and links to existing expenses. #57/59–61 add a web outbox for manifest stops and POD submissions with previously uploaded attachments. #53–55 retain existing scoped links. Planning and signed telemetry remain test-only.
+
 ## [SEC-IMAGE-CLOSURE-01](security/SEC09_RELEASE_BLOCKERS.md) · 2026-12-31 (İmaj Güvenliği Kapanışı ve CI Provenance)
 
 NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`, `PILOT_OPERATIONAL_DOCUMENTS_ENABLED=false`). Kapsam **yalnızca Türkiye (`TR-ONLY-01`)**, marka **ZARVEKT**. Caddy (`Dockerfile.caddy`: 22 HIGH CVE kaynakta giderildi), PostGIS/gosu (`sqlite-libs>=3.54.1-r2` + Go `1.27.5` `gosu`: `CVE-2025-68121` dahil `0` HIGH/CRITICAL), ClamAV (`busybox`/`ssl_client` `1.38.0-r13`: `0` HIGH/CRITICAL) ve Valhalla (`0` HIGH/CRITICAL) yerel Trivy `0.77.0` `--release` kapısından geçti. `image-dispositions.json` sıfır aktif istisna (`matches: []`) ile temizlendi; `expires_utc: 2027-01-15` değiştirilmedi. `security.yml` içine `write-provenance-manifest.py` ve `actions/attest-build-provenance` (least-privilege `attest-provenance` işi, `push-to-registry: false`) eklendi. Yetkili OCI registry manifest digest imzalama ve üretim dağıtım onayı açık dış engel (`SEC05-07`) olarak korunur.

@@ -1,4 +1,5 @@
 'use client';
+import { useDriverCommand } from './use-driver-command';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ChangeEvent, type FormEvent } from 'react';
@@ -149,7 +150,16 @@ export function EpodPanel({
     );
   }
 
+  const proofQueue = useDriverCommand(userId, organization.id, activeTripId, 'proof', driver && !demo,
+    (body: Parameters<typeof docsApi.recordEpod>[2]) => docsApi.recordEpod(organization.id, activeTripId, body),
+    result => {
+      manifestStop?.saved?.(result.id);
+      manifestStop?.onProof?.(result);
+      setClientError(null);
+      void client.invalidateQueries({ queryKey: [...operationKey(userId, organization.id)] });
+    });
   const recordEpodMut = useMutation({
+    networkMode: 'always',
     mutationFn: (form: FormData) => {
       setClientError(null);
       const numOrNull = (name: string) => {
@@ -188,7 +198,7 @@ export function EpodPanel({
       if (!validation.valid) {
         throw new Error(validation.errors.join(', '));
       }
-      return docsApi.recordEpod(organization.id, activeTripId, payload);
+      return proofQueue.submit(payload);
     },
     onSuccess: async result => {
       manifestStop?.saved?.(result.id);
@@ -416,6 +426,7 @@ export function EpodPanel({
             />
           </FormField>
 
+          {proofQueue.feedback}
           {clientError && <p role="alert">{clientError}</p>}
           <div className="private-actions epod-submit-bar">
             <Button type="submit" disabled={recordEpodMut.isPending || photoUploading}>

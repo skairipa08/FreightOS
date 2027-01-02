@@ -1,3 +1,5 @@
+import { categoryQueryVariants, vehicleSchema } from '@freightos/contracts';
+import { z } from 'zod';
 import { TripLocations } from '../src/trip-location';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -758,6 +760,7 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
     const pubRes = await server.get(`${api}/tracking/${trackCreate.token}`).expect(200);
     const lookup = () => server.post(api + '/tracking/view').set('Origin',origin).send({token:trackCreate.token});
     assert.equal(trackCreate.trackingPath,'/track#token=' + trackCreate.token);
+    assert.equal(pubRes.headers['referrer-policy'], 'no-referrer');
     assert.deepEqual((await lookup().expect(200)).body, pubRes.body);
     await server.post(api + '/tracking/view').set('Origin',origin).send({token:'invalid'}).expect(400);
     const pub = customerTrackingPublicViewSchema.parse(pubRes.body);
@@ -2687,5 +2690,52 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
       }).expect(201)).body,
     );
     assert.equal(legReplOk.paidAmount, '0.00');
+  });
+  await t.test('maintenance reconciles only active scoped costs and can downgrade without losing history', async () => {
+    const path = api + '/vehicles/' + tractor.id;
+    const actor = await db.user.findUniqueOrThrow({ where: { email: carrierOwnerEmail } });
+    const cost = await db.financeEntry.create({ data: {
+      id: randomUUID(), organizationId: carrier.id, tripId: trip2.id, actorId: actor.id,
+      category: categoryQueryVariants('MAINT')[0], kind: 'COST', amount: '123.4500', currency: 'EUR',
+      transactionOn: new Date('2026-11-12'), details: {},
+    } });
+    const patch = (serviceEntry: object) => server.patch(path).set(carrierOwner).send({serviceEntry});
+    const service = { date: '2026-11-12', work:'Maintenance', parts:'Filter', intervalDays:null };
+    const orderId = randomUUID();
+    await patch({...service,orderId,dueKm:1000}).expect(200);
+    const linked = {...service,completes:orderId,maintenanceExpenseId:cost.id};
+    await server.patch(path).set(carrierDispatcher).send({serviceEntry:linked}).expect(403);
+    await server.patch(path).set(rivalOwner).send({serviceEntry:linked}).expect(404);
+    await patch(linked).expect(200);
+    const detail = async () => vehicleSchema.parse((await server.get(path).set(carrierOwner).expect(200)).body);
+    assert.equal((await detail()).serviceLog?.at(-1)?.maintenanceExpenseId,cost.id);
+    assert.ok(!(await server.get(path).set(carrierViewer).expect(200)).text.includes(cost.id));
+    await patch({...service,maintenanceExpenseId:cost.id}).expect(409);
+    const current = await db.financeEntry.findUniqueOrThrow({where:{id:cost.id}});
+    assert.equal(current.amount.toFixed(4),'123.4500');
+    assert.equal(current.currency,'EUR');
+    await db.financeEntry.update({where:{id:cost.id},data:{
+      reversedAt:new Date(),reversalReason:'Test reversal',reversedBy:actor.id,
+    }});
+    assert.equal((await detail()).serviceLog?.at(-1)?.maintenanceExpenseId,undefined);
+    const raw = await db.vehicle.findUniqueOrThrow({where:{id:tractor.id}});
+    assert.equal((raw.serviceLog.at(-1) as typeof linked).maintenanceExpenseId,cost.id);
+
+    // Exercise the documented downgrade projection only on a disposable fixture.
+    const oldEntry = z.strictObject({
+      date:z.iso.date(), work:z.string().trim().min(1).max(180),
+      parts:z.string().trim().max(120), intervalDays:z.int().min(1).max(3650).nullable(),
+    });
+    const archive = vehicleSchema.parse((await detail())).serviceLog!;
+    assert.equal(oldEntry.array().safeParse(archive).success,false);
+    const legacy = archive.filter(row=>!row.orderId).map(({date,work,parts,intervalDays})=>
+      oldEntry.parse({date,work,parts,intervalDays}));
+    assert.deepEqual(legacy.at(-1),service);
+    await assert.rejects(db.$transaction(async tx=>{
+      const downgraded = await tx.vehicle.update({ where:{id:tractor.id},data:{serviceLog:{set:legacy}} });
+      assert.deepEqual(oldEntry.array().parse(downgraded.serviceLog),legacy);
+      throw new Error('ROLLBACK_FIXTURE');
+    }),/ROLLBACK_FIXTURE/);
+    assert.deepEqual((await db.vehicle.findUniqueOrThrow({where:{id:tractor.id}})).serviceLog,raw.serviceLog);
   });
 });

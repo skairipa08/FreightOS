@@ -134,6 +134,15 @@ export async function createApp() {
     }
     next();
   });
+  app.use('/' + prefix + '/tracking', (_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    next();
+  }, rateLimit({
+    windowMs: 60_000, limit: sharedE2eOrigin ? 300 : 40,
+    standardHeaders: 'draft-8', legacyHeaders: false,
+    keyGenerator, validate: { xForwardedForHeader: false },
+    handler: (request, response) => sendError(response, (request as ApiRequest).requestId, 429),
+  }));
   app.use(['/' + prefix + '/auth/login', '/' + prefix + '/auth/factor'], rateLimit({
     windowMs: 15 * 60_000, limit: sharedE2eOrigin ? 100 : 10, standardHeaders: 'draft-8', legacyHeaders: false,
     keyGenerator, validate: { xForwardedForHeader: false },

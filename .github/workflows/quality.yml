@@ -31,6 +31,8 @@ jobs:
       - name: Python Valhalla gateway denetim testleri
         run: python3 -m unittest infrastructure/valhalla/test_gateway_audit.py infrastructure/valhalla/test_re03_truck_routing.py
       - run: pnpm exec playwright install --with-deps chromium
+      - name: Encrypted driver command recovery
+        run: node --test scripts/driver-outbox.test.cjs
       - run: pnpm test:e2e
       - name: Ayrı test veritabanını başlat
         shell: bash
@@ -46,6 +48,27 @@ jobs:
             echo "REQUIRE_POSTGIS=true"
           } >> "$GITHUB_ENV"
           TEST_DB_PASSWORD="$test_password" pnpm db:test:up
+      - name: Private signed telemetry and observation gaps
+        env:
+          NODE_ENV: test
+        run: node --test scripts/private-telemetry.test.mjs
       - run: pnpm test:integration
       - run: pnpm test:migration
       - run: pnpm test:e2e:backend
+
+  truck-plan:
+    # Disposable runner only. No image export, registry push or release artifact.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: docker pull ghcr.io/vroom-project/vroom-docker@sha256:247d5683d6745c755d718a156d16b16aac80baccc276a003a68b986c13883b08
+      - run: node --test scripts/truck-plan.test.mjs
+        env:
+          NODE_ENV: test

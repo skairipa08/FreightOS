@@ -1,6 +1,6 @@
 import { enforce,protectSolo } from './billing-policy';
-import { catalogPowertrain, serviceEntrySchema } from '@freightos/contracts';
-import { Body, Controller, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Query, Req } from '@nestjs/common';
+import { categoryQueryVariants, catalogPowertrain, serviceEntrySchema } from '@freightos/contracts';
+import { ForbiddenException, Body, Controller, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiParam, ApiTags } from '@nestjs/swagger';
 import { catalogVariant, idSchema, odometerCorrectionSchema, odometerInputSchema, odometerPageSchema, pageQuerySchema, registeredTechnical,
   vehicleInputSchema, vehiclePageSchema, vehiclePatchSchema, vehicleQuerySchema, vehicleSchema,
@@ -8,21 +8,30 @@ import { catalogVariant, idSchema, odometerCorrectionSchema, odometerInputSchema
 import { Prisma } from '@prisma/client';
 import type { z } from 'zod';
 import { AuditLogs, AuditLogsModule } from './audit-logs';
-import { AuthorizationModule, OrganizationAccess } from './authorization';
+import { AuthorizationModule, OrganizationAccess, permits } from './authorization';
 import { SchemaPipe, type ApiRequest } from './http';
 import { Contract } from './openapi';
 import { operationConflict, OperationsStore, OperationsStoreModule } from './operations-store';
 
 import { availabilityWindow, openTrip, runningTrip, usesVehicle, vehicleBusy, vehicleIdle } from './trip-rules';
 
+const maintenanceCosts = {
+  kind: 'COST', reversedAt: null,
+  category: { in: [...categoryQueryVariants('MAINT'), ...categoryQueryVariants('TYRE')] },
+} satisfies Prisma.FinanceEntryWhereInput;
+
 const activeAssignment = { where: runningTrip, select: { id: true, reference: true }, take: 1 } satisfies Prisma.Vehicle$motorTripsArgs;
 const assignments = { motorTrips: activeAssignment, trailerTrips: activeAssignment };
 type VehicleWithAssignment = Prisma.VehicleGetPayload<{ include: typeof assignments }>;
 
-function serialize({ plateKey, motorTrips, trailerTrips, catalogVariantId, registeredTechnical, locationRecordedAt, locationSource, ...row }: VehicleWithAssignment): Vehicle {
+function serialize({ plateKey, motorTrips, trailerTrips, catalogVariantId, registeredTechnical, locationRecordedAt, locationSource, ...row }: VehicleWithAssignment, activeExpenses?: ReadonlySet<string>): Vehicle {
   void plateKey;
   const activeTrip = motorTrips[0] ?? trailerTrips[0] ?? null;
-  return { ...row, serviceLog: row.serviceLog.map(entry => serviceEntrySchema.parse(entry)), catalogVariantId, registeredTechnical: technicalDto(registeredTechnical),
+  return { ...row, serviceLog: row.serviceLog.map(entry => {
+    const parsed = serviceEntrySchema.parse(entry);
+    if (!parsed.maintenanceExpenseId || !activeExpenses?.has(parsed.maintenanceExpenseId)) delete parsed.maintenanceExpenseId;
+    return parsed;
+  }), catalogVariantId, registeredTechnical: technicalDto(registeredTechnical),
     locationRecordedAt: locationRecordedAt?.toISOString() ?? null,
     locationSource: locationSource === 'MANUAL' || locationSource === 'LAST_TRIP_DESTINATION' ? locationSource : null,
     baseStatus: row.status, status: activeTrip ? 'ON_TRIP' : row.status, activeTrip, archivedAt: row.archivedAt?.toISOString() ?? null,
@@ -96,7 +105,7 @@ class Vehicles {
       this.store.db.vehicle.aggregate({ where: carryingUnits, _sum: { payloadKg: true } }),
       this.store.db.vehicle.count({ where: { ...carryingUnits, payloadKg: null } }),
     ], { isolationLevel: 'RepeatableRead' });
-    return { items: rows.map(serialize), total, page: query.page, limit: query.limit, metrics: {
+    return { items: rows.map(row => serialize(row)), total, page: query.page, limit: query.limit, metrics: {
       total: activeCount, available: availableCount, onTrip, maintenance,
       knownPayloadKg: capacity._sum.payloadKg, unknownPayloadCount,
     } };
@@ -105,7 +114,18 @@ class Vehicles {
   async get(request: ApiRequest, id: string) {
     const row = await this.store.db.vehicle.findFirst({ where: { ...this.store.scoped(request), id }, include: assignments });
     if (!row) throw new NotFoundException();
-    return serialize(row);
+    // Only the detail view needs expense identifiers. Reconcile against
+    // current ledger state without rewriting immutable service history.
+    if (!permits(request.scope!.role, 'finance-read')) return serialize(row);
+    const ids = row.serviceLog.map(entry => serviceEntrySchema.parse(entry).maintenanceExpenseId)
+      .filter((value): value is string => !!value);
+    if (!ids.length) return serialize(row);
+    const active = await this.store.db.financeEntry.findMany({
+      where: { ...this.store.scoped(request), id: { in: ids }, ...maintenanceCosts,
+        trip: { organizationId: row.organizationId, OR: [{ vehicleId: id }, { trailerId: id }] } },
+      select: { id: true },
+    });
+    return serialize(row, new Set(active.map(entry => entry.id)));
   }
 
   async save(request: ApiRequest, input: VehicleInput | VehiclePatch, id?: string) {
@@ -131,6 +151,30 @@ class Vehicles {
         if (changes.type === 'TRAILER' && current.odometerKm !== null) operationConflict('TRAILER_ODOMETER', 'Kilometre geçmişi olan araç treylere dönüştürülemez.');
         if(!archived && current.type==='TRAILER' && changes.type && changes.type!=='TRAILER') await enforce(tx,request,'fleet');
         if(!archived && current.type!=='TRAILER' && (changes.type==='TRAILER'||(changes.plate && normalizedPlate(changes.plate)!==current.plateKey)||(changes.plateCountry && changes.plateCountry!==current.plateCountry))) await protectSolo(tx, organizationId);
+        if (serviceEntry) {
+          const history = current.serviceLog.map(item => serviceEntrySchema.parse(item));
+          const { orderId, completes, date, work, maintenanceExpenseId } = serviceEntry;
+          if (maintenanceExpenseId && (!permits(request.scope!.role, 'finance-read') ||
+              !permits(request.scope!.role, 'finance-cost'))) throw new ForbiddenException();
+          if (maintenanceExpenseId && (orderId || history.some(e => e.maintenanceExpenseId === maintenanceExpenseId) ||
+              !await tx.financeEntry.findFirst({
+                where: { id: maintenanceExpenseId, organizationId, ...maintenanceCosts,
+                  trip: { organizationId, OR: [{ vehicleId: id }, { trailerId: id }] } },
+                select: { id: true },
+              }))) {
+            operationConflict('SERVICE_EXPENSE', 'Geçerli bakım gideri seçin.');
+          }
+          if (orderId && history.some(e => e.orderId === orderId ||
+            (e.orderId && e.date === date && e.work === work))) {
+            operationConflict('ORDER_EXISTS', 'Bakım emri zaten kayıtlı.');
+          }
+          if (completes && (!history.some(e => e.orderId === completes) || history.some(e => e.completes === completes))) {
+            operationConflict('ORDER_NOT_OPEN', 'Açık bakım emri bulunamadı.');
+          }
+          if (serviceEntry.dueKm !== undefined && (changes.type ?? current.type) === 'TRAILER') {
+            operationConflict('TRAILER_ODOMETER', 'Dorse için sayaç planlanamaz.');
+          }
+        }
         const affectsAssignment = archived || changes.type !== undefined && changes.type !== current.type
           || changes.status !== undefined && changes.status !== current.status
           || changes.payloadKg !== undefined && changes.payloadKg !== current.payloadKg

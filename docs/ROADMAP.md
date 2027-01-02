@@ -1,5 +1,9 @@
 # Yol haritası
 
+## 2027-01-02 · [ADOPTION-03](ADOPTION_03.md)
+
+Before a pilot, verify the solver distribution, truck restrictions, enrollment authority, signed device support, browser recovery across account changes and physical devices. Defer Fleetbase runtime and callbacks.
+
 ## [SEC-IMAGE-CLOSURE-01](security/SEC09_RELEASE_BLOCKERS.md) · 2026-12-31
 
 Caddy (22 HIGH), PostGIS/gosu (`CVE-2025-68121` + `sqlite-libs` 2 HIGH) ve ClamAV (3 HIGH) imaj bulguları kaynakta kapatıldı; `image-dispositions.json` sıfır aktif istisnaya (`matches: []`) indirildi (`expires_utc: 2027-01-15` uzatılmadı) ve CI'da `actions/attest-build-provenance` ile Valhalla SBOM/provenance manifest imzalama eklendi. Açık üretim engelleri: kurucu onaylı DNS/Cloudflare geçişi, kurumsal e-posta doğrulaması, barındırma seçimi, yetkili OCI registry manifest digest imzalama (`SEC05-07`) ve `LIVE_DATA_PRODUCTION_GATE=false` / `PILOT_OPERATIONAL_DOCUMENTS_ENABLED=false` kapıları.

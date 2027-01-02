@@ -1,4 +1,5 @@
 'use client';
+import { useDriverCommand } from './use-driver-command';
 import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { acknowledgementSchema, driverTask, driverStop } from '@freightos/contracts';
@@ -77,13 +78,16 @@ function DriverRun({
           : proof?.deliveryStatus === 'DELIVERED_WITH_RESERVATIONS'
             ? 'MISSING'
             : 'OK';
-  const save = useMutation({
-    mutationFn: (body: Stop) =>
+  const stopQueue = useDriverCommand(context.userId, context.organization.id, task.tripId,
+    'stop', !context.demo, (body: Stop) =>
       request('/manifests/' + task.id + '/driver-stop', acknowledgementSchema, {
         method: 'POST',
         organizationId: context.organization.id,
         body,
-      }),
+      }), () => { void refresh(); });
+  const save = useMutation({
+    networkMode: 'always',
+    mutationFn: stopQueue.submit,
     onSuccess: async () => {
       await refresh();
     },
@@ -100,6 +104,7 @@ function DriverRun({
   };
   return (
     <section className="private-panel ml-panel">
+      {stopQueue.feedback}
       <header>
         <h2>
           {tr('Sefer', 'Trip', 'Fahrt')} · {task.tripId.slice(0, 8)}
