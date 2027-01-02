@@ -758,6 +758,7 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
     const pubRes = await server.get(`${api}/tracking/${trackCreate.token}`).expect(200);
     const lookup = () => server.post(api + '/tracking/view').set('Origin',origin).send({token:trackCreate.token});
     assert.equal(trackCreate.trackingPath,'/track#token=' + trackCreate.token);
+    assert.equal(pubRes.headers['referrer-policy'], 'no-referrer');
     assert.deepEqual((await lookup().expect(200)).body, pubRes.body);
     await server.post(api + '/tracking/view').set('Origin',origin).send({token:'invalid'}).expect(400);
     const pub = customerTrackingPublicViewSchema.parse(pubRes.body);
