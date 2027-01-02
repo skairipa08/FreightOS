@@ -1,6 +1,16 @@
 import { z } from 'zod';
 import { country, idSchema } from './index';
-import { decimalInput, evidenceClass, exchangeInput, financeCurrency } from './finance';
+import {
+  appliedCalibrationSchema,
+  breakEvenThresholdsSchema,
+  costBehaviorSummarySchema,
+  decimalInput,
+  evidenceClass,
+  exchangeInput,
+  explainableRecommendationSchema,
+  financeCurrency,
+  negotiationThresholdsSchema,
+} from './finance';
 import { marketListing } from './marketplace';
 import { locationSourceSchema, vehicleTypeSchema } from './vehicles';
 
@@ -222,6 +232,12 @@ export const matchingEconomicSchema = z.object({
   estimateId: idSchema.nullable(),
   estimateFresh: z.boolean(),
   explanations: z.array(z.string()),
+  decisionIntelligenceVersion: z.literal('0.2.0').optional(),
+  costBehavior: costBehaviorSummarySchema.nullable().optional(),
+  negotiationThresholds: negotiationThresholdsSchema.nullable().optional(),
+  breakEvenThresholds: breakEvenThresholdsSchema.nullable().optional(),
+  recommendations: explainableRecommendationSchema.nullable().optional(),
+  appliedCalibrations: z.array(appliedCalibrationSchema).optional(),
 });
 
 export const matchingLocationSchema = z.object({
@@ -348,6 +364,14 @@ export const returnEconomicsSchema = z.object({
   fullTripProfit: z.string().nullable(),
   missingReasons: z.array(z.string()),
   doubleCountingChecked: z.boolean(),
+  breakEvenDetourKm: z.string().nullable().optional(),
+  breakEvenFuelPrice: z.string().nullable().optional(),
+  incrementalFloorRate: z.string().nullable().optional(),
+  costBehavior: costBehaviorSummarySchema.nullable().optional(),
+  negotiationThresholds: negotiationThresholdsSchema.nullable().optional(),
+  breakEvenThresholds: breakEvenThresholdsSchema.nullable().optional(),
+  isHypothetical: z.literal(true).optional(),
+  realizedSavingsAllowed: z.literal(false).optional(),
 });
 
 export const returnLoadCandidateSchema = matchingCandidateSchema.extend({

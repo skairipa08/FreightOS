@@ -1,7 +1,9 @@
 import type { z } from 'zod';
 import type {
+  AppliedCalibration,
   CostInput,
   Curve,
+  DecisionIntelligenceSummary,
   Exchange,
   MarketTerms,
   MatchingAlternative,
@@ -135,6 +137,7 @@ export interface MatchingFinanceContext {
   tollIncludesCrossings?: boolean;
   variableOnly?: boolean;
   restrictedByRole?: boolean;
+  appliedCalibrations?: readonly AppliedCalibration[];
   existingEstimate?: {
     id: string;
     listingVersion: number;
@@ -142,13 +145,20 @@ export interface MatchingFinanceContext {
     trailerId: string | null;
     currency?: FinanceCurrency;
     fxSnapshot?: readonly Exchange[];
+    fuelLitres?: string | null;
     profit: string | null;
     totalCost: string | null;
     margin: string | null;
+    breakEven?: string | null;
+    targetRevenue?: string | null;
+    costPerKm?: string | null;
+    profitPerKm?: string | null;
     profitPerDay: string | null;
     coverage: 'FULL' | 'PARTIAL' | 'VARIABLE';
     evidence: EvidenceClass;
     fresh: boolean;
+    appliedCalibrations?: readonly AppliedCalibration[];
+    decisionIntelligence?: DecisionIntelligenceSummary | null;
   } | null;
 }
 

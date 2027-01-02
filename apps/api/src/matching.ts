@@ -35,6 +35,7 @@ import { randomUUID } from 'node:crypto';
 import { AuditLogs } from './audit-logs';
 import { AuthorizationModule, OrganizationAccess, permits } from './authorization';
 import { CONFIG, ConfigModule, type Config } from './config';
+import { decimal, money } from './cpie';
 import { json } from './finance-estimates';
 import { SchemaPipe, type ApiRequest } from './http';
 import { marketActor } from './marketplace-access';
@@ -499,6 +500,8 @@ export class MatchingService {
         energy: finance.curve?.energy ?? null,
         canViewFinance,
       });
+      const effectiveCalibratedWaitHours =
+        effectiveWaitHours ?? finance.appliedCalibrations?.find(c => c.targetScope === 'WAIT_BASELINE')?.value;
       const tCpieStart = performance.now();
       const candidate = evaluateCandidatePair({
         listing,
@@ -515,13 +518,21 @@ export class MatchingService {
           manualLoadedKm: effectiveLoadedKm,
           distanceSource,
           driveHours: effectiveDriveHours,
-          waitHours: effectiveWaitHours,
+          waitHours: effectiveCalibratedWaitHours,
           syntheticDistanceUsed: useSynthetic,
           lastTripDestination: gps ? null : batch.lastTripByVehicle.get(selectedVehicle.id) ?? null,
           finance: (tomtom || gps) && finance ? { ...finance, existingEstimate: undefined } : finance,
         },
         alternatives: [],
       });
+      if (!canViewFinance) {
+        candidate.economic.decisionIntelligenceVersion = undefined;
+        candidate.economic.costBehavior = null;
+        candidate.economic.negotiationThresholds = null;
+        candidate.economic.breakEvenThresholds = null;
+        candidate.economic.recommendations = null;
+        candidate.economic.appliedCalibrations = undefined;
+      }
       if (!scopedDist && routed && (!selectedRouteAlt || !canRecommendRoute(selectedRouteAlt))) {
         candidate.economic.comparable = false;
         candidate.economic.explanations.push('ROUTE_EVIDENCE_INCOMPLETE');
@@ -672,6 +683,8 @@ export class MatchingService {
         variableOnly: input.variableOnly,
       });
 
+      const effectiveCalibratedWaitHours =
+        input.waitHours ?? finance.appliedCalibrations?.find(c => c.targetScope === 'WAIT_BASELINE')?.value;
       const candidate = evaluateCandidatePair({
         listing,
         vehicle,
@@ -687,13 +700,21 @@ export class MatchingService {
           manualLoadedKm: input.manualLoadedKm,
           distanceSource: input.distanceSource,
           driveHours: input.driveHours,
-          waitHours: input.waitHours,
+          waitHours: effectiveCalibratedWaitHours,
           vehicleDays: input.vehicleDays,
           lastTripDestination: batch.lastTripByVehicle.get(vehicle.id) ?? null,
           finance,
         },
         alternatives: [],
       });
+      if (!canViewFinance) {
+        candidate.economic.decisionIntelligenceVersion = undefined;
+        candidate.economic.costBehavior = null;
+        candidate.economic.negotiationThresholds = null;
+        candidate.economic.breakEvenThresholds = null;
+        candidate.economic.recommendations = null;
+        candidate.economic.appliedCalibrations = undefined;
+      }
 
       if (input.includeAlternatives && candidate.eligibility.status !== 'ELIGIBLE') {
         candidate.alternatives = findAlternativeAssets({
@@ -1048,6 +1069,17 @@ export class MatchingService {
         canViewFinance,
       });
 
+      const effectiveCalibratedWaitHours =
+        effectiveWaitHours ?? finance.appliedCalibrations?.find(c => c.targetScope === 'WAIT_BASELINE')?.value;
+      const activeTollFactor = finance.appliedCalibrations?.find(c => c.targetScope === 'TOLL_FACTOR')?.value;
+      const calibratedReturnTollAmount =
+        input.returnTollAmount === undefined
+        && effectiveReturnTollAmount !== undefined
+        && routed?.dataSourceKind === 'FIXTURE_SYNTHETIC'
+        && activeTollFactor
+          ? money(decimal(effectiveReturnTollAmount).mul(activeTollFactor))
+          : effectiveReturnTollAmount;
+
       const candidate = evaluateReturnLoadCandidate({
         listing,
         vehicle,
@@ -1064,7 +1096,7 @@ export class MatchingService {
           manualEmptyKm: effectiveEmptyKm,
           distanceSource: effectiveDistanceSource,
           driveHours: effectiveDriveHours,
-          waitHours: effectiveWaitHours,
+          waitHours: effectiveCalibratedWaitHours,
           vehicleDays: effectiveVehicleDays,
           syntheticDistanceUsed: useSynthetic,
           returnTargetCity: returnTargetCity ?? undefined,
@@ -1076,11 +1108,22 @@ export class MatchingService {
           baselineEmptyReturnKm: input.baselineEmptyReturnKm,
           baselineTollAmount: input.baselineTollAmount,
           returnPostEmptyKm: effectivePostEmptyKm,
-          returnTollAmount: effectiveReturnTollAmount,
+          returnTollAmount: calibratedReturnTollAmount,
           baselinePayloadKg: baselinePayloadKg ?? undefined,
           finance,
         },
       });
+      if (!canViewFinance) {
+        candidate.economic.decisionIntelligenceVersion = undefined;
+        candidate.economic.costBehavior = null;
+        candidate.economic.negotiationThresholds = null;
+        candidate.economic.breakEvenThresholds = null;
+        candidate.economic.recommendations = null;
+        candidate.economic.appliedCalibrations = undefined;
+        candidate.returnEconomics.costBehavior = null;
+        candidate.returnEconomics.negotiationThresholds = null;
+        candidate.returnEconomics.breakEvenThresholds = null;
+      }
       if (routed && (!selectedRouteAlt || !canRecommendRoute(selectedRouteAlt))) {
         candidate.economic.comparable = false;
         candidate.returnEconomics.comparable = false;

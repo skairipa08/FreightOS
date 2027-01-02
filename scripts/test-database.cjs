@@ -44,6 +44,7 @@ switch (process.argv[2]) {
       'dist/test/routing.integration.test.js',
       'dist/test/documents.integration.test.js',
       'dist/test/pilot.integration.test.js',
+      'dist/test/cpie-calibration-lifecycle.integration.test.js',
       'dist/test/consolidation.integration.test.js',
       'dist/test/billing.integration.test.js',
       'dist/test/security.integration.test.js',

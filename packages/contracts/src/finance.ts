@@ -101,6 +101,180 @@ export const calculationBase = z.strictObject({
 });
 export const calculationInput = calculationBase.refine(input => Boolean(input.freightId || input.tripId), { path: ['freightId'] });
 const amount = z.string();
+export const costBehaviorBucketSchema = z.enum(['FIXED_PERIOD', 'SEMI_FIXED_TRIP', 'INCREMENTAL_VARIABLE', 'COMMISSION']);
+export const driverCostClassificationSchema = z.enum(['FIXED_DAY_OR_SALARY', 'INCREMENTAL_HOURLY', 'MIXED', 'UNAVAILABLE']);
+export const costBehaviorSummarySchema = z.object({
+  fixedPeriodTotal: amount.nullable(),
+  semiFixedTripTotal: amount.nullable(),
+  incrementalVariableTotal: amount.nullable(),
+  commissionTotal: amount.nullable(),
+  driverClassification: driverCostClassificationSchema,
+  missingCategoriesByBucket: z.object({
+    fixedPeriod: z.array(z.string()),
+    semiFixedTrip: z.array(z.string()),
+    incrementalVariable: z.array(z.string()),
+  }).optional(),
+  isHypothetical: z.literal(true).optional(),
+});
+
+export const negotiationBandSchema = z.enum([
+  'TARGET_ACHIEVED',
+  'ABOVE_BREAK_EVEN',
+  'CONDITIONAL_CONTRIBUTION_ONLY',
+  'BELOW_INCREMENTAL_FLOOR',
+  'UNAVAILABLE',
+]);
+export const negotiationThresholdsSchema = z.object({
+  incrementalFloorRate: amount.nullable(),
+  fullCostBreakEvenRate: amount.nullable(),
+  targetMarginRate: amount.nullable(),
+  offeredRate: amount.nullable(),
+  offerGapToBreakEven: amount.nullable(),
+  offerGapToTarget: amount.nullable(),
+  offerGapToIncrementalFloor: amount.nullable().optional(),
+  band: negotiationBandSchema,
+  reason: z.string().nullable().optional(),
+  isHypothetical: z.literal(true),
+  realizedSavingsAllowed: z.literal(false),
+});
+
+export const breakEvenStatusSchema = z.enum(['COMPUTED', 'ALREADY_UNPROFITABLE', 'UNAVAILABLE']);
+export const breakEvenThresholdsSchema = z.object({
+  revenue: z.object({
+    value: amount.nullable(),
+    status: breakEvenStatusSchema,
+    reason: z.string().nullable(),
+  }),
+  fuelPrice: z.object({
+    maxUnitPrice: amount.nullable(),
+    currentUnitPrice: amount.nullable(),
+    headroomPct: amount.nullable(),
+    unit: z.enum(['L', 'KWH']),
+    currency: financeCurrency,
+    status: breakEvenStatusSchema,
+    reason: z.string().nullable(),
+  }),
+  waitingHours: z.object({
+    maxAdditionalHours: amount.nullable(),
+    maxTotalHours: amount.nullable(),
+    hourlyCost: amount.nullable(),
+    operationalCeilingHours: amount.nullable(),
+    status: breakEvenStatusSchema,
+    reason: z.string().nullable(),
+  }),
+  detourKm: z.object({
+    maxAdditionalKm: amount.nullable(),
+    maxTotalEmptyKm: amount.nullable(),
+    marginalCostPerKm: amount.nullable(),
+    assumption: z.string().nullable().optional(),
+    status: breakEvenStatusSchema,
+    reason: z.string().nullable(),
+  }),
+  requiredProfitRecovery: amount.nullable().optional(),
+  isHypothetical: z.literal(true),
+  realizedSavingsAllowed: z.literal(false),
+});
+
+export const sensitivityCaseSchema = z.object({
+  label: z.string(),
+  assumptions: z.array(z.string()),
+  totalCost: amount.nullable(),
+  profit: amount.nullable(),
+  margin: amount.nullable(),
+  isHypothetical: z.literal(true),
+});
+export const sensitivityDriverSchema = z.object({
+  parameter: z.enum(['FUEL_PRICE', 'EMPTY_KM', 'WAIT_HOURS', 'REVENUE', 'TOLL', 'FX_RATE']),
+  lowLabel: z.string(),
+  highLabel: z.string(),
+  profitLow: amount.nullable(),
+  profitHigh: amount.nullable(),
+  swing: amount.nullable(),
+});
+export const sensitivityAnalysisSchema = z.object({
+  bestCase: sensitivityCaseSchema,
+  baseCase: sensitivityCaseSchema,
+  worstCase: sensitivityCaseSchema,
+  drivers: z.array(sensitivityDriverSchema),
+  isHypothetical: z.literal(true),
+  realizedSavingsAllowed: z.literal(false),
+});
+
+export const scenarioAssumptionSchema = z.object({
+  key: z.string(),
+  value: z.string(),
+  unit: z.string(),
+  evidence: evidenceClass,
+});
+export const riskAdjustedProfitabilitySchema = z.object({
+  expectedProfit: amount.nullable(),
+  downsideSpread: amount.nullable(),
+  worstCaseProfit: amount.nullable(),
+  weights: z.object({
+    best: amount,
+    base: amount,
+    worst: amount,
+  }),
+  assumptionsSource: z.enum(['EXPLICIT_USER_WEIGHTS', 'UNVERIFIED_DEFAULT_WEIGHTS']),
+  calibrated: z.literal(false),
+  assumptions: z.array(scenarioAssumptionSchema),
+  isHypothetical: z.literal(true),
+  realizedSavingsAllowed: z.literal(false),
+});
+
+export const recommendationActionSchema = z.enum([
+  'ACCEPT',
+  'COUNTER_OFFER',
+  'WAIT_CONDITIONAL',
+  'REJECT_OR_RETURN_EMPTY',
+  'HOLD_MISSING_DATA',
+]);
+export const recommendationConfidenceSchema = z.enum(['HIGH', 'MEDIUM', 'LOW', 'WITHHELD']);
+export const recommendationOwnerRoleSchema = z.enum(['OWNER', 'ADMIN', 'DISPATCHER', 'ACCOUNTANT']);
+export const supportingFactSchema = z.object({
+  code: z.string(),
+  value: z.string(),
+  unit: z.string().optional(),
+  evidence: evidenceClass,
+});
+export const missingInputResolutionSchema = z.object({
+  field: z.string(),
+  category: z.string(),
+  blocking: z.boolean(),
+  impact: z.string(),
+  resolutionPath: z.string(),
+  ownerRole: recommendationOwnerRoleSchema,
+});
+export const explainableRecommendationSchema = z.object({
+  action: recommendationActionSchema,
+  headlineCode: z.string(),
+  confidence: recommendationConfidenceSchema,
+  evidenceClass: evidenceClass,
+  supportingFacts: z.array(supportingFactSchema),
+  missingInputResolutions: z.array(missingInputResolutionSchema),
+  requiresHumanApproval: z.literal(true),
+  isHypothetical: z.literal(true),
+  realizedSavingsAllowed: z.literal(false),
+});
+
+export const appliedCalibrationSchema = z.object({
+  proposalId: idSchema,
+  versionNumber: z.number().int().positive(),
+  targetScope: z.enum(['CONSUMPTION_MULTIPLIER', 'TOLL_FACTOR', 'WAIT_BASELINE']),
+  value: z.string(),
+  vehicleId: idSchema.nullable(),
+});
+
+export const decisionIntelligenceSummarySchema = z.object({
+  decisionIntelligenceVersion: z.literal('0.2.0'),
+  costBehavior: costBehaviorSummarySchema,
+  negotiationThresholds: negotiationThresholdsSchema,
+  breakEvenThresholds: breakEvenThresholdsSchema,
+  recommendations: explainableRecommendationSchema,
+  isHypothetical: z.literal(true),
+  realizedSavingsAllowed: z.literal(false),
+});
+
 export const calculationLine = z.object({
   category: costCategory, status: lineStatus, quantity: amount.nullable(), unit: z.string().nullable(),
   unitPrice: amount.nullable(), currency: financeCurrency, amount: amount.nullable(),
@@ -122,6 +296,36 @@ export const calculationResult = z.object({
   }).optional(),
   purchasedKwh: amount.optional(),
   fuelLegs: z.array(z.object({ stage: z.enum(['LOADED', 'EMPTY']), litres: amount, cost: amount.nullable() })).optional(),
+  decisionIntelligence: decisionIntelligenceSummarySchema.nullable().optional(),
+  appliedCalibrations: z.array(appliedCalibrationSchema).optional(),
+});
+export const calculationAnalyzeInputSchema = calculationBase.extend({
+  sensitivityOptions: z.strictObject({
+    fuelPriceDeltaPct: decimalInput.optional(),
+    emptyKmDeltaPct: decimalInput.optional(),
+    waitHoursDeltaPct: decimalInput.optional(),
+    waitHoursWorstExtra: decimalInput.optional(),
+    consumptionDeltaPct: decimalInput.optional(),
+    revenueDeltaPct: decimalInput.optional(),
+    tollDeltaPct: decimalInput.optional(),
+    fxDeltaPct: decimalInput.optional(),
+  }).optional(),
+  riskWeights: z.strictObject({
+    best: decimalInput,
+    base: decimalInput,
+    worst: decimalInput,
+  }).optional(),
+  applyCalibration: z.boolean().default(true),
+}).refine(input => Boolean(input.freightId || input.tripId), { path: ['freightId'] });
+export const calculationAnalysisResultSchema = z.object({
+  result: calculationResult,
+  decisionIntelligence: decisionIntelligenceSummarySchema.nullable(),
+  sensitivity: sensitivityAnalysisSchema.nullable(),
+  riskAdjusted: riskAdjustedProfitabilitySchema.nullable(),
+  appliedCalibrations: z.array(appliedCalibrationSchema),
+  redactedByRole: z.boolean().default(false),
+  isHypothetical: z.literal(true),
+  realizedSavingsAllowed: z.literal(false),
 });
 export const estimateView = z.object({
   id: idSchema, title: name, freightId: idSchema, tripId: idSchema.nullable(), createdAt: z.iso.datetime(),
@@ -203,6 +407,20 @@ export type Curve = z.infer<typeof curveSchema>;
 export type Exchange = z.infer<typeof exchangeInput>;
 export type FinanceOverviewQuery = z.infer<typeof financeOverviewQuerySchema>;
 export type EntryInput = z.infer<typeof entryInput>;
+export type CostBehaviorSummary = z.infer<typeof costBehaviorSummarySchema>;
+export type NegotiationThresholds = z.infer<typeof negotiationThresholdsSchema>;
+export type BreakEvenThresholds = z.infer<typeof breakEvenThresholdsSchema>;
+export type SensitivityDriver = z.infer<typeof sensitivityDriverSchema>;
+export type SensitivityAnalysis = z.infer<typeof sensitivityAnalysisSchema>;
+export type ScenarioAssumption = z.infer<typeof scenarioAssumptionSchema>;
+export type RiskAdjustedProfitability = z.infer<typeof riskAdjustedProfitabilitySchema>;
+export type SupportingFact = z.infer<typeof supportingFactSchema>;
+export type MissingInputResolution = z.infer<typeof missingInputResolutionSchema>;
+export type ExplainableRecommendation = z.infer<typeof explainableRecommendationSchema>;
+export type AppliedCalibration = z.infer<typeof appliedCalibrationSchema>;
+export type DecisionIntelligenceSummary = z.infer<typeof decisionIntelligenceSummarySchema>;
+export type CalculationAnalyzeInput = z.infer<typeof calculationAnalyzeInputSchema>;
+export type CalculationAnalysisResult = z.infer<typeof calculationAnalysisResultSchema>;
 
 /** Tool and provider boundaries for later integrations. This contract does not invoke a provider. */
 export type CpieToolRequest =

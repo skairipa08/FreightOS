@@ -34,6 +34,7 @@ import { ledgerTotals } from './finance-ledger';
 import { resolveProfile } from './finance-profiles';
 import {
   remainingScenario,
+  allocateMultiStopPartialLoads,
   allocatePlanCost,
   allocatePostedCosts,
   money,
@@ -284,6 +285,12 @@ function price(s: Snapshot, offset = 0) {
   )
     return null;
   const stops = (s.itinerary ?? search.best.stops).slice(offset);
+  const costManifestBasis =
+    input.allocationBasis === 'VOLUME_M3' || input.allocationBasis === 'PALLETS' || input.allocationBasis === 'LDM'
+      ? input.allocationBasis
+      : input.allocationBasis === 'PLANNED_LDM_KM'
+        ? 'LDM'
+        : 'WEIGHT';
   const result = costManifest(
     jobs,
     input.rates,
@@ -299,11 +306,28 @@ function price(s: Snapshot, offset = 0) {
       durationMinutes: input.origin
         ? (stops.at(-1)!.departure - Date.parse(input.origin.departureAt)) / 60000
         : null,
+      allocationBasis: costManifestBasis,
     },
   );
   if (!result || offset) return result;
   const allocation = allocatePlanCost(result.cost!, jobs, input.allocationBasis, search.best.order, roads);
-  return { ...result, allocation, estimate: { ...result.estimate, ...allocation } };
+  const partial = allocateMultiStopPartialLoads({
+    jobs: jobs.map((j) => ({ ...j, revenue: j.price, directCost: '0.00' })),
+    commonCost: result.cost!,
+    basis: input.allocationBasis ?? 'WEIGHT',
+    order: search.best.order,
+    roads,
+  });
+  return {
+    ...result,
+    allocation,
+    estimate: {
+      ...result.estimate,
+      ...allocation,
+      allocationFailureReason: partial.allocationReason,
+      partialLoadEconomics: partial.loads,
+    },
+  };
 }
 function journal(row: Row, selected?: PlanAction['directCosts']) {
   const { jobs, search, input, roads } = row.snapshot as unknown as Snapshot;
@@ -355,6 +379,18 @@ function journal(row: Row, selected?: PlanAction['directCosts']) {
     };
   });
   const allocation = allocatePostedCosts(total, costs, jobs, input.allocationBasis, search.best?.order, roads);
+  const directByJob = new Map<string, ReturnType<typeof decimal>>();
+  for (const c of costs) {
+    if (!c.bookingId) continue;
+    directByJob.set(c.bookingId, (directByJob.get(c.bookingId) ?? decimal(0)).add(c.amount));
+  }
+  const partial = allocateMultiStopPartialLoads({
+    jobs: jobs.map((j) => ({ ...j, revenue: j.price, directCost: money(directByJob.get(j.id) ?? decimal(0)) })),
+    commonCost: allocation.common,
+    basis: input.allocationBasis ?? 'WEIGHT',
+    order: search.best?.order,
+    roads,
+  });
   const settled = row.events.some(
     (e) => canonical((e.detail as { ledger?: { ids: string[] } }).ledger?.ids) === canonical(ids),
   );
@@ -372,6 +408,8 @@ function journal(row: Row, selected?: PlanAction['directCosts']) {
     basis: input.allocationBasis ?? 'WEIGHT',
     costs,
     ...allocation,
+    allocationFailureReason: allocation.reason ?? null,
+    partialLoadEconomics: partial.loads,
   };
 }
 

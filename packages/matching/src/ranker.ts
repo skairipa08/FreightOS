@@ -1,3 +1,4 @@
+import { decimal } from '@freightos/cpie';
 import type {
   EligibilityStatus,
   MatchingAlternative,
@@ -310,8 +311,7 @@ function compareEconomicDescending(
   if (scopeDiff !== 0) return scopeDiff;
 
   if (!aFullComparable || aValue === null || bValue === null) return 0;
-  const diff = Number(bValue) - Number(aValue);
-  return diff === 0 ? 0 : diff > 0 ? 1 : -1;
+  return decimal(bValue).cmp(aValue);
 }
 
 export function compareCandidates(a: MatchingCandidate, b: MatchingCandidate, sortBy: MatchingSortObjective): number {

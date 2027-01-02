@@ -16,6 +16,7 @@ import {
 import { ApiParam, ApiTags } from '@nestjs/swagger';
 import {
   minimumCalibrationTrips, finalizeInput,
+  calibrationAccuracySummarySchema,
   calibrationTargetScopeSchema,
   cpieCalibrationProposalViewSchema,
   createCalibrationProposalInputSchema,
@@ -32,8 +33,10 @@ import {
   pilotTaxBasisSchema,
   reviewCalibrationProposalInputSchema,
   tripActualComparisonSchema,
+  type AppliedCalibration,
   type CostInput,
   type Curve,
+  type Exchange,
   type PilotDecisionEvaluateInput,
   type PilotDecisionOutcomeInput,
 } from '@freightos/contracts';
@@ -45,6 +48,12 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { AuditLogs } from './audit-logs';
 import { AuthorizationModule, OrganizationAccess, permits } from './authorization';
+import {
+  applyConsumptionCalibrationToCurve,
+  normalizeBaselineForSample,
+  resolveActiveCalibrations,
+  summarizeCalibrationAccuracy,
+} from './calibration-resolver';
 import { catalogProvenance, showCatalog } from './catalog';
 import { findCatalogCurve, variantTechnical } from './catalog-selection';
 import { CONFIG, ConfigModule, type Config } from './config';
@@ -52,6 +61,7 @@ import { auditTripMetrics, decimal, money } from './cpie';
 import { DocumentsModule } from './documents-controller';
 import { allocateFixed } from './finance-cost-policy';
 import { canonical, json, showEstimate } from './finance-estimates';
+import { FinanceFxResolver } from './finance-fx';
 import { resolveProfile } from './finance-profiles';
 import { SchemaPipe, type ApiRequest } from './http';
 import { Contract } from './openapi';
@@ -84,7 +94,7 @@ export class PilotService {
       const organizationId = this.store.scoped(request).organizationId;
       const catalogLink = { catalogVariant: { include: catalogProvenance } } as const;
 
-      const [vehicle, trailer, companyProfile, curveProfile] = await Promise.all([
+      const [vehicle, trailer, companyProfile, curveProfile, activeCal] = await Promise.all([
         tx.vehicle.findFirst({
           where: { id: input.vehicleId, organizationId, archivedAt: null },
           include: catalogLink,
@@ -97,6 +107,9 @@ export class PilotService {
           : null,
         resolveProfile(tx, { organizationId, day, kind: 'COMPANY' }),
         resolveProfile(tx, { organizationId, day, kind: 'CONSUMPTION', vehicleId: input.vehicleId }),
+        !restrictedByRole
+          ? resolveActiveCalibrations(tx, organizationId, input.vehicleId)
+          : Promise.resolve({ applied: [] as AppliedCalibration[], byScope: {} as Partial<Record<'CONSUMPTION_MULTIPLIER' | 'TOLL_FACTOR' | 'WAIT_BASELINE', AppliedCalibration>> }),
       ]);
 
       if (!vehicle || vehicle.type === 'TRAILER') {
@@ -141,9 +154,39 @@ export class PilotService {
             energy: tech?.engine?.energy ?? 'DIESEL',
             variantKey: vehicle.catalogVariant?.key ?? undefined,
           });
-      const curveData: Curve | undefined = curveProfile?.data.kind === 'CONSUMPTION'
+      const rawCurveData: Curve | undefined = curveProfile?.data.kind === 'CONSUMPTION'
         ? curveProfile.data.configuration
         : catalogCurveMatch?.curve;
+      const appliedCalibrations: AppliedCalibration[] = [];
+      const activeConsumptionCal = !restrictedByRole ? activeCal.byScope.CONSUMPTION_MULTIPLIER : undefined;
+      const curveData =
+        rawCurveData && activeConsumptionCal
+          ? applyConsumptionCalibrationToCurve(rawCurveData, activeConsumptionCal.value)
+          : rawCurveData;
+      if (rawCurveData && activeConsumptionCal) {
+        appliedCalibrations.push(activeConsumptionCal);
+      }
+
+      const candidateCurrencies = [
+        input.outboundTrip.currency,
+        input.returnOffer?.currency,
+        input.alternativeOffer?.currency,
+        input.conditionalWait?.expectedReturnCurrency,
+        input.nextConfirmedJob?.currency,
+        companyCfg?.currency,
+      ].filter((c): c is 'EUR' | 'TRY' | 'USD' | 'GBP' => Boolean(c && c !== input.currency));
+
+      const effectiveExchange: Exchange[] = [...(input.exchange ?? [])];
+      if (!restrictedByRole && candidateCurrencies.length > 0) {
+        const covered = new Set(effectiveExchange.map(e => `${e.from}/${e.to}/${e.date}`));
+        const missingPairs = [...new Set(candidateCurrencies)]
+          .filter(from => !covered.has(`${from}/${input.currency}/${day}`))
+          .map(from => ({ from, to: input.currency, date: day }));
+        if (missingPairs.length > 0) {
+          const fxResolver = await FinanceFxResolver.load(tx, day, day);
+          effectiveExchange.push(...fxResolver.toCpieExchanges(missingPairs));
+        }
+      }
 
       const decisionId = input.id ?? randomUUID();
       const evaluatedAtIso = new Date().toISOString();
@@ -169,36 +212,46 @@ export class PilotService {
           : null,
       });
 
-      const result = evaluatePilotDecision(input, {
-        vehicle: mapVehicle(vehicle),
-        trailer: trailer ? mapVehicle(trailer) : null,
-        vehiclePlate: vehicle.plate,
-        trailerPlate: trailer?.plate ?? null,
-        curve: curveData,
-        fuelPrice: input.fuelPrice ?? companyCfg?.fuelPrice,
-        fuelPriceCurrency: input.currency,
-        fuelSource: input.fuelPriceSource ?? companyCfg?.source,
-        driverHourlyCost: input.driverHourlyCost ?? companyCfg?.driverPerHour,
-        driverCurrency: input.currency,
-        driverSource: companyCfg?.source,
-        adBlue:
-          companyCfg?.adBluePrice !== undefined && companyCfg?.adBlueRatio !== undefined
-            ? {
-                ratio: companyCfg.adBlueRatio,
-                price: companyCfg.adBluePrice,
-                currency: companyCfg.currency,
-                source: companyCfg.source,
-              }
-            : undefined,
-        maintenancePerKm: companyCfg?.maintenancePerKm,
-        tyresPerKm: companyCfg?.tyresPerKm,
-        commission: companyCfg?.commission ?? '0',
-        commissionSource: companyCfg?.source ?? { label: 'DIRECT_OFFER_ZERO_COMMISSION', evidence: 'C', validOn: day },
-        companyFixedLines,
-        restrictedByRole,
-        evaluatedAtIso,
-        decisionId: input.persistRecord && !restrictedByRole ? decisionId : null,
-      });
+      let result;
+      try {
+        result = evaluatePilotDecision(input, {
+          vehicle: mapVehicle(vehicle),
+          trailer: trailer ? mapVehicle(trailer) : null,
+          vehiclePlate: vehicle.plate,
+          trailerPlate: trailer?.plate ?? null,
+          curve: curveData,
+          fuelPrice: input.fuelPrice ?? companyCfg?.fuelPrice,
+          fuelPriceCurrency: input.currency,
+          fuelSource: input.fuelPriceSource ?? companyCfg?.source,
+          driverHourlyCost: input.driverHourlyCost ?? companyCfg?.driverPerHour,
+          driverCurrency: input.currency,
+          driverSource: companyCfg?.source,
+          adBlue:
+            companyCfg?.adBluePrice !== undefined && companyCfg?.adBlueRatio !== undefined
+              ? {
+                  ratio: companyCfg.adBlueRatio,
+                  price: companyCfg.adBluePrice,
+                  currency: companyCfg.currency,
+                  source: companyCfg.source,
+                }
+              : undefined,
+          maintenancePerKm: companyCfg?.maintenancePerKm,
+          tyresPerKm: companyCfg?.tyresPerKm,
+          commission: input.commission ?? companyCfg?.commission ?? '0',
+          commissionSource: companyCfg?.source ?? { label: 'DIRECT_OFFER_ZERO_COMMISSION', evidence: 'C', validOn: day },
+          companyFixedLines,
+          exchange: effectiveExchange,
+          appliedCalibrations,
+          restrictedByRole,
+          evaluatedAtIso,
+          decisionId: input.persistRecord && !restrictedByRole ? decisionId : null,
+        });
+      } catch (err) {
+        if (err instanceof Error && err.message === 'INVALID_RISK_WEIGHTS') {
+          operationConflict('INVALID_RISK_WEIGHTS', 'Senaryo risk ağırlıklarının toplamı 1.000000 olmalıdır.');
+        }
+        throw err;
+      }
 
       return result;
     }, { isolationLevel: 'RepeatableRead' });
@@ -449,7 +502,14 @@ export class PilotService {
         CONSUMPTION_MULTIPLIER: !!verified('FUEL') && hasMeasuredConsumption,
         WAIT_BASELINE: !!verified('WAIT') && waitCases.length===1 && recordedWaitHours!==null,
       };
-      return {vehicleId:trip.vehicleId, closureId:closure?.id, eligible, view:tripActualComparisonSchema.parse({
+      const rawBaseline = normalizeBaselineForSample({
+        estimateResult: estimateDto?.result ?? null,
+        estimateInput: (estimate?.input ?? null) as Record<string, unknown> | null,
+        estimateSnapshot: (estimate?.snapshot ?? null) as Record<string, unknown> | null,
+        estimatedTollAmount: estToll ? money(estToll) : null,
+        estimatedWaitHours: estInput.waitHours ?? null,
+      });
+      return {vehicleId:trip.vehicleId, closureId:closure?.id, eligible, rawBaseline, view:tripActualComparisonSchema.parse({
         tripId: trip.id,
         tripReference: trip.reference,
         tripStatus: trip.status,
@@ -540,12 +600,16 @@ export class PilotService {
     }
     if (samples.length<minimumCalibrationTrips)
       operationConflict('INSUFFICIENT_SAMPLES','En az üç ayrı doğrulanmış sefer seçin.');
-    let comparisons = samples.map(item=>item.view);
+    let comparisons = samples;
     let proposedValue = '1.000000';
     let unit = 'RATIO';
     if (input.targetScope === 'CONSUMPTION_MULTIPLIER') {
       const measured = comparisons.filter(
-        c => c.consumption.measuredConsumptionLitres !== null && c.consumption.estimatedLitres !== null && decimal(c.consumption.estimatedLitres).gt(0) && decimal(c.consumption.measuredConsumptionLitres).gte(0),
+        c =>
+          c.view.consumption.measuredConsumptionLitres !== null
+          && c.rawBaseline.estimatedLitres !== null
+          && decimal(c.rawBaseline.estimatedLitres).gt(0)
+          && decimal(c.view.consumption.measuredConsumptionLitres).gte(0),
       );
       if (measured.length === 0) {
         operationConflict(
@@ -554,38 +618,48 @@ export class PilotService {
         );
       }
       comparisons = measured;
-      proposedValue = meanRatio(measured.map(c => [c.consumption.measuredConsumptionLitres!, c.consumption.estimatedLitres!]));
+      proposedValue = meanRatio(
+        measured.map(c => [c.view.consumption.measuredConsumptionLitres!, c.rawBaseline.estimatedLitres!]),
+      );
       unit = 'MULTIPLIER';
     } else if (input.targetScope === 'TOLL_FACTOR') {
       const withToll = comparisons.filter(
-        c => c.toll.actualAmount !== null && c.toll.estimatedAmount !== null && decimal(c.toll.estimatedAmount).gt(0) && decimal(c.toll.actualAmount).gte(0),
+        c =>
+          c.view.toll.actualAmount !== null
+          && c.rawBaseline.estimatedTollAmount !== null
+          && decimal(c.rawBaseline.estimatedTollAmount).gt(0)
+          && decimal(c.view.toll.actualAmount).gte(0),
       );
       if (withToll.length === 0) {
         operationConflict('NO_REAL_TOLL_ACTUALS', 'Karşılaştırılabilir gerçekleşen geçiş ücreti verisi bulunamadı.');
       }
       comparisons = withToll;
-      proposedValue = meanRatio(withToll.map(c => [c.toll.actualAmount!, c.toll.estimatedAmount!]));
+      proposedValue = meanRatio(
+        withToll.map(c => [c.view.toll.actualAmount!, c.rawBaseline.estimatedTollAmount!]),
+      );
       unit = 'MULTIPLIER';
     } else {
-      const withWait = comparisons.filter(c => c.timing.recordedWaitHours !== null);
+      const withWait = comparisons.filter(c => c.view.timing.recordedWaitHours !== null);
       if (withWait.length === 0) {
         operationConflict('NO_REAL_WAIT_ACTUALS', 'Kayıtlı gerçekleşen bekleme verisi bulunamadı.');
       }
       comparisons = withWait;
-      proposedValue = withWait.reduce((acc, c) => acc.add(c.timing.recordedWaitHours!), decimal(0))
-        .div(withWait.length).toFixed(2);
+      proposedValue = withWait
+        .reduce((acc, c) => acc.add(c.view.timing.recordedWaitHours!), decimal(0))
+        .div(withWait.length)
+        .toFixed(2);
       unit = 'HOURS';
     }
 
     if(comparisons.length!==samples.length) operationConflict('INCOMPLETE_SAMPLE','Her örnek karşılaştırılabilir olmalı.');
-    const categories = [...new Set(comparisons.flatMap(c => c.errorCategories))];
+    const categories = [...new Set(comparisons.flatMap(c => c.view.errorCategories))];
     const targetScope=input.targetScope;
     const latest = await tx.cpieCalibrationProposal.findFirst({
       where:{organizationId,targetScope},orderBy:{versionNumber:'desc'},
     });
-    const evidenceTripIds=comparisons.map(c=>c.tripId);
+    const evidenceTripIds=comparisons.map(c=>c.view.tripId);
     const snapshotDetails=json({vehicleId:input.vehicleId??null,
-      samples:samples.map(s=>({closureId:s.closureId,view:s.view}))});
+      samples:samples.map(s=>({closureId:s.closureId,view:s.view,rawBaseline:s.rawBaseline}))});
     const previous=await tx.cpieCalibrationProposal.findFirst({
       where:{organizationId,targetScope,status:'PROPOSED',createdById:request.scope!.userId,
         rationale:input.rationale,snapshotDetails:{equals:snapshotDetails}},
@@ -618,7 +692,9 @@ export class PilotService {
           const sample=await this.sample(tx,request,tripId);
           const frozen=meta.samples?.[i];
           if(!sample.view.hasReconciledActuals || !sample.eligible[target] || frozen?.closureId!==sample.closureId ||
-            canonical(sample.view)!==canonical(frozen?.view) || (meta.vehicleId && meta.vehicleId!==sample.vehicleId))
+            canonical(sample.view)!==canonical(frozen?.view) ||
+            (frozen?.rawBaseline !== undefined && canonical(sample.rawBaseline) !== canonical(frozen.rawBaseline)) ||
+            (meta.vehicleId && meta.vehicleId!==sample.vehicleId))
             operationConflict('STALE_SAMPLE','Örnek değişti. Yeniden öneri oluşturun.');
         }
       }
@@ -628,6 +704,15 @@ export class PilotService {
       await this.audit.record(request,'CPIE_CALIBRATION_REVIEWED',{resourceId:id},tx);
       return proposalView(updated);
     });
+  }
+
+  async getCalibrationAccuracy(request: ApiRequest) {
+    const organizationId = this.store.scoped(request).organizationId;
+    const redactedByRole = !permits(request.scope!.role, 'finance-read');
+    return this.store.db.$transaction(
+      tx => summarizeCalibrationAccuracy(tx, organizationId, redactedByRole),
+      { isolationLevel: 'RepeatableRead' },
+    );
   }
 
   async getPilotMetrics(request: ApiRequest) {
@@ -869,6 +954,13 @@ class PilotController {
     return this.service.listCalibrationProposals(request);
   }
 
+  @Get('calibration/accuracy')
+  @OrganizationAccess('finance-read')
+  @Contract({ ...scoped, result: calibrationAccuracySummarySchema })
+  calibrationAccuracy(@Req() request: ApiRequest) {
+    return this.service.getCalibrationAccuracy(request);
+  }
+
   @Post('calibration/proposals')
   @OrganizationAccess('finance-correct')
   @Contract({
@@ -934,7 +1026,7 @@ export function meanRatio(values: [string, string][]) {
 }
 
 function calibrationMeta(row:CpieCalibrationProposal){
-  return row.snapshotDetails as {vehicleId?:string|null; samples?:{closureId:string;view:unknown}[];rollback?:{actorId:string;at:string;reason:string}};
+  return row.snapshotDetails as {vehicleId?:string|null; samples?:{closureId:string;view:unknown;rawBaseline?:unknown}[];rollback?:{actorId:string;at:string;reason:string}};
 }
 function proposalView(row:CpieCalibrationProposal,active=false){
   const {vehicleId,rollback}=calibrationMeta(row);

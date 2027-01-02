@@ -1,8 +1,8 @@
 import { useWorkspaceRequest } from './workspace-request';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type FormEvent } from 'react';
-import { calculationInput, calculationResult, catalogItem, catalogMission, catalogPage, costCategory, estimateView, financeCurrency,
-  marketQuote, marketQuoteInput, profileView, scenariosView, type CalculationInput, type CalculationResult, type CostInput,
+import { useRef, useState, type FormEvent } from 'react';
+import { calculationAnalyzeInputSchema, calculationInput, calculationResult, catalogItem, catalogMission, catalogPage, costCategory, estimateView, financeCurrency,
+  marketQuote, marketQuoteInput, profileView, scenariosView, type CalculationAnalysisResult, type CalculationAnalyzeInput, type CalculationInput, type CalculationResult, type CostInput,
   type Driver, type Freight, type MarketQuoteInput, type MarketTerms, type TripItem, type Vehicle } from '@freightos/contracts';
 import type { z } from 'zod';
 import { Button } from '@/components/ui/button';
@@ -11,6 +11,7 @@ import { useFinanceCopy } from './finance-copy';
 import { useMarketCopy } from './marketplace-copy';
 import { FinanceResult } from './finance-estimate-view';
 import { amountField, percentField, DecimalField, FinanceError, FinanceSelect, OptionalRecord, PrimarySubmit, today } from './finance-ui';
+import { useOperationsApi } from './operations-api';
 import { formText, OperationResult, queryPath } from './operations-ui';
 
 type Profile = z.infer<typeof profileView>;
@@ -44,9 +45,11 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
   routeControl?: (apply: (km: string, hours: string, form: HTMLFormElement | null) => void, vehicle: string, trailer: string) => React.ReactNode;
 }) {
   const request = useWorkspaceRequest();
+  const { operationApi } = useOperationsApi();
   const { t, label, money, locale } = useFinanceCopy();
   const { tr } = useMarketCopy();
   const client = useQueryClient();
+  const formRef = useRef<HTMLFormElement>(null);
   const [vehicleId, setVehicleId] = useState(trip?.vehicleId ?? initialInputs?.vehicleId ?? '');
   const [driverId, setDriverId] = useState(trip?.driverId ?? initialInputs?.driverId ?? '');
   const [trailerId, setTrailerId] = useState(trip?.trailerId ?? initialInputs?.trailerId ?? '');
@@ -56,15 +59,27 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
   const [sample, setSample] = useState(false);
   const [invalid, setInvalid] = useState(false);
   const [preview, setPreview] = useState<{ input: CalculationInput; result: CalculationResult }>();
+  const [analysis, setAnalysis] = useState<CalculationAnalysisResult>();
   const [selected, setSelected] = useState<z.infer<typeof estimateView>>();
   const endpoint = '/finance/estimates';
   const selectFilter = trip ? { tripId: trip.id, freightId: undefined } : { freightId: freight?.id, tripId: undefined };
   const history = useQuery({ queryKey: [...queryKey, 'estimates', selectFilter], enabled: !!(trip || freight),
     queryFn: ({ signal }) => request(queryPath(endpoint, selectFilter), estimateView.array(), { organizationId, signal }) });
   const compute = useMutation({ mutationFn: (body: CalculationInput) => request(endpoint + '/calculate', calculationResult,
-    { organizationId, method: 'POST', body }), onSuccess: (result, input) => { setPreview({ result, input }); setSelected(undefined); } });
+    { organizationId, method: 'POST', body }), onSuccess: (result, input) => { setPreview({ result, input }); setAnalysis(undefined); setSelected(undefined); } });
+  const analyze = useMutation({
+    mutationFn: (body: CalculationAnalyzeInput) => operationApi.analyzeFinanceEstimate(organizationId, body),
+    onSuccess: (res, body) => {
+      const { sensitivityOptions: _s, riskWeights: _r, applyCalibration: _a, ...baseInput } = body;
+      void _s; void _r; void _a;
+      const parsedBase = calculationInput.safeParse(baseInput);
+      if (parsedBase.success) setPreview({ result: res.result, input: parsedBase.data });
+      setAnalysis(res);
+      setSelected(undefined);
+    },
+  });
   const save = useMutation({ mutationFn: (body: CalculationInput) => request(endpoint, estimateView, { organizationId, method: 'POST', body }),
-    onSuccess: row => { setNotice(row.title); setSelected(row); void client.invalidateQueries({ queryKey }); } });
+    onSuccess: row => { setNotice(row.title); setSelected(row); setAnalysis(undefined); void client.invalidateQueries({ queryKey }); } });
   const comparison = useMutation({ mutationFn: (scenarios: CalculationInput[]) => request('/finance/scenarios/compare', scenariosView,
     { organizationId, method: 'POST', body: { scenarios } }) });
   const quote = useMutation({ mutationFn: ({ listingId, body }: { listingId: string; body: MarketQuoteInput }) =>
@@ -74,17 +89,16 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
     if (!quote.isIdle) quote.reset();
     market.estimated();
   }
-  const busy = compute.isPending || save.isPending || comparison.isPending || quote.isPending;
+  const busy = compute.isPending || analyze.isPending || save.isPending || comparison.isPending || quote.isPending;
   const vehicle = vehicles.find(row => row.id === vehicleId);
   const catalog = useQuery({ queryKey: [...queryKey, 'catalog-curves'], enabled: !!(vehicleId || trip),
     queryFn: ({ signal }) => request('/catalog?kind=CURVE&limit=100', catalogPage, { signal, organizationId }) });
   const defaultCurrency = financeCurrency.safeParse(freight?.currency);
   const currency = initialInputs?.currency ?? market?.terms.currency ?? (defaultCurrency.success ? defaultCurrency.data : 'EUR');
-  const output = market ? quote.data?.result : selected?.result ?? preview?.result;
+  const output = market ? quote.data?.result : selected?.result ?? analysis?.result ?? preview?.result;
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
+  function buildRawInput(formElement: HTMLFormElement) {
+    const form = new FormData(formElement);
     const raw = (name: string) => formText(form, name);
     const decimal = (name: string) => amountField(form, name);
     const unit = raw('currency');
@@ -103,20 +117,30 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
     if (initialInputs?.routeLabel?.startsWith('TomTom ') && !costLines.some(line => line.category === 'TOLL')) {
       costLines.push({ category: 'TOLL', status: 'MISSING', reason: 'TOLL_DATA_UNAVAILABLE' });
     }
-    const input = {
-      routeLabel: initialInputs?.loadedKm===decimal('loadedKm') && initialInputs?.emptyKm===decimal('emptyKm')
-        ? initialInputs?.routeLabel : undefined,
-      id: crypto.randomUUID(), title: raw('title'), date: day, currency: unit, exampleP02: demo && sample,
-      vehicleId: vehicleId || undefined, driverId: driverId || undefined, trailerId: trailerId || undefined,
-      ...Object.fromEntries(['companyProfileId', 'vehicleProfileId', 'trailerProfileId', 'driverProfileId', 'curveProfileId'].map(key => [key, raw(key) || undefined])),
-      ...Object.fromEntries(['catalogCurveId', 'mission', 'emptyCurveProfileId', 'emptyConfiguration'].map(key => [key, raw(key) || undefined])),
-      ...Object.fromEntries([...distances, ...extras].map(key => [key, percent(key) ? percentField(form, key) : decimal(key)])), revenue: decimal('price'),
-      costContext: { scope: raw('scope'), motorOwnership: raw('motorOwnership') || undefined,
-        trailerOwnership: raw('trailerOwnership') || undefined, ferry: applicability('ferry'), refrigerated: applicability('refrigerated') },
-      tollIncludesCrossings: form.has('tollIncludesCrossings'), lines: costLines,
-      exchange: rate ? [{ from, to: unit, rate, date: day, kind: 'MANUAL',
-        source: { ...manualSource, label: raw('exchangeReason') } }] : [],
+    return {
+      form,
+      raw,
+      decimal,
+      input: {
+        routeLabel: initialInputs?.loadedKm === decimal('loadedKm') && initialInputs?.emptyKm === decimal('emptyKm')
+          ? initialInputs?.routeLabel : undefined,
+        id: crypto.randomUUID(), title: raw('title'), date: day, currency: unit, exampleP02: demo && sample,
+        vehicleId: vehicleId || undefined, driverId: driverId || undefined, trailerId: trailerId || undefined,
+        ...Object.fromEntries(['companyProfileId', 'vehicleProfileId', 'trailerProfileId', 'driverProfileId', 'curveProfileId'].map(key => [key, raw(key) || undefined])),
+        ...Object.fromEntries(['catalogCurveId', 'mission', 'emptyCurveProfileId', 'emptyConfiguration'].map(key => [key, raw(key) || undefined])),
+        ...Object.fromEntries([...distances, ...extras].map(key => [key, percent(key) ? percentField(form, key) : decimal(key)])), revenue: decimal('price'),
+        costContext: { scope: raw('scope'), motorOwnership: raw('motorOwnership') || undefined,
+          trailerOwnership: raw('trailerOwnership') || undefined, ferry: applicability('ferry'), refrigerated: applicability('refrigerated') },
+        tollIncludesCrossings: form.has('tollIncludesCrossings'), lines: costLines,
+        exchange: rate ? [{ from, to: unit, rate, date: day, kind: 'MANUAL',
+          source: { ...manualSource, label: raw('exchangeReason') } }] : [],
+      },
     };
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const { form, decimal, input } = buildRawInput(event.currentTarget);
     if (market) {
       const validated = marketQuoteInput.safeParse({ ...input, listingVersion: market.version });
       setInvalid(!validated.success);
@@ -154,6 +178,21 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
     comparison.mutate([{ ...baseline, title: label('base') }, ...validated]);
   }
 
+  function runAnalyze() {
+    const formElement = formRef.current;
+    if (!formElement || !formElement.reportValidity()) return;
+    const { input } = buildRawInput(formElement);
+    const parsed = calculationAnalyzeInputSchema.safeParse({
+      ...input,
+      freightId: freight?.id,
+      tripId: trip?.id,
+      applyCalibration: true,
+    });
+    setInvalid(!parsed.success);
+    setNotice('');
+    if (parsed.success) analyze.mutate(parsed.data);
+  }
+
   if (!trip && !freight && !market) return <p className="private-empty">{label('none')}</p>;
   const pick = (name: string, caption: string, kind: Profile['kind'], resourceId?: string) => <FinanceSelect name={name} label={caption}>
     <option value="">{label('automatic')}</option>{profiles.filter(row => row.kind === kind &&
@@ -163,8 +202,8 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
   </FinanceSelect>;
 
   return <div className="finance-content" lang={locale}>
-    {output && !compare && <FinanceResult result={output} />}
-    <form className="private-panel private-form finance-form" onSubmit={submit} onChange={invalidateQuote}>
+    {output && !compare && <FinanceResult result={output} analysis={selected ? undefined : analysis} />}
+    <form ref={formRef} className="private-panel private-form finance-form" onSubmit={submit} onChange={invalidateQuote}>
       <h2>{label(compare ? 'scenarios' : 'quote')}</h2>
       {demo && <div className="private-actions">
         <Button className="secondary" aria-pressed={sample} onClick={event => {
@@ -275,10 +314,15 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
         <fieldset key={title} className="finance-fields"><legend>{label(title)}</legend>{scenarioFields.map(field =>
           <DecimalField key={field} name={title + field} caption={label(field) + (percent(field) ? ' (%)' : '')} />)}</fieldset>)}</div>}
       {invalid && <p role="alert">{label('invalid')}</p>}
-      <FinanceError error={compute.error ?? save.error ?? comparison.error ?? quote.error} />
+      <FinanceError error={compute.error ?? analyze.error ?? save.error ?? comparison.error ?? quote.error} />
       {notice && <p role="status">{notice} · {t.save}</p>}
       <div className="private-actions">
         <PrimarySubmit busy={busy} text={label(compare ? 'compare' : 'calculate')} />
+        {!compare && !market && !demo && (
+          <Button type="button" className="secondary" disabled={busy} onClick={runAnalyze}>
+            {label('analyzeSensitivity')}
+          </Button>
+        )}
         {!compare && preview && <Button disabled={busy} className="secondary" onClick={() => save.mutate(preview.input)}>{label('saveEstimate')}</Button>}
       </div>
     </form>
@@ -293,7 +337,7 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
       <h2>{label('history')}</h2>
       <OperationResult pending={history.isPending} error={history.error} empty={history.data?.length === 0} retry={() => void history.refetch()} />
       {history.data && <ul className="finance-history">{history.data.map(row => <li key={row.id}>
-        <Button className="secondary" onClick={() => setSelected(row)}>{row.title}</Button>
+        <Button className="secondary" onClick={() => { setSelected(row); setAnalysis(undefined); }}>{row.title}</Button>
         <span>{money(row.result.profit, row.result.currency)} · CPIE {row.result.engineVersion}</span>
       </li>)}</ul>}
     </section>}
