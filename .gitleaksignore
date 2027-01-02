@@ -1,0 +1,7 @@
+# Reviewed public dataset SHA-256 / MD5 checksums in commit f11780a (Wave 3) — zero secrets
+f11780ac9d50784aee9bf23088ed86c39f9155de:kaynaklar/FreightOS_MultiVehicle_Database_v1_0/coverage.json:generic-api-key:49
+f11780ac9d50784aee9bf23088ed86c39f9155de:kaynaklar/FreightOS_MultiVehicle_Database_v1_0/coverage.json:generic-api-key:53
+f11780ac9d50784aee9bf23088ed86c39f9155de:kaynaklar/FreightOS_MultiVehicle_Database_v1_0/coverage.json:generic-api-key:57
+f11780ac9d50784aee9bf23088ed86c39f9155de:kaynaklar/FreightOS_MultiVehicle_Database_v1_0/coverage.json:generic-api-key:58
+f11780ac9d50784aee9bf23088ed86c39f9155de:packages/routing/src/data/tr-fuel-stations-data.ts:generic-api-key:11
+f11780ac9d50784aee9bf23088ed86c39f9155de:packages/routing/src/data/tr-rest-facilities-data.ts:generic-api-key:11
