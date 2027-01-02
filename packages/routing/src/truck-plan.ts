@@ -37,7 +37,11 @@ export async function truckMatrix(adapter: RoutingProviderAdapter, profile: Prof
       const key = JSON.stringify([leg.providerId, leg.providerVersion, leg.dataSourceKind,
         leg.datasetId, leg.datasetVersion, leg.artifactSha256]);
       const route = leg.alternatives[0];
-      if (!route || leg.providerId !== adapter.providerId || !leg.artifactSha256 ||
+      if (!route || leg.providerId !== adapter.providerId || leg.providerId !== 'CUSTOM' ||
+          leg.dataSourceKind !== 'LIVE_PROVIDER' || !leg.provenanceEvidence?.verified ||
+          !leg.provenanceEvidence.trustAnchorVerified || !leg.datasetId || !leg.datasetVersion ||
+          leg.datasetId !== leg.provenanceEvidence.datasetId || leg.datasetVersion !== leg.provenanceEvidence.datasetVersion ||
+          !leg.artifactSha256 ||
           !/^[a-f0-9]{64}$/i.test(leg.artifactSha256) || (source && key !== source) ||
           !(route.drivingMinutes > 0 && route.distanceKm > 0) ||
           !natural(Math.ceil(route.drivingMinutes * 60)) || !natural(Math.round(route.distanceKm * 1000)) ||
