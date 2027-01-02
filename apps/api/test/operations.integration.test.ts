@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import supertest from 'supertest';
-import { driverPageSchema, driverSchema, freightSchema, odometerPageSchema, operationsOverviewSchema, tripPageSchema, tripSchema, vehiclePageSchema, vehicleSchema } from '@freightos/contracts';
+import { maintenanceState, driverPageSchema, driverSchema, freightSchema, odometerPageSchema, operationsOverviewSchema, tripPageSchema, tripSchema, vehiclePageSchema, vehicleSchema } from '@freightos/contracts';
 import { createApp } from '../src/app';
 
 const origin = 'http://127.0.0.1:3102';
@@ -63,6 +63,18 @@ test('PostgreSQL üzerinde organizasyon operasyonları', async t => {
     await server.post(vehiclePath() + '/odometer').set(owner).send({ km: 99 }).expect(409);
     await server.post(vehiclePath() + '/odometer').set(owner).send({ km: 150 }).expect(201);
     await server.post(vehiclePath() + '/odometer/correction').set(owner).send({ km: 140, reason: 'Kurgusal ölçüm düzeltmesi' }).expect(201);
+    const order = { orderId: randomUUID(), date: '2030-10-04', dueKm: 140, work: 'Service', parts: '', intervalDays: null };
+    const service = (serviceEntry: object) => server.patch(vehiclePath()).set(owner).send({ serviceEntry });
+    const scheduled = vehicleSchema.parse((await service(order).expect(200)).body);
+    assert.equal(maintenanceState(scheduled.serviceLog!, order, scheduled.odometerKm, '2029-01-01'), 'DUE');
+    assert.equal(maintenanceState(scheduled.serviceLog!, order, null, '2029-01-01'), 'PLANNED');
+    assert.equal(maintenanceState(scheduled.serviceLog!, order, null, order.date), 'DUE');
+    await service(order).expect(409);
+    const complete = { completes: order.orderId, date: '2029-01-01', work: 'Completed', parts: '', intervalDays: null };
+    await service({ ...complete, maintenanceExpenseId: randomUUID() }).expect(409);
+    const closed = vehicleSchema.parse((await service(complete).expect(200)).body);
+    assert.equal(maintenanceState(closed.serviceLog!, order, 150, order.date), 'CLOSED');
+    await service(complete).expect(409);
     const history = await server.get(vehiclePath() + '/odometer').set(owner).expect(200);
     assert.deepEqual(odometerPageSchema.parse(history.body).items.map(row => [row.km, row.previousKm]), [[140, 150], [150, 100], [100, null]]);
     await server.get(vehiclePath() + '/odometer').set(other).expect(404);

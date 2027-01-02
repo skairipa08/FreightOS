@@ -31,11 +31,23 @@ const vehicleFields = z.strictObject({
 });
 export const vehicleInputSchema = vehicleFields.extend({ odometerKm: km.nullable() });
 export const serviceEntrySchema = z.strictObject({
+  maintenanceExpenseId: z.uuid().optional(),
+  orderId: z.uuid().optional(),
+  completes: z.uuid().optional(),
+  dueKm: km.optional(),
   date: z.iso.date(),
   work: z.string().trim().min(1).max(180),
   parts: z.string().trim().max(120),
   intervalDays: z.int().min(1).max(3650).nullable(),
-});
+}).refine(v => !(v.orderId && v.completes) && (v.dueKm === undefined || !!v.orderId));
+
+type Entry = z.infer<typeof serviceEntrySchema>;
+export function maintenanceState(log: Entry[], entry: Entry, reading: number | null, today: string) {
+  if (!entry.orderId) return 'SERVICE';
+  if (log.some(item => item.completes === entry.orderId)) return 'CLOSED';
+  return entry.date <= today || (entry.dueKm !== undefined && reading !== null && reading >= entry.dueKm)
+    ? 'DUE' : 'PLANNED';
+}
 export const vehiclePatchSchema = vehicleFields.partial().extend({ serviceEntry: serviceEntrySchema.optional(), archived: z.literal(true).optional() })
   .refine(input => Object.keys(input).length > 0 && (!input.archived || Object.keys(input).length === 1));
 export const vehicleSchema = vehicleInputSchema.extend({

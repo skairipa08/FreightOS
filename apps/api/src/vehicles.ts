@@ -1,5 +1,5 @@
 import { enforce,protectSolo } from './billing-policy';
-import { catalogPowertrain, serviceEntrySchema } from '@freightos/contracts';
+import { categoryQueryVariants, catalogPowertrain, serviceEntrySchema } from '@freightos/contracts';
 import { Body, Controller, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiParam, ApiTags } from '@nestjs/swagger';
 import { catalogVariant, idSchema, odometerCorrectionSchema, odometerInputSchema, odometerPageSchema, pageQuerySchema, registeredTechnical,
@@ -19,10 +19,14 @@ const activeAssignment = { where: runningTrip, select: { id: true, reference: tr
 const assignments = { motorTrips: activeAssignment, trailerTrips: activeAssignment };
 type VehicleWithAssignment = Prisma.VehicleGetPayload<{ include: typeof assignments }>;
 
-function serialize({ plateKey, motorTrips, trailerTrips, catalogVariantId, registeredTechnical, locationRecordedAt, locationSource, ...row }: VehicleWithAssignment): Vehicle {
+function serialize({ plateKey, motorTrips, trailerTrips, catalogVariantId, registeredTechnical, locationRecordedAt, locationSource, ...row }: VehicleWithAssignment, request: ApiRequest): Vehicle {
   void plateKey;
   const activeTrip = motorTrips[0] ?? trailerTrips[0] ?? null;
-  return { ...row, serviceLog: row.serviceLog.map(entry => serviceEntrySchema.parse(entry)), catalogVariantId, registeredTechnical: technicalDto(registeredTechnical),
+  return { ...row, serviceLog: row.serviceLog.map(entry => {
+    const parsed = serviceEntrySchema.parse(entry);
+    if (!['OWNER','ADMIN'].includes(request.scope!.role)) delete parsed.maintenanceExpenseId;
+    return parsed;
+  }), catalogVariantId, registeredTechnical: technicalDto(registeredTechnical),
     locationRecordedAt: locationRecordedAt?.toISOString() ?? null,
     locationSource: locationSource === 'MANUAL' || locationSource === 'LAST_TRIP_DESTINATION' ? locationSource : null,
     baseStatus: row.status, status: activeTrip ? 'ON_TRIP' : row.status, activeTrip, archivedAt: row.archivedAt?.toISOString() ?? null,
@@ -96,7 +100,7 @@ class Vehicles {
       this.store.db.vehicle.aggregate({ where: carryingUnits, _sum: { payloadKg: true } }),
       this.store.db.vehicle.count({ where: { ...carryingUnits, payloadKg: null } }),
     ], { isolationLevel: 'RepeatableRead' });
-    return { items: rows.map(serialize), total, page: query.page, limit: query.limit, metrics: {
+    return { items: rows.map(row => serialize(row, request)), total, page: query.page, limit: query.limit, metrics: {
       total: activeCount, available: availableCount, onTrip, maintenance,
       knownPayloadKg: capacity._sum.payloadKg, unknownPayloadCount,
     } };
@@ -105,7 +109,7 @@ class Vehicles {
   async get(request: ApiRequest, id: string) {
     const row = await this.store.db.vehicle.findFirst({ where: { ...this.store.scoped(request), id }, include: assignments });
     if (!row) throw new NotFoundException();
-    return serialize(row);
+    return serialize(row, request);
   }
 
   async save(request: ApiRequest, input: VehicleInput | VehiclePatch, id?: string) {
@@ -121,7 +125,7 @@ class Vehicles {
             registeredTechnical: storedTechnical(data.registeredTechnical), organizationId, plateKey: normalizedPlate(data.plate),
             readings: data.odometerKm === null ? undefined : { create: { km: data.odometerKm, actorId: request.scope!.userId } } }, include: assignments });
           await this.audit.record(request, 'VEHICLE_CREATED', { resourceId: row.id }, tx);
-          return serialize(row);
+          return serialize(row, request);
         }
         const current = await tx.vehicle.findFirst({ where: { id, organizationId } });
         if (!current) throw new NotFoundException();
@@ -131,6 +135,29 @@ class Vehicles {
         if (changes.type === 'TRAILER' && current.odometerKm !== null) operationConflict('TRAILER_ODOMETER', 'Kilometre geçmişi olan araç treylere dönüştürülemez.');
         if(!archived && current.type==='TRAILER' && changes.type && changes.type!=='TRAILER') await enforce(tx,request,'fleet');
         if(!archived && current.type!=='TRAILER' && (changes.type==='TRAILER'||(changes.plate && normalizedPlate(changes.plate)!==current.plateKey)||(changes.plateCountry && changes.plateCountry!==current.plateCountry))) await protectSolo(tx, organizationId);
+        if (serviceEntry) {
+          const history = current.serviceLog.map(item => serviceEntrySchema.parse(item));
+          const { orderId, completes, date, work, maintenanceExpenseId } = serviceEntry;
+          if (maintenanceExpenseId && (orderId || history.some(e => e.maintenanceExpenseId === maintenanceExpenseId) ||
+              !await tx.financeEntry.findFirst({
+                where: { id: maintenanceExpenseId, organizationId, reversedAt: null,
+                  category: { in: [...categoryQueryVariants('MAINT'), ...categoryQueryVariants('TYRE')] },
+                  trip: { organizationId, OR: [{ vehicleId: id }, { trailerId: id }] } },
+                select: { id: true },
+              }))) {
+            operationConflict('SERVICE_EXPENSE', 'Geçerli bakım gideri seçin.');
+          }
+          if (orderId && history.some(e => e.orderId === orderId ||
+            (e.orderId && e.date === date && e.work === work))) {
+            operationConflict('ORDER_EXISTS', 'Bakım emri zaten kayıtlı.');
+          }
+          if (completes && (!history.some(e => e.orderId === completes) || history.some(e => e.completes === completes))) {
+            operationConflict('ORDER_NOT_OPEN', 'Açık bakım emri bulunamadı.');
+          }
+          if (serviceEntry.dueKm !== undefined && (changes.type ?? current.type) === 'TRAILER') {
+            operationConflict('TRAILER_ODOMETER', 'Dorse için sayaç planlanamaz.');
+          }
+        }
         const affectsAssignment = archived || changes.type !== undefined && changes.type !== current.type
           || changes.status !== undefined && changes.status !== current.status
           || changes.payloadKg !== undefined && changes.payloadKg !== current.payloadKg
@@ -146,7 +173,7 @@ class Vehicles {
           plateKey: changes.plate ? normalizedPlate(changes.plate) : undefined, archivedAt: archived ? new Date() : undefined,
         }, include: assignments });
         await this.audit.record(request, archived ? 'VEHICLE_ARCHIVED' : 'VEHICLE_UPDATED', { resourceId: id }, tx);
-        return serialize(row);
+        return serialize(row, request);
       });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
@@ -182,7 +209,7 @@ class Vehicles {
         odometerKm: input.km, readings: { create: { ...input, previousKm: current.odometerKm, actorId: request.scope!.userId } },
       }, include: assignments });
       await this.audit.record(request, 'VEHICLE_ODOMETER_RECORDED', { resourceId: id }, tx);
-      return serialize(row);
+      return serialize(row, request);
     });
   }
 }

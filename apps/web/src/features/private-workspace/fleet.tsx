@@ -1,3 +1,4 @@
+import { maintenanceState } from '@freightos/contracts';
 import { useWorkspaceRequest } from './workspace-request';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
@@ -160,6 +161,7 @@ function VehicleDialog({ context, id, close, saved }: { context: OperationContex
   const detail = useQuery({ queryKey: [...key, 'vehicles', id], enabled: !!id, queryFn: ({ signal }) =>
     request(path, vehicleSchema, { organizationId, signal }) });
   const vehicle = detail.data;
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Istanbul' }).format(new Date());
   const catalog = useCatalogItem(context, vehicle?.catalogVariantId);
   const history = useQuery({ queryKey: [...key, 'vehicles', id, 'history', historyPage], enabled: !!id && mode === 'detail' && vehicle?.type !== 'TRAILER',
     queryFn: ({ signal }) => request(queryPath(path + '/odometer', { page: historyPage }), odometerPageSchema, { organizationId, signal }) });
@@ -252,9 +254,15 @@ function VehicleDialog({ context, id, close, saved }: { context: OperationContex
         </Button>
       </div>}
       {!context.demo && <details className="operations-history">
-        <summary>Bakım planı ve servis geçmişi</summary>
+        <summary>Bakım planı ve servis geçmişi
+          {vehicle.serviceLog?.some(e => maintenanceState(vehicle.serviceLog ?? [], e, vehicle.odometerKm, today) === 'DUE')
+            && <strong> · Bakım zamanı geldi</strong>}
+        </summary>
         <ul>{vehicle.serviceLog?.slice().reverse().map((entry, i) => <li key={i}>
-          {entry.date} · {entry.work} {entry.parts && ' · ' + entry.parts}
+          {entry.orderId && <strong>{({DUE:'Bakım zamanı', CLOSED:'Kapalı', PLANNED:'Planlandı', SERVICE:'Servis'})[
+            maintenanceState(vehicle.serviceLog ?? [], entry, vehicle.odometerKm, today)]} · </strong>}
+          {entry.dueKm !== undefined && <span>{entry.dueKm} km · </span>}
+          {entry.date} · {entry.work} {canManage && entry.maintenanceExpenseId && ' · Gider bağlantısı ' + entry.maintenanceExpenseId} {entry.parts && ' · ' + entry.parts}
           {entry.intervalDays && <> · Sonraki bakım {new Date(Date.parse(entry.date) + entry.intervalDays * 86400000).toISOString().slice(0, 10)} ({entry.intervalDays} gün)</>}
         </li>)}</ul>
         {canManage && <form onSubmit={event => {
@@ -262,15 +270,31 @@ function VehicleDialog({ context, id, close, saved }: { context: OperationContex
           const form = event.currentTarget;
           const fields = new FormData(form);
           save.mutate({ method: 'PATCH', body: { serviceEntry: {
+            ...(fields.get('action') === 'plan' ? { orderId: crypto.randomUUID(),
+              ...(fields.get('dueKm') ? { dueKm: Number(fields.get('dueKm')) } : {}) }
+              : fields.get('action') ? { completes: fields.get('action') } : {}),
+            ...(fields.get('expense') ? { maintenanceExpenseId: fields.get('expense') } : {}),
             date: fields.get('date'), work: fields.get('work'), parts: fields.get('parts'),
             intervalDays: fields.get('intervalDays') ? Number(fields.get('intervalDays')) : null,
           } } }, { onSuccess: () => form.reset() });
         }}>
-          <FormField label="Servis tarihi"><input name="date" type="date" required /></FormField>
+          <FormField label="İşlem"><select name="action">
+            <option value="">Servis kaydı</option>
+            <option value="plan">Bakım emri aç</option>
+            {vehicle.serviceLog?.filter(e => e.orderId && !vehicle.serviceLog?.some(s => s.completes === e.orderId))
+              .map(e => <option key={e.orderId} value={e.orderId}>Kapat · {e.date} · {e.work}</option>)}
+          </select></FormField>
+          {vehicle.type !== 'TRAILER' && <FormField label="Bakım emri için sayaç eşiği (km)">
+            <input name="dueKm" type="number" min={0} max={20000000} />
+          </FormField>}
+          <FormField label="Plan veya servis tarihi"><input name="date" type="date" required /></FormField>
           <FormField label="Arıza, bakım veya onarım"><input name="work" required maxLength={180} /></FormField>
+          <FormField label="Servis kaydı için mevcut bakım gideri kimliği (isteğe bağlı)">
+            <input name="expense" maxLength={36} />
+          </FormField>
           <FormField label="Değişen parçalar"><input name="parts" maxLength={120} /></FormField>
           <FormField label="Bakım aralığı (gün)"><input name="intervalDays" type="number" min={1} max={3650} /></FormField>
-          <Button type="submit" disabled={save.isPending}>Servisi kaydet</Button>
+          <Button type="submit" disabled={save.isPending}>Kaydet</Button>
         </form>}
       </details>}
       {vehicle.type !== 'TRAILER' && <section className="operations-history">
