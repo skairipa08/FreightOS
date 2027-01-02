@@ -1,16 +1,20 @@
 import { useEffect, useState } from 'react';
 import { privateApi } from './api-client';
-import { outbox } from './driver-outbox';
+import { outbox, ReconciliationRequired } from './driver-outbox';
 
 export function useDriverCommand<T,R>(user: string, org: string, trip: string, kind: string,
   enabled: boolean, send: (value:T)=>Promise<R>, recovered: (value:R)=>void) {
   const scope = JSON.stringify(['driver',user,org,trip]);
-  const [notice,setNotice] = useState('');
+  const [feedback,setFeedback] = useState<{ scope: string; message: string; id?: string }>();
+  const notice = feedback?.scope === scope ? feedback.message : '';
   const queue = async (value:T) => {
     if ((await privateApi.me()).id !== user) throw Error('ACCOUNT_CHANGED');
     return send(value);
   };
-  const warn = (err: unknown) => setNotice(err instanceof Error ? err.message : 'ERROR');
+  const warn = (err: unknown) => setFeedback({ scope,
+    message: err instanceof Error ? err.message : 'ERROR',
+    id: err instanceof ReconciliationRequired ? err.recordId : undefined,
+  });
   useEffect(() => {
     if (!enabled || !trip || !navigator.locks || !window.indexedDB) return;
     let active = true;
@@ -21,7 +25,7 @@ export function useDriverCommand<T,R>(user: string, org: string, trip: string, k
       try {
         const result = await outbox(scope,kind,queue,'resume');
         if (active && result !== undefined) {
-          setNotice('');
+          setFeedback(undefined);
           recovered(result);
         }
       } catch (err) { if (active) warn(err); }
@@ -44,18 +48,23 @@ export function useDriverCommand<T,R>(user: string, org: string, trip: string, k
       try {
         const result = await outbox(scope,kind,queue,{enqueue:value});
         if (result === undefined) throw Error('PENDING');
-        setNotice('');
+        setFeedback(undefined);
         return result;
       } catch (err) { warn(err); throw err; }
     },
     feedback: notice && <div role="status">
       {notice === 'PENDING' ? 'Gönderim bekliyor. Bağlantı geldiğinde bu ekranda tekrar denenecek.' :
-        notice === 'HELD' ? <>Kayıt bekletildi. Sunucu kaydını kontrol edin.
+        notice === 'ACCOUNT_CHANGED' ? 'Hesap değişti. Gönderim için önceki oturuma dönün.' :
+        feedback?.id ? <>{notice === 'EXPIRED' ? 'Bekleme süresi doldu.' : 'Kayıt bekletildi.'}
+          {' '}Gönderilmemiş kayıt korunuyor. Silmeden önce sefer ve teslim kanıtını sunucuyla karşılaştırın.
           <button type="button" onClick={async () => {
-            if (!window.confirm('Bekletilen yerel kaydı silip yeniden hazırlamak istiyor musunuz?')) return;
-            await outbox(scope,kind,queue,'discard');
-            setNotice('');
-          }}>Yerel kaydı sil</button></> : 'Yerel kayıt kullanılamıyor. Sunucudaki son durumu kontrol edin.'}
+            if (!feedback.id || !window.confirm('Sunucu kaydını kontrol ettim. Bu yerel kaydı kalıcı olarak sil.')) return;
+            try {
+              if ((await privateApi.me()).id !== user) throw Error('ACCOUNT_CHANGED');
+              await outbox(scope,kind,queue,{reconciled:feedback.id});
+              setFeedback(undefined);
+            } catch (err) { warn(err); }
+          }}>Mutabakat sonrası sil</button></> : 'Yerel kayıt kullanılamıyor. Sunucudaki son durumu kontrol edin.'}
     </div>,
   };
 }

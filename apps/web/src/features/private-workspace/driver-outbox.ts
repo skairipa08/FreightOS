@@ -21,19 +21,31 @@ async function storage(scope: string, change?: Pending | null): Promise<Pending 
   } finally { db.close(); }
 }
 
+export class ReconciliationRequired extends Error {
+  constructor(readonlyId: string, expired: boolean) {
+    super(expired ? 'EXPIRED' : 'HELD');
+    this.recordId = readonlyId;
+  }
+  readonly recordId: string;
+}
+
 // Single-flight FIFO with backpressure. Until the current transition is
 // acknowledged, a later stop cannot be derived safely from the server version.
 export async function outbox<T,R>(scope: string, kind: string, send: (value:T)=>Promise<R>,
-  action: { enqueue:T } | 'resume' | 'discard') {
+  action: { enqueue:T } | 'resume' | { reconciled: string }) {
   return navigator.locks.request(scope,async () => {
     let row = await storage(scope);
-    if (row && row.expires <= Date.now()) {
+    // Match the exact record a user reviewed, even across tabs. Older
+    // encrypted records already carry a random per-command IV.
+    const recordId = row ? Array.from(row.iv).join('.') : '';
+    if (action !== 'resume' && 'reconciled' in action) {
+      if (!row?.held || row.kind !== kind || action.reconciled !== recordId) throw Error('CHANGED');
       await storage(scope,null);
-      throw Error('EXPIRED');
-    }
-    if (action === 'discard') {
-      if (row?.held && row.kind === kind) await storage(scope,null);
       return;
+    }
+    if (row && row.kind === kind && (row.held || row.expires <= Date.now())) {
+      if (!row.held) await storage(scope,{...row,held:true});
+      throw new ReconciliationRequired(recordId,row.expires <= Date.now());
     }
     const additionalData = new TextEncoder().encode(JSON.stringify([scope,kind]));
     if (action !== 'resume') {
@@ -46,17 +58,17 @@ export async function outbox<T,R>(scope: string, kind: string, send: (value:T)=>
       await storage(scope,row);
     }
     if (!row || row.kind !== kind) return;
-    if (row.held) throw Error('HELD');
     const plain = await crypto.subtle.decrypt({name:'AES-GCM',iv:row.iv,additionalData},row.key,row.bytes);
     try {
       const response = await send(JSON.parse(new TextDecoder().decode(plain)));
       await storage(scope,null);
       return response;
     } catch (error) {
+      if (error instanceof Error && error.message === 'ACCOUNT_CHANGED') throw error;
       const status = (error as {status?:number}).status;
       if (status === undefined || (status >= 400 && status < 500 && ![408,429].includes(status))) {
         await storage(scope,{...row,held:true});
-        throw Error('HELD');
+        throw new ReconciliationRequired(Array.from(row.iv).join('.'),false);
       }
       throw Error('PENDING');
     }
