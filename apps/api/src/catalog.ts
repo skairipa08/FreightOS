@@ -19,9 +19,9 @@ export function showCatalog(row: CatalogRow): CatalogItem {
 }
 
 export async function catalogReport(db: PrismaClient) {
-  const [summary, evidenceCounts, batches, last, missingLicense, dataset] = await db.$transaction([
+  const [summary, evidenceCounts, batches, last, missingLicense, missingHashSources, dataset] = await db.$transaction([
     db.$queryRaw<Array<{ manufacturers: number; families: number; variants: number; technical: number; observations: number;
-      curves: number; coverage: number | null }>>`
+      curves: number; coverage: number | null; motorCoverage: number | null; trailerCoverage: number | null }>>`
       WITH current AS (
         SELECT DISTINCT ON ("key") * FROM "CatalogRecord" ORDER BY "key", "createdAt" DESC, "id" DESC
       )
@@ -31,12 +31,28 @@ export async function catalogReport(db: PrismaClient) {
         count(*) FILTER (WHERE kind = 'VARIANT' AND payload ? 'technical')::int AS technical,
         count(*) FILTER (WHERE kind = 'OBSERVATION')::int AS observations,
         count(*) FILTER (WHERE kind = 'CURVE')::int AS curves,
-        (avg(CASE WHEN payload ? 'trailerKind' AND category = 'TRAILER'
-          THEN (CASE WHEN payload->>'trailerKind' IS NOT NULL THEN 1 ELSE 0 END)::double precision
+        (avg(CASE WHEN category = 'TRAILER'
+          THEN (CASE WHEN payload->>'trailerKind' IS NOT NULL THEN 1 ELSE 0 END
+            + CASE WHEN payload->'technical'->>'curbKg' IS NOT NULL THEN 1 ELSE 0 END
+            + CASE WHEN payload->'technical'->>'maxGrossKg' IS NOT NULL THEN 1 ELSE 0 END
+            + CASE WHEN payload->'technical'->>'payloadKg' IS NOT NULL THEN 1 ELSE 0 END
+            + CASE WHEN payload->'technical'->>'axleCount' IS NOT NULL THEN 1 ELSE 0 END
+            + CASE WHEN payload->'technical'->>'pallets' IS NOT NULL THEN 1 ELSE 0 END) / 6.0
           ELSE (CASE WHEN payload->'engine'->>'energy' IS NOT NULL THEN 1 ELSE 0 END
+            + CASE WHEN payload->'technical'->>'axleConfiguration' IS NOT NULL THEN 1 ELSE 0 END
+            + CASE WHEN payload->'technical'->>'maxGrossKg' IS NOT NULL THEN 1 ELSE 0 END) / 3.0
+          END) FILTER (WHERE kind = 'VARIANT'))::float8 AS coverage,
+        (avg((CASE WHEN payload->'engine'->>'energy' IS NOT NULL THEN 1 ELSE 0 END
           + CASE WHEN payload->'technical'->>'axleConfiguration' IS NOT NULL THEN 1 ELSE 0 END
-          + CASE WHEN payload->'technical'->>'maxGrossKg' IS NOT NULL THEN 1 ELSE 0 END) / 3.0
-          END) FILTER (WHERE kind = 'VARIANT'))::float8 AS coverage
+          + CASE WHEN payload->'technical'->>'maxGrossKg' IS NOT NULL THEN 1 ELSE 0 END) / 3.0)
+          FILTER (WHERE kind = 'VARIANT' AND category <> 'TRAILER'))::float8 AS "motorCoverage",
+        (avg((CASE WHEN payload->>'trailerKind' IS NOT NULL THEN 1 ELSE 0 END
+          + CASE WHEN payload->'technical'->>'curbKg' IS NOT NULL THEN 1 ELSE 0 END
+          + CASE WHEN payload->'technical'->>'maxGrossKg' IS NOT NULL THEN 1 ELSE 0 END
+          + CASE WHEN payload->'technical'->>'payloadKg' IS NOT NULL THEN 1 ELSE 0 END
+          + CASE WHEN payload->'technical'->>'axleCount' IS NOT NULL THEN 1 ELSE 0 END
+          + CASE WHEN payload->'technical'->>'pallets' IS NOT NULL THEN 1 ELSE 0 END) / 6.0)
+          FILTER (WHERE kind = 'VARIANT' AND category = 'TRAILER'))::float8 AS "trailerCoverage"
       FROM current WHERE kind = 'VARIANT' OR kind = 'CANDIDATE' OR kind = 'CURVE' OR kind = 'OBSERVATION'
     `,
     db.$queryRaw<Array<{ evidence: CatalogEvidence; count: number }>>`
@@ -48,6 +64,10 @@ export async function catalogReport(db: PrismaClient) {
     db.catalogImportBatch.aggregate({ _sum: { duplicates: true, quarantined: true } }),
     db.catalogImportBatch.findFirst({ orderBy: [{ importedAt: 'desc' }, { id: 'desc' }], include: { source: true } }),
     db.catalogSource.count({ where: { permission: 'UNCONFIRMED' } }),
+    db.$queryRaw<Array<{ count: number }>>`
+      SELECT count(*)::int AS count FROM "CatalogSource"
+      WHERE NOT (metadata ? 'referenceHash') OR COALESCE(metadata->>'referenceHash', '') !~ '^[a-f0-9]{64}$'
+    `,
     db.$queryRaw<Array<{ version: string | null }>>`
       SELECT left(md5(string_agg(source."sourceKey" || source.revision || batch."fileHash", '|'
         ORDER BY source."sourceKey", source.revision, batch."fileHash")), 12) AS version
@@ -57,8 +77,9 @@ export async function catalogReport(db: PrismaClient) {
   ], { isolationLevel: 'RepeatableRead' });
   const evidence = { A: 0, B: 0, C: 0, U: 0 };
   for (const { evidence: tier, count } of evidenceCounts) evidence[tier] = count;
-  return { ...summary[0], evidence, missingLicense, duplicates: batches._sum.duplicates ?? 0,
-    quarantined: batches._sum.quarantined ?? 0, lastImportedAt: last?.importedAt.toISOString() ?? null, version: dataset[0]?.version ?? null };
+  return { ...summary[0], evidence, missingLicense, missingHashSources: missingHashSources[0]?.count ?? 0,
+    duplicates: batches._sum.duplicates ?? 0, quarantined: batches._sum.quarantined ?? 0,
+    lastImportedAt: last?.importedAt.toISOString() ?? null, version: dataset[0]?.version ?? null };
 }
 
 const scoped = { auth: true, scoped: true };

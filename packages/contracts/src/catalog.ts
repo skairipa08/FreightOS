@@ -25,7 +25,9 @@ export const vehicleTechnical = z.strictObject({
   chassisPayloadKg: mass.optional(), maxBodyLengthMm: dimension.optional(),
   technicalGrossKg: mass.optional(), declaredLegalKg: mass.optional(),
   wheelbaseMm: dimension.optional(), bayLengthMm: dimension.optional(), bayHeightMm: dimension.optional(), betweenArchesMm: dimension.optional(),
-  rearDoorHeightMm: dimension.optional(), batteryNominalKwh: number.optional(), massBasis: text.optional(),
+  rearDoorHeightMm: dimension.optional(), batteryNominalKwh: number.optional(), batteryUsableKwh: number.optional(),
+  lngTankKg: number.optional(), cngTankKg: number.optional(), massBasis: text.optional(),
+  payloadBasis: z.enum(['NET_BODY', 'CHASSIS_PRE_BODY', 'EX_DRIVER_75KG', 'UNKNOWN']).optional(),
   curbKg: mass, maxGrossKg: mass, maxCombinationKg: mass, payloadKg: mass,
   axleConfiguration: text, axleCount: z.number().int().min(1).max(20).nullable().default(null),
   lengthMm: dimension, widthMm: dimension, heightMm: dimension, transmission: text,
@@ -95,6 +97,10 @@ export const catalogEntry = z.discriminatedUnion('kind', [
   if (entry.kind === 'VARIANT') {
     if (entry.fromYear !== null && entry.toYear !== null && entry.fromYear > entry.toYear) fail('toYear');
     if ((entry.category === 'TRAILER') !== Boolean(entry.trailerKind) || (entry.trailerKind && entry.engine)) fail('category');
+    const tech = entry.technical;
+    if (tech && tech.maxGrossKg !== null && tech.curbKg !== null && tech.payloadKg !== null) {
+      if (Math.abs(tech.payloadKg - (tech.maxGrossKg - tech.curbKg)) > 5) fail('technical');
+    }
   }
   if (entry.kind === 'RANGE' && (Number(entry.emptyMin) > Number(entry.emptyMax)
     || (entry.loadedMin === null) !== (entry.loadedMax === null)
@@ -114,6 +120,8 @@ export const catalogPage = z.object({ items: catalogItem.array(), total: z.numbe
 export const catalogQuality = z.object({
   manufacturers: z.number(), families: z.number(), variants: z.number(), technical: z.number(), observations: z.number(), curves: z.number(),
   quarantined: z.number(), duplicates: z.number(), missingLicense: z.number(), coverage: z.number().nullable(),
+  motorCoverage: z.number().nullable().optional(), trailerCoverage: z.number().nullable().optional(),
+  missingHashSources: z.number().int().nonnegative().optional(),
   evidence: z.record(evidenceClass, z.number()), lastImportedAt: z.iso.datetime().nullable(), version: z.string().nullable(),
 });
 export type CatalogEntry = z.infer<typeof catalogEntry>;

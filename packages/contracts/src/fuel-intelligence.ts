@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { curveSchema, energySchema } from './finance';
 import { smartRestLegInputSchema, smartRestVehicleRestrictionsSchema } from './smart-rest';
 
 export const FUEL_TYPE_CODES = [
@@ -51,6 +52,25 @@ export const fuelPriceSourceKindSchema = z.enum([
 ]);
 export type FuelPriceSourceKind = z.infer<typeof fuelPriceSourceKindSchema>;
 
+export const fuelTaxBasisInputSchema = z.enum(['KDV_INCLUSIVE', 'KDV_EXCLUSIVE', 'INCLUSIVE', 'EXCLUSIVE', 'UNKNOWN']);
+export type FuelTaxBasisInput = z.infer<typeof fuelTaxBasisInputSchema>;
+export const fuelTaxBasisKdvSchema = z.enum(['KDV_INCLUSIVE', 'KDV_EXCLUSIVE', 'UNKNOWN']);
+export type FuelTaxBasisKdv = z.infer<typeof fuelTaxBasisKdvSchema>;
+export const canonicalFuelTaxBasisSchema = z.enum(['INCLUSIVE', 'EXCLUSIVE', 'UNKNOWN']);
+export type CanonicalFuelTaxBasis = z.infer<typeof canonicalFuelTaxBasisSchema>;
+
+export function normalizeFuelTaxBasis(value: FuelTaxBasisInput | null | undefined): FuelTaxBasisKdv {
+  if (value === 'INCLUSIVE' || value === 'KDV_INCLUSIVE') return 'KDV_INCLUSIVE';
+  if (value === 'EXCLUSIVE' || value === 'KDV_EXCLUSIVE') return 'KDV_EXCLUSIVE';
+  return 'UNKNOWN';
+}
+
+export function toCanonicalFuelTaxBasis(value: FuelTaxBasisInput | null | undefined): CanonicalFuelTaxBasis {
+  if (value === 'INCLUSIVE' || value === 'KDV_INCLUSIVE') return 'INCLUSIVE';
+  if (value === 'EXCLUSIVE' || value === 'KDV_EXCLUSIVE') return 'EXCLUSIVE';
+  return 'UNKNOWN';
+}
+
 export const fuelPriceObservationInputSchema = z.strictObject({
   stationId: z.string().trim().min(1).max(120).optional(),
   provincePlateCode: z.number().int().min(1).max(81).optional(),
@@ -58,7 +78,7 @@ export const fuelPriceObservationInputSchema = z.strictObject({
   sourceKind: fuelPriceSourceKindSchema.exclude(['UNAVAILABLE']),
   sourceLabel: z.string().trim().min(1).max(160),
   observedAtIso: z.iso.datetime(),
-  taxBasis: z.enum(['KDV_INCLUSIVE', 'KDV_EXCLUSIVE', 'UNKNOWN']).default('KDV_INCLUSIVE'),
+  taxBasis: fuelTaxBasisInputSchema.default('KDV_INCLUSIVE'),
 });
 export type FuelPriceObservationInput = z.infer<typeof fuelPriceObservationInputSchema>;
 
@@ -70,6 +90,9 @@ export const fuelConsumptionInputSchema = z.strictObject({
   elevationGainM: z.number().finite().nonnegative().max(30000).nullable().optional(),
   ambientTempC: z.number().finite().min(-45).max(55).nullable().optional(),
   headwindKmh: z.number().finite().min(-150).max(150).nullable().optional(),
+  fuelEnergyType: energySchema.optional(),
+  adBlueRatio: z.number().finite().min(0).max(0.2).optional(),
+  consumptionCurve: curveSchema.optional(),
 });
 export type FuelConsumptionInput = z.infer<typeof fuelConsumptionInputSchema>;
 
@@ -77,6 +100,9 @@ export const fuelTankStateSchema = z.strictObject({
   tankCapacityLitres: z.number().finite().positive().max(2500),
   currentFuelLitres: z.number().finite().nonnegative().max(2500),
   reserveFuelLitres: z.number().finite().nonnegative().max(500).default(60),
+  adBlueTankCapacityLitres: z.number().finite().positive().max(400).optional(),
+  currentAdBlueLitres: z.number().finite().nonnegative().max(400).optional(),
+  adBlueReserveLitres: z.number().finite().nonnegative().max(100).optional(),
 });
 export type FuelTankState = z.infer<typeof fuelTankStateSchema>;
 
@@ -87,6 +113,7 @@ export const scheduledRestAnchorSchema = z.strictObject({
   lng: z.number().finite(),
   durationMinutes: z.number().int().nonnegative(),
   facilityId: z.string().nullable().optional(),
+  restDetourAlreadyCounted: z.boolean().optional(),
 });
 
 export const fuelPlanRequestSchema = z.strictObject({
@@ -108,6 +135,7 @@ export const fuelPlanRequestSchema = z.strictObject({
   avoidTolls: z.boolean().default(false),
   avoidFerry: z.boolean().default(false),
   routeObjectives: z.array(z.enum(['FASTEST', 'SHORTEST', 'CHEAPEST', 'LOWEST_ECONOMIC_COST', 'NO_TOLL'])).default(['FASTEST']),
+  useServerReferenceFuelPrices: z.boolean().optional(),
   redactFinancials: z.boolean().default(false),
 });
 export type FuelPlanRequest = z.infer<typeof fuelPlanRequestSchema>;
@@ -126,15 +154,19 @@ export const fuelStopPlanItemSchema = z.object({
   verifiedFuelTypes: z.array(fuelTypeCodeSchema),
   routeKmAtStop: z.number().nonnegative(),
   fuelBeforeArrivalLitres: z.number(),
+  fuelDeficitLitres: z.number().nonnegative().optional(),
   fillLitres: z.number().nonnegative(),
   fuelAfterDepartureLitres: z.number().nonnegative(),
   reachableWithReserve: z.boolean(),
   combinedWithRestEventId: z.string().nullable(),
+  colocationEvidence: z.enum(['EXACT_FACILITY_ID', 'OSM_SAME_SERVICE_AREA', 'PROXIMITY_220M', 'NONE']).optional(),
+  restDetourDeduplicated: z.boolean().optional(),
   priceTryPerLitre: z.string().nullable(),
   priceSourceKind: fuelPriceSourceKindSchema,
   priceSourceLabel: z.string().nullable(),
   priceObservedAtIso: z.string().nullable(),
   priceFreshness: z.enum(['FRESH', 'STALE', 'FUTURE_REJECTED', 'UNAVAILABLE']),
+  taxBasis: fuelTaxBasisKdvSchema.optional(),
   detour: z.object({
     detourKm: z.number().nonnegative().nullable(),
     detourMinutes: z.number().nonnegative().nullable(),
@@ -189,6 +221,12 @@ export const fuelPlanResponseSchema = z.object({
   totalPlannedFuelSpendTry: z.string().nullable(),
   totalVerifiedNetSavingsTry: z.string().nullable(),
   savingsStatus: z.enum(['COMPLETE', 'PARTIAL', 'UNAVAILABLE']),
+  spendCoverageStatus: z.enum(['COMPLETE', 'PARTIAL', 'UNAVAILABLE']).optional(),
+  totalVerifiedDetourKm: z.number().nonnegative().nullable().optional(),
+  totalVerifiedDetourMinutes: z.number().nonnegative().nullable().optional(),
+  totalVerifiedDetourCostTry: z.string().nullable().optional(),
+  totalJourneyFuelAndDetourCostTry: z.string().nullable().optional(),
+  fuelDeficitWarning: z.boolean().optional(),
   detourGatewayStatus: z.enum(['USED', 'UNAVAILABLE', 'SKIPPED']),
   financialsRedacted: z.boolean(),
   warnings: z.array(z.string()),

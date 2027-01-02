@@ -710,7 +710,7 @@
     "name": "Canter",
     "evidence": "U",
     "sourceRef": "CPIE 0.2 · s. 3",
-    "manufacturer": "Fuso",
+    "manufacturer": "FUSO",
     "family": "Canter",
     "historic": false
   },
@@ -721,7 +721,7 @@
     "name": "eCanter",
     "evidence": "U",
     "sourceRef": "CPIE 0.2 · s. 3",
-    "manufacturer": "Fuso",
+    "manufacturer": "FUSO",
     "family": "eCanter",
     "historic": false
   },
@@ -732,7 +732,7 @@
     "name": "Eski Canter",
     "evidence": "U",
     "sourceRef": "CPIE 0.2 · s. 3",
-    "manufacturer": "Fuso",
+    "manufacturer": "FUSO",
     "family": "Eski Canter",
     "historic": true
   },

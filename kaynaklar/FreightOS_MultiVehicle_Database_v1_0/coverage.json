@@ -10,11 +10,11 @@
     "BYD": 2,
     "Citroën": 3,
     "DAF": 9,
+    "FUSO": 3,
     "Fiat": 3,
     "Ford": 4,
     "Ford Trucks": 5,
     "Foton": 1,
-    "Fuso": 3,
     "Hyundai": 3,
     "Isuzu": 6,
     "Iveco": 8,
@@ -46,16 +46,16 @@
   },
   "records": 206,
   "sha256": {
-    "body_configurations.json": "f10595bc48fabe75fab10f97cbf8d658608a79ec4526ab3ff7e70f5157bb2ea6",
+    "body_configurations.json": "f1066e54cd061c55f4e602a5e1a52e56a853a9e6c99f208aad75af5f4ced5e50",
     "class_ranges.json": "56a89ef8583d2af5ac39be038504d427153394046116d7dbbcd727c58aa2f872",
     "consumption_points.json": "7d3fefe12721097f5fe1abe4e286044d7e72939f66b64db83effb44d91b81582",
     "consumption_profiles.json": "e9359c26c0702831ecd8e8e34a74607115dd69dd9e4008c90b4268ea77475d8d",
-    "database.json": "d5cec435147ee67097b3edc269b3a28acf638865ec33e15baaed0adf22b9e613",
+    "database.json": "8e8762e40892821d9821ca5323a00fe15fb5c6b9413ad63167d65830336e645b",
     "energy_observations.json": "46d4094a2972496439c5309808f55be05e94b858fc11f02ac787e9f569335cda",
     "rules.json": "49af391a17df9e866c9018505602f41fc2c08101f362cc16c8c616da25d0e42d",
     "sources.json": "2944d9a6f43e86c0f5a534465bcd2cf0a5eb316455fef942d02a8db3b800f7c9",
-    "vehicle_families.json": "b267b817f647479dbfb737a172ac6298c051577133b0733233a23baad8a92b00",
-    "vehicle_variants.json": "677b1454386d26dc696817361028f2fc2962c4e550aecfc67020d5710d2cc482"
+    "vehicle_families.json": "5be85fed377030d5baa3a5d42e5be64915bce427763a653e20601cabea30d0ee",
+    "vehicle_variants.json": "50363e10f5f63397d8ca7ead3ff38213e8d4e2255344073d7c6596fceb71a6fa"
   },
   "sources": 21,
   "variantsByClass": {

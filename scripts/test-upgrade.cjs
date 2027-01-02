@@ -394,9 +394,10 @@ async function verify() {
     const id = randomUUID();
     await db.organization.create({ data: { id, name: 'Synthetic SEC95', currency: 'EUR' } });
     deploy(url, join(source, 'schema.prisma'));
-    assert.equal(await count(), 61);
+    const totalMigrations = require('node:fs').readdirSync(join(source, 'migrations'), { withFileTypes: true }).filter(d => d.isDirectory()).length;
+    assert.equal(await count(), totalMigrations);
     assert.equal((await db.organization.findUniqueOrThrow({ where: { id } })).currency, 'EUR');
-    console.log('SEC-09.5 main 49 -> integrated 61 migrations passed');
+    console.log(`SEC-09.5 main 49 -> integrated ${totalMigrations} migrations passed`);
   });
   // Preserve the historical pre-finance upgrade scenario.
   await withIsolatedDatabase('freightos_main_to_fic', async (url, mDb) => {
